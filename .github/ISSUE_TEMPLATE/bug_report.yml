@@ -1,0 +1,71 @@
+name: Bug report
+description: Что-то работает не так — помогите это исправить
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт. Чем точнее шаги воспроизведения, тем быстрее найдётся причина.
+        Если проблема в безопасности — см. [SECURITY.md](../SECURITY.md), публичный issue не нужен.
+
+  - type: input
+    id: version
+    attributes:
+      label: Версия
+      description: Видна в «О программе» (например, 1.1.7)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Как запущено
+      options:
+        - Установленное приложение (Kallisto Setup)
+        - Из исходников (npm run dev)
+        - Браузер (Запустить доску.bat)
+        - Сборка без установщика (npm run dist:dir)
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Система
+      description: Windows 11 23H2, масштаб 125%, тема светлая, язык ru
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Открыть доску «…»
+        2. Выбрать инструмент «…»
+        3. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемое поведение
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что произошло на самом деле
+      description: Если есть ошибки в консоли — приложите текст
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Скриншоты, видео, файл доски
+      description: Доску можно экспортировать в JSON из менеджера; уберите личное содержимое
+    validations:
+      required: false

@@ -1,0 +1,24 @@
+# Данные пользователя — никогда не попадают в репозиторий
+/Folders/
+/Whiteboard V5.rar
+*.rar
+
+# Зависимости и сборка
+/node_modules/
+/dist/
+/out/
+/release/
+
+# Производные и служебные каталоги
+/.codegraph/
+/.playwright-cli/
+/verification/
+
+# Прочее
+Thumbs.db
+desktop.ini
+.DS_Store
+*.log
+npm-debug.log*
+.env
+.env.*

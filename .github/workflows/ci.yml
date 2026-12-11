@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Тесты (Node ${{ matrix.node }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '22', '24']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      # npm install намеренно не выполняется: тесты не требуют зависимостей,
+      # а Electron скачивается только для сборки установщика.
+
+      - name: Проверка синтаксиса
+        shell: pwsh
+        run: |
+          $failed = @()
+          Get-ChildItem -Path . -Filter *.js -File | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { $failed += $_.Name }
+          }
+          Get-ChildItem -Path electron,tests,tools -Filter *.js -Recurse -File | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { $failed += $_.Name }
+          }
+          if ($failed.Count -gt 0) {
+            Write-Error "Синтаксические ошибки: $($failed -join ', ')"
+            exit 1
+          }
+
+      - name: Полный прогон тестов
+        run: npm test

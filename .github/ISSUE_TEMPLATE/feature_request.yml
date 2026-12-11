@@ -1,0 +1,44 @@
+name: Feature request
+description: Идея новой возможности или улучшения
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу это решает
+      description: Опишите ситуацию, а не готовое решение
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Как это могло бы работать
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Что вы пробовали вместо этого
+      description: Другие программы, обходные пути
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Область
+      multiple: true
+      options:
+        - Доска (холст, инструменты)
+        - Менеджер досок
+        - Хранение и резервные копии
+        - Графики и формулы
+        - Экспорт и печать
+        - Интерфейс, темы, языки
+        - Справка
+        - Сборка и установщик
+        - Другое
+    validations:
+      required: true

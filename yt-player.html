@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="uk">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>YouTube</title>
+    <style>
+        * { box-sizing: border-box; }
+        html, body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+            color: #e2e8f0;
+            font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        }
+        iframe {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border: 0;
+            background: #000;
+        }
+        .fallback {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            width: 100%;
+            height: 100%;
+            padding: 24px;
+            text-align: center;
+            background: linear-gradient(135deg, #0b1220, #1f2b44);
+        }
+        .fallback[hidden] { display: none; }
+        .fallback p { margin: 0; font-size: 14px; font-weight: 700; }
+        .fallback small { color: #94a3b8; font-size: 12px; }
+        .fallback a {
+            margin-top: 4px;
+            padding: 8px 14px;
+            border-radius: 7px;
+            background: #6366f1;
+            color: #fff;
+            font-size: 12px;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .fallback a:hover { background: #818cf8; }
+    </style>
+</head>
+<body>
+    <iframe id="yt-player" title="Видео YouTube" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
+    <div class="fallback" id="fallback" hidden>
+        <p>Не удалось прочитать ссылку на видео</p>
+        <small>Проверьте адрес ролика и попробуйте добавить его заново.</small>
+        <a href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">Открыть YouTube</a>
+    </div>
+    <script src="i18n-dict.js"></script>
+    <script src="i18n.js"></script>
+    <script>
+        (() => {
+            const params = new URLSearchParams(location.search);
+            const videoId = (params.get('id') || '').trim();
+            const start = Math.max(0, Number.parseInt(params.get('start') || '0', 10) || 0);
+
+            if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+                document.getElementById('fallback').hidden = false;
+                return;
+            }
+
+            const embed = new URL(`https://www.youtube.com/embed/${encodeURIComponent(videoId)}`);
+            embed.searchParams.set('autoplay', '1');
+            embed.searchParams.set('rel', '0');
+            embed.searchParams.set('playsinline', '1');
+            // YouTube принимает origin только для http/https. В настольной версии
+            // (app://) origin отсутствует — видео играет через обертку без него.
+            if (/^https?:/i.test(location.origin)) {
+                embed.searchParams.set('origin', location.origin);
+            }
+            if (start) embed.searchParams.set('start', String(start));
+
+            const iframe = document.getElementById('yt-player');
+            iframe.src = embed.toString();
+            iframe.hidden = false;
+        })();
+    </script>
+</body>
+</html>

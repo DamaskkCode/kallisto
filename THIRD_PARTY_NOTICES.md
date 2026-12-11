@@ -27,14 +27,21 @@ runtime.
 | Inter | `inter-{latin,cyrillic}-wght-normal.woff2` | SIL OFL 1.1 | Rasmus Andersson — <https://rsms.me/inter/> |
 | Golos Text | `golos-text-{latin,cyrillic}-wght-normal.woff2` | SIL OFL 1.1 | ParaType (Alexandra Korolkova, Vitaly Kuzmin) — <https://fonts.google.com/specimen/Golos+Text> |
 | JetBrains Mono | `jetbrains-mono-{latin,cyrillic}-wght-normal.woff2` | SIL OFL 1.1 | JetBrains — <https://www.jetbrains.com/lp/mono/> |
-| Propysy | `Propysy-Regular.otf` | see note below | — |
+| Marck Script | `MarckScript-Regular.ttf` | SIL OFL 1.1 | Denis Masharov, Marck Fogel, 2011 — <https://fonts.google.com/specimen/Marck+Script> |
+| Propysy | `Propysy-Regular.otf` — **not redistributed** | free, link instead of file | Vseosvita, 2022 — <https://vseosvita.ua/3.1nep> |
 
 - SIL Open Font License 1.1 full text: `fonts/OFL.txt`.
 - e-Ukraine is used under CC BY 4.0; the attribution above and `fonts/README.md`
   are the required credit.
-- **Propysy note:** this handwritten face has no license file in this repository.
-  Until its redistribution terms are confirmed, treat it as “all rights reserved”
-  and do not reuse it outside this project. See `docs/PUBLISHING_CHECKLIST.md`.
+- Marck Script keeps its reserved font name: the file is redistributed unmodified,
+  under its own name, as the OFL permits.
+- **Propysy note:** the handwritten face used for handwriting objects on the board
+  is *not* part of this repository or of the installer. It is free of charge, but
+  its author asks to share a link to the download page instead of the file
+  (<https://vseosvita.ua/3.1nep>). The `@font-face` rules in `app.css` and
+  `manager.css` therefore try, in order: a copy installed on the user's system,
+  a local `fonts/Propysy-Regular.otf`, and finally the bundled Marck Script.
+  `docs/PUBLISHING_CHECKLIST.md` records this decision.
 
 ## 3. Application icons and screenshots
 
@@ -44,9 +51,12 @@ runtime.
 
 ## 4. Board surface textures
 
-- `surfaces/*.jpg` (runtime tiles) and `surfaces/src/*` (source images) —
-  original assets of the project. Provenance is documented in
-  `docs/PUBLISHING_CHECKLIST.md`.
+- `surfaces/*.jpg` (runtime tiles) — original assets of the project, provenance
+  is documented in `docs/PUBLISHING_CHECKLIST.md`.
+- `surfaces/src/*` (the raw source images, ~21 MB) are **not** part of the
+  repository: they are needed only to rebuild the tiles with
+  `build/make-surfaces.js`, while their own licensing is unconfirmed. Drop your
+  sources into `surfaces/src/` to regenerate.
 
 ## 5. Development dependencies (not redistributed)
 

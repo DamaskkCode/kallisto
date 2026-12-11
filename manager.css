@@ -1,8 +1,19 @@
 /* manager.css - Premium Dark Theme for Project Manager */
 
+/* См. app.css: системный Propysy → локальный файл → Marck Script (OFL 1.1). */
 @font-face {
   font-family: Propysy;
-  src: url(./fonts/Propysy-Regular.otf);
+  src: local("Propysy"),
+       local("Propysy Regular"),
+       url(./fonts/Propysy-Regular.otf) format('opentype'),
+       url(./fonts/MarckScript-Regular.ttf) format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Marck Script";
+  src: url(./fonts/MarckScript-Regular.ttf) format('truetype');
+  font-display: swap;
 }
 
 :root {

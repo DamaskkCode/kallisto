@@ -510,7 +510,7 @@
 
     function previewTextFont(object) {
         return object.handwriting
-            ? 'Propysy, "Segoe Script", cursive'
+            ? 'Propysy, "Marck Script", "Segoe Script", cursive'
             : `"${object.font || 'Times New Roman'}", serif`;
     }
 

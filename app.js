@@ -14106,9 +14106,10 @@ const TEXT_MODE_PRESETS = {
     printed: { size: 32, lineHeight: 1 }      // друкований
 };
 
-/** Ефективний шрифт текстового об'єкта: рукописний (Propysy) або друкований */
+/** Ефективний шрифт текстового об'єкта: рукописний (Propysy) або друкований.
+ *  Якщо Propysy немає (чистий клон репозиторію), беремо Marck Script — OFL-замінник. */
 function textFontFamily(object) {
-    return object.handwriting ? 'Propysy' : (object.font || 'Times New Roman');
+    return object.handwriting ? 'Propysy, "Marck Script", cursive' : (object.font || 'Times New Roman');
 }
 
 /** Міжрядковий інтервал: для рукописного шрифту більший, щоб рядки не накладались */

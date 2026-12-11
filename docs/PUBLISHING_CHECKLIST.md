@@ -15,13 +15,21 @@ Status of each item before the first public push.
 - [x] Tests resolve paths relatively (`path.join(__dirname, '..')`), so a fresh
       clone on any machine — including CI — runs them.
 - [x] CI runs `npm test` and `node --check` on Node 20/22/24.
+- [x] **Propysy font** — resolved. The author of the face asks not to hand out the
+      file but a link to the download page (<https://vseosvita.ua/3.1nep>), so
+      `fonts/Propysy-Regular.otf` is git-ignored and excluded from the installer
+      (`electron-builder.yml`). `app.css` / `manager.css` resolve the handwriting
+      family in this order: a copy installed on the user's system (`local()`),
+      a local `fonts/Propysy-Regular.otf`, then the bundled **Marck Script**
+      (SIL OFL 1.1). Verified on Electron in all three states: with the font
+      installed, without it but with the file present, and without either.
+- [x] **Repository weight** — `surfaces/src/` (~21 MB of raw images) is git-ignored
+      and kept out of the public copy; the runtime tiles `surfaces/*.jpg` stay.
+- [x] Release `v1.1.7` published with the installer, and the social preview
+      (1280×640) uploaded in the repository settings.
 
 ## Needs the author's decision
 
-- [ ] **Propysy font** (`fonts/Propysy-Regular.otf`) — no license file and the
-      redistribution terms are unknown. Options: find the original license,
-      replace it with a free handwritten face (for example Caveat, OFL), or keep
-      the file out of the public repository. Do not publish until this is settled.
 - [ ] **Texture provenance** — confirm that `surfaces/src/*` and `surfaces/*.jpg`
       are own or generated assets, and record that in `THIRD_PARTY_NOTICES.md`.
 - [ ] **Trademark** — check that the name Kallisto is free in your field; add a
@@ -34,8 +42,6 @@ Status of each item before the first public push.
 
 ## Optional
 
-- [ ] Shrink the repository: `surfaces/src/` is 25 MB of source images that are
-      not needed at runtime. Could move to Git LFS or drop from the public copy.
 - [ ] Add `CHANGELOG.md` (currently history lives in commits and `docs/`).
-- [ ] Enable GitHub Releases and attach `Kallisto-Setup-*.exe` from `npm run dist`.
-- [ ] Add a social preview image (1280×640) in repository settings.
+- [ ] Ship the Propysy file alongside the release, e.g. as a GitHub release asset,
+      if you would rather not rely on the author's download link.

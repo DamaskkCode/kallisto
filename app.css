@@ -1,6 +1,25 @@
+/* Рукописный шрифт. Приоритет источников:
+   1) Propysy, установленный в системе (у себя или у друга — файл просто есть);
+   2) Propysy, лежащий рядом с приложением (только локальная сборка: в установщик
+      он не попадает, см. electron-builder.yml);
+   3) Marck Script из поставки (SIL OFL 1.1) — если Propysy нет вовсе.
+   Автор Propysy просит не передавать сам файл третьим лицам, поэтому в релиз
+   он не входит: https://vseosvita.ua/3.1nep */
 @font-face {
     font-family: Propysy;
-    src: url(./fonts/Propysy-Regular.otf);
+    src: local("Propysy"),
+         local("Propysy Regular"),
+         url(./fonts/Propysy-Regular.otf) format('opentype'),
+         url(./fonts/MarckScript-Regular.ttf) format('truetype');
+    font-display: swap;
+}
+
+/* Запасной рукописный шрифт: используется, если Propysy недоступен
+   (например, в чистом клоне репозитория). SIL OFL 1.1, см. fonts/OFL.txt. */
+@font-face {
+    font-family: "Marck Script";
+    src: url(./fonts/MarckScript-Regular.ttf) format('truetype');
+    font-display: swap;
 }
 
 /* ==========================================================================

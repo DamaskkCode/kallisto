@@ -40,9 +40,26 @@ is uploaded anywhere.
 ## Current version
 
 **1.1.7** — see [`package.json`](package.json) for the build number used by the
-installer. Release notes for each build live in [`docs/`](docs/) (Russian and
-Ukrainian); the board format and storage schema are documented in
+installer. Prebuilt installers and notes live in
+[GitHub Releases](https://github.com/DamaskkCode/kallisto/releases); release
+notes for each build live in [`docs/`](docs/) (Russian and Ukrainian); the board
+format and storage schema are documented in
 [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md).
+
+## Handwriting font
+
+Text objects on the board use a handwritten face. The app resolves it in this
+order, so nothing breaks and nothing is lost on a machine without it:
+
+1. **Propysy** installed on the user's system (`local()` in `@font-face`);
+2. a local `fonts/Propysy-Regular.otf` (development checkouts only);
+3. **Marck Script** (SIL OFL 1.1), which is the face bundled with the app.
+
+Propysy — «Прописи» from Всеосвіта — is free of charge, but its author asks that
+the file itself be shared by link rather than copied
+(<https://vseosvita.ua/3.1nep>), so it is not part of the repository or of the
+installer. Install it yourself to get the original look back: open the `.otf` in
+Windows and click *Install*. See [`fonts/README.md`](fonts/README.md).
 
 ## Quick start
 

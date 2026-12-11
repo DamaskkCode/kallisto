@@ -426,7 +426,7 @@
 
 .about-art-stamp-k {
     display: block;
-    font: 400 1.12rem/1 Propysy, var(--font-ui, cursive);
+    font: 400 1.12rem/1 Propysy, "Marck Script", var(--font-ui, cursive);
     transform: translate(-0.196em, 0.45em);
 }
 
@@ -498,7 +498,7 @@
     margin: 0;
     padding: 0.9em 0 0.26em;
     color: var(--ink, var(--text-primary));
-    font: 400 3.7rem/1 Propysy, var(--font-ui, cursive);
+    font: 400 3.7rem/1 Propysy, "Marck Script", var(--font-ui, cursive);
     letter-spacing: -0.035em;
 }
 

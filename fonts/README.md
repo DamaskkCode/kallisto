@@ -9,7 +9,8 @@
 | `en` | **Inter** | `inter-{latin,cyrillic}-wght-normal.woff2` | SIL OFL 1.1 |
 | `ru` | **Golos Text** | `golos-text-{latin,cyrillic}-wght-normal.woff2` | SIL OFL 1.1 |
 | все | **JetBrains Mono** | `jetbrains-mono-{latin,cyrillic}-wght-normal.woff2` | SIL OFL 1.1 |
-| — | Propysy (рукописный текст на доске) | `Propysy-Regular.otf` | — |
+| — | **Marck Script** (рукописный текст на доске, запасной) | `MarckScript-Regular.ttf` | SIL OFL 1.1 |
+| — | Propysy (рукописный текст на доске, локальный) | `Propysy-Regular.otf` — **не входит в репозиторий** | см. ниже |
 
 ## Почему так
 
@@ -32,9 +33,42 @@
 - Inter, Golos Text и JetBrains Mono — variable-font подмножества
   `latin` + `cyrillic` из Fontsource (пакеты `@fontsource-variable/*`).
 - e-Ukraine — официальные OTF, сконвертированы в WOFF2 без изменения контуров.
+- Marck Script — официальный TTF (Version 1.002), без конвертации; 84 КБ,
+  используется как есть.
+
+## Рукописный шрифт Propysy
+
+`Propysy-Regular.otf` **не распространяется вместе с проектом** и не лежит в
+репозитории или установщике. Причина — условия автора: шрифт «Всеосвіти»
+бесплатный, но делиться нужно ссылкой на первоисточник, а не файлом.
+
+> «Якщо ви хочете поділитися цим безкоштовним шрифтом "Прописи", не передавайте
+> його третім особам, а надайте посилання на цю сторінку»
+> — <https://vseosvita.ua/3.1nep>
+
+`@font-face` в `app.css` / `manager.css` перебирает источники по порядку:
+
+1. `local("Propysy")` / `local("Propysy Regular")` — шрифт, **установленный в
+   Windows**. Это основной путь для установщика: у кого Propysy стоит, у того
+   рукописный текст остаётся прежним.
+2. `url(./fonts/Propysy-Regular.otf)` — файл рядом с приложением. Работает в
+   локальной сборке (`npm run dev`), в установщик не попадает.
+3. `url(./fonts/MarckScript-Regular.ttf)` — **Marck Script** (SIL OFL 1.1,
+   полная украинская кириллица). Используется, если Propysy нет вообще.
+
+Как вернуть оригинальный вид на своей машине: скачать шрифт по ссылке
+<https://vseosvita.ua/2.cx9w> («Прописи» от Всеосвіти), открыть
+`Propysy-Regular.otf` и нажать «Установить» (хватит установки для текущего
+пользователя, права администратора не нужны). После этого шрифт подхватывают и
+установленная программа, и чистый клон репозитория.
+
+Если Propysy нет, текст на доске остаётся рукописным, но начертание и метрики
+другие: рукописные блоки пересчитываются при загрузке шрифта, данные не теряются.
 
 ## Лицензии
 
 - SIL Open Font License 1.1 — полный текст в `OFL.txt`.
 - e-Ukraine — Creative Commons Attribution 4.0 International:
   <https://creativecommons.org/licenses/by/4.0/>.
+- Marck Script — SIL OFL 1.1, © 2011 Denis Masharov, Marck Fogel;
+  зарезервированное имя «Marck Script» (файл не модифицирован и не переименован).

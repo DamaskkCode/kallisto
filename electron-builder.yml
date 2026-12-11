@@ -1,0 +1,58 @@
+appId: app.kallisto.board
+productName: Kallisto
+artifactName: Kallisto-Setup-${version}.${ext}
+
+directories:
+  output: dist
+  buildResources: build
+
+# В пакет попадает только рантайм приложения. Данные пользователя, тесты,
+# архивы и служебные каталоги исключены намеренно.
+files:
+  - electron/**/*
+  - '*.html'
+  - '*.js'
+  - '*.css'
+  - fonts/**/*
+  - vendor/**/*
+  # В установщик идут только готовые бесшовные тайлы. Исходники (surfaces/src)
+  # нужны для пересборки текстур, но не для работы программы.
+  - surfaces/*.jpg
+  - surfaces/README.md
+  # Скриншоты и вырезанные панели для живых демонстраций руководства.
+  - help/**/*
+  - '!**/*.map'
+
+asar: true
+
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  # Мастер установки с выбором папки (не «Next → Next → Install»).
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  allowElevation: true
+  include: build/installer.nsh
+  installerIcon: build/icon.ico
+  uninstallDisplayName: Kallisto ${version}
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Kallisto
+  # Данные пользователя (%APPDATA%\Kallisto) при удалении программы не трогаем.
+  deleteAppDataOnUninstall: false
+  # Выбор языка в начале установки: English, Русский, Українська.
+  # NSIS показывает список языков в обратном порядке объявления, поэтому
+  # украинский объявлен первым (он же язык приложения по умолчанию), а в
+  # диалоге первым идёт английский.
+  installerLanguages:
+    - uk_UA
+    - ru_RU
+    - en_US
+  multiLanguageInstaller: true
+  displayLanguageSelector: true

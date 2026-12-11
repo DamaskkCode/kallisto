@@ -1,0 +1,39 @@
+# Нормализация переносов строк и бинарных файлов.
+# Текстовые файлы в репозитории — LF; на Windows Git сам отдаёт CRLF
+# в рабочую копию, поэтому .bat и .ps1 остаются рабочими.
+
+* text=auto eol=lf
+
+# Скрипты Windows должны иметь CRLF, иначе cmd.exe ломает многострочные
+# конструкции (goto, блоки в скобках).
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.nsh text eol=crlf
+
+# Исходники и документация
+*.js   text eol=lf
+*.mjs  text eol=lf
+*.css  text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+*.yml  text eol=lf
+*.txt  text eol=lf
+
+# Бинарные файлы: никаких преобразований и diff.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.ico  binary
+*.otf  binary
+*.woff binary
+*.woff2 binary
+*.rar  binary
+*.exe  binary
+
+# Языковая статистика на GitHub
+*.js   linguist-language=JavaScript
+vendor/* linguist-vendored
+tests/* linguist-test
+docs/* linguist-documentation

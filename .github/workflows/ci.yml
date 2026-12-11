@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['20', '22', '24']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      # npm install is intentionally skipped: the tests have no dependencies,
+      # and Electron is only downloaded to build the installer.
+
+      - name: Syntax check
+        shell: pwsh
+        run: |
+          $failed = @()
+          Get-ChildItem -Path . -Filter *.js -File | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { $failed += $_.Name }
+          }
+          Get-ChildItem -Path electron,tests,tools -Filter *.js -Recurse -File | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { $failed += $_.Name }
+          }
+          if ($failed.Count -gt 0) {
+            Write-Error "Syntax errors: $($failed -join ', ')"
+            exit 1
+          }
+
+      - name: Run tests
+        run: npm test

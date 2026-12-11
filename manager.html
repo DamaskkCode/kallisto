@@ -1,0 +1,398 @@
+﻿<!-- manager.html - Premium Dark Theme Structure -->
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#171a1c">
+  <meta name="color-scheme" content="dark light">
+  <title>Рабочий стол — Управление досками</title>
+  <script>
+    (function () {
+      try {
+        var theme = localStorage.getItem('whiteboard-theme');
+        document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+        document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
+        var scale = localStorage.getItem('whiteboard-interface-scale');
+        var fontSize = { '1': '12px', '2': '14px', '3': '16px', '4': '18px' }[scale] || '16px';
+        document.documentElement.style.fontSize = fontSize;
+        var lang = localStorage.getItem('whiteboard-language');
+        if (lang === 'uk' || lang === 'en' || lang === 'ru') {
+          document.documentElement.lang = lang;
+        }
+      } catch (error) { /* тема и язык по умолчанию */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="typography.css">
+  <link rel="stylesheet" href="manager.css?v=20261201-scrollbars">
+  <link rel="stylesheet" href="i18n.css">
+  <!-- Кастомная рамка окна (frameless): цвет под тему, кнопки управления и меню ⋮ -->
+  <link rel="stylesheet" href="chrome.css?v=20261205-about3">
+  <link rel="stylesheet" href="help.css?v=20261205-help5">
+</head>
+<body class="manager-body">
+
+  <!-- Кастомная рамка окна: меню ⋮ слева, фирменный знак/перетаскивание по
+       центру, свернуть/развернуть/закрыть справа. Цвет совпадает с шапкой. -->
+  <div class="win-chrome">
+    <button class="win-ghost" id="win-menu-btn" type="button" title="Меню" aria-label="Меню" aria-haspopup="true" aria-expanded="false">
+      <svg class="win-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+    </button>
+    <div class="win-drag" role="presentation">
+      <span class="kallisto-lockup kallisto-lockup--chrome" role="img" aria-label="Kallisto">
+        <svg class="kallisto-mark" viewBox="0 0 44 44" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="kallisto-mark-gradient-chrome" x1="0" y1="0" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#a5b4fc"></stop>
+              <stop offset="0.48" stop-color="#38bdf8"></stop>
+              <stop offset="1" stop-color="#c084fc"></stop>
+            </linearGradient>
+          </defs>
+          <rect x="1.6" y="1.6" width="40.8" height="40.8" rx="12.5" fill="none"
+                stroke="url(#kallisto-mark-gradient-chrome)" stroke-width="1.4" opacity="0.55"></rect>
+          <path d="M14.5 12.5v19M30 12.5 18.4 22 30 31.5" fill="none"
+                stroke="url(#kallisto-mark-gradient-chrome)" stroke-width="3"
+                stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+        <span class="kallisto-wordmark">
+          <span class="kallisto-wordmark__name">Kallisto</span>
+          <span class="kallisto-wordmark__caption">УПРАВЛЕНИЕ ДОСКАМИ</span>
+        </span>
+      </span>
+    </div>
+    <div class="win-controls">
+      <button class="win-ghost" id="win-min" type="button" title="Свернуть" aria-label="Свернуть">
+        <svg class="win-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+      </button>
+      <button class="win-ghost" id="win-max" type="button" title="Развернуть" aria-label="Развернуть">
+        <svg class="win-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5z"/></svg>
+      </button>
+      <button class="win-ghost win-close" id="win-close" type="button" title="Закрыть" aria-label="Закрыть">
+        <svg class="win-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="win-menu is-hidden" id="win-menu" role="menu" aria-label="Меню" data-i18n-skip></div>
+  </div>
+
+  <!-- Верхняя панель навигации: слева возврат к доске, справа — управление
+       темой, масштабом и папкой синхронизации. -->
+  <header class="manager-header">
+    <a class="back-to-board" href="index.html" title="Вернуться к доске">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M19 12H5"></path>
+        <path d="m11 18-6-6 6-6"></path>
+      </svg>
+      <span class="back-to-board__label">Вернуться к доске</span>
+    </a>
+
+    <div class="header-right">
+      <button class="theme-toggle" id="theme-toggle-button" type="button" data-theme-toggle title="Світла тема" aria-label="Світла тема">
+        <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"></path>
+        </svg>
+        <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.5 14.4A8.5 8.5 0 0 1 9.6 3.5a8.5 8.5 0 1 0 10.9 10.9Z"></path>
+        </svg>
+      </button>
+
+      <details class="ui-scale-manager" data-ui-scale-manager>
+        <summary class="ui-scale-trigger" title="Масштаб інтерфейсу" aria-label="Масштаб інтерфейсу">
+          <span aria-hidden="true">Aa</span>
+        </summary>
+        <div class="ui-scale-panel" data-ui-scale-widget>
+          <div class="ui-scale-panel-heading">
+            <strong>Масштаб інтерфейсу</strong>
+            <span class="ui-scale-value" data-ui-scale-value>3</span>
+          </div>
+          <p class="ui-scale-panel-copy">Орієнтир — діагональ монітора</p>
+          <label class="ui-scale-label" for="manager-ui-scale">Масштаб</label>
+          <input class="ui-scale-range" id="manager-ui-scale" data-ui-scale-input type="range" min="1" max="4" step="1" value="3" aria-label="Масштаб інтерфейсу">
+          <div class="ui-scale-stops" data-ui-scale-stops aria-hidden="true">
+            <span><strong>1</strong><small>≤ 16″</small></span>
+            <span><strong>2</strong><small>17–24″</small></span>
+            <span><strong>3</strong><small>25–30″</small></span>
+            <span><strong>4</strong><small>≥ 31″</small></span>
+          </div>
+          <p class="ui-scale-hint" data-ui-scale-hint aria-live="polite">Дуже малий · для моніторів до 16 дюймів</p>
+        </div>
+      </details>
+
+      <div data-lang-switcher></div>
+
+      <!-- Двусторонняя синхронизация JSON через папку Folders -->
+      <div class="backup-widget" id="backup-widget" data-state="idle">
+        <span class="backup-dot" id="backup-dot" data-state="idle" aria-hidden="true"></span>
+        <div class="backup-copy">
+          <span class="backup-label" id="backup-label" data-i18n-skip>Синхронизация с папкой выключена</span>
+          <span class="backup-sub" id="backup-sub" data-i18n-skip>JSON · папка Folders в корне проекта</span>
+        </div>
+        <button class="backup-button" id="backup-connect-btn" type="button">Подключить папку</button>
+        <button class="backup-button quiet" id="backup-now-btn" type="button" title="Синхронизировать сейчас" hidden>Сейчас</button>
+        <button class="backup-button quiet" id="backup-disconnect-btn" type="button" title="Отключить синхронизацию" hidden>Отключить</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Основной контейнер с сеткой -->
+  <main class="manager-shell">
+    
+    <!-- Левая панель: навигация по папкам -->
+    <aside class="folder-nav">
+      <div class="nav-header">
+        <span class="nav-heading"><span class="nav-icon">📁</span> <span>Папки</span></span>
+        <button class="nav-add" id="new-folder-btn" type="button" title="Новая папка" aria-label="Новая папка">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+        </button>
+      </div>
+
+      <div class="item-list folder-list" role="list">
+        <!-- Общая страница со всеми досками -->
+        <div id="all-boards-item" class="folder-item all-boards-item" role="listitem" tabindex="0" aria-current="page">
+          <span class="folder-item-main">
+            <svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+            </svg>
+            <span class="folder-name">Все доски</span>
+          </span>
+          <span class="folder-count" id="all-boards-count">0</span>
+        </div>
+
+        <!-- Контейнер для папок -->
+        <div id="folders-list" class="folders-list" role="list" data-i18n-skip></div>
+      </div>
+    </aside>
+
+    <!-- Центральная область: доски и контент -->
+    <section class="boards-view">
+      <div class="view-header">
+        <div class="view-header-top">
+          <h2 id="current-folder-title" data-i18n-skip>Все доски</h2>
+          <div class="view-header-tools">
+            <label class="select-all-control" id="select-all-wrap" hidden>
+              <input id="select-all-boards" type="checkbox">
+              <span class="select-all-box" aria-hidden="true"></span>
+              <span class="select-all-label">Выбрать все</span>
+            </label>
+            <div class="selection-toolbar" id="selection-toolbar" role="group" aria-label="Действия с выбранными досками" hidden>
+              <span class="selection-toolbar-count" id="selection-toolbar-count" aria-hidden="true">0</span>
+              <button id="duplicate-selected-btn" class="selection-icon-btn" type="button" title="Дублировать" aria-label="Дублировать">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="11" height="11" rx="2"></rect>
+                  <path d="M5 15V6a2 2 0 0 1 2-2h9"></path>
+                </svg>
+              </button>
+              <button id="delete-selected-btn" class="selection-icon-btn is-danger" type="button" title="Удалить выбранные" aria-label="Удалить выбранные">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 7h16"></path>
+                  <path d="M9 7V5h6v2"></path>
+                  <path d="m6 7 1 13h10l1-13"></path>
+                  <path d="M10 11v5M14 11v5"></path>
+                </svg>
+              </button>
+            </div>
+            <span class="view-count" id="current-view-count"></span>
+          </div>
+        </div>
+
+        <div class="board-search" role="search">
+          <svg class="board-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m16.5 16.5 4 4"></path>
+          </svg>
+          <input id="board-search-input" type="search" placeholder="Поиск по названию доски"
+                 autocomplete="off" aria-label="Поиск по названию доски">
+          <button id="board-search-clear" class="board-search-clear" type="button"
+                  aria-label="Очистить поиск" hidden>×</button>
+        </div>
+      </div>
+      
+      <!-- Контейнер для досок -->
+      <div id="boards-list" class="boards-list" role="list" data-i18n-skip></div>
+    </section>
+
+  </main>
+
+  <!-- Модальное окно подтверждения -->
+  <dialog id="confirm-dialog" class="app-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <h3 id="confirm-title">Подтверждение</h3>
+    <p id="confirm-message">Вы уверены?</p>
+    <div class="modal-actions">
+      <button type="button" class="quiet-button" id="confirm-cancel">Отмена</button>
+      <button type="button" id="confirm-action" class="danger-button">Подтвердить</button>
+    </div>
+  </dialog>
+
+  <!-- Модальное окно ввода названия -->
+  <dialog id="prompt-dialog" class="app-dialog" aria-labelledby="prompt-title">
+    <form class="prompt-form" id="prompt-form" novalidate>
+      <h3 id="prompt-title">Переименовать</h3>
+      <p id="prompt-message" class="dialog-hint" hidden></p>
+      <label class="dialog-field" for="prompt-input">
+        <span id="prompt-label">Название</span>
+        <input id="prompt-input" type="text" maxlength="120" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="quiet-button" id="prompt-cancel">Отмена</button>
+        <button type="submit" class="primary-button dialog-submit" id="prompt-save">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Создание доски: название и формат -->
+  <dialog id="new-board-dialog" class="new-board-dialog" aria-labelledby="new-board-title-heading">
+    <div class="new-board-header">
+      <div>
+        <span class="new-board-kicker">Дошка</span>
+        <h3 id="new-board-title-heading">Створити дошку</h3>
+      </div>
+      <button class="new-board-close" id="new-board-close" type="button" title="Закрити" aria-label="Закрити">×</button>
+    </div>
+
+    <div class="new-board-body">
+      <label class="new-board-field">
+        <span>Назва дошки</span>
+        <input id="new-board-title" type="text" maxlength="120" autocomplete="off" spellcheck="false">
+      </label>
+
+      <div class="new-board-section">
+        <div class="new-board-section-copy">
+          <strong>Формат дошки</strong>
+          <small>Вільне полотно або аркуші з однією лінією поля.</small>
+        </div>
+        <div class="format-choice-grid" role="group" aria-label="Формат дошки">
+          <button class="format-choice active" data-board-format="infinite" type="button" aria-pressed="true">
+            <span class="format-choice-visual is-infinite" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="format-choice-copy">
+              <strong>Нескінченне полотно</strong>
+              <small>Без меж і сторінок</small>
+            </span>
+          </button>
+          <button class="format-choice" data-board-format="document" type="button" aria-pressed="false">
+            <span class="format-choice-visual is-document" aria-hidden="true"><i></i></span>
+            <span class="format-choice-copy">
+              <strong>Документ</strong>
+              <small>Сторінки А5, А4 або А3</small>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div class="new-board-section new-board-sizes" id="new-board-sizes" hidden>
+        <div class="new-board-section-copy">
+          <strong>Формат сторінки</strong>
+          <small>Розмір аркуша в міліметрах.</small>
+        </div>
+        <div class="new-board-size-grid" role="group" aria-label="Формат сторінки">
+          <button class="new-board-size" data-board-page-size="A5" type="button" aria-pressed="false">
+            <span class="new-board-sheet" style="--sheet-ratio: 1.2059" aria-hidden="true"></span>
+            <strong>A5</strong>
+            <small>170 × 205</small>
+          </button>
+          <button class="new-board-size active" data-board-page-size="A4" type="button" aria-pressed="true">
+            <span class="new-board-sheet" style="--sheet-ratio: 1.4143" aria-hidden="true"></span>
+            <strong>A4</strong>
+            <small>210 × 297</small>
+          </button>
+          <button class="new-board-size" data-board-page-size="A3" type="button" aria-pressed="false">
+            <span class="new-board-sheet" style="--sheet-ratio: 1.4141" aria-hidden="true"></span>
+            <strong>A3</strong>
+            <small>297 × 420</small>
+          </button>
+        </div>
+      </div>
+
+      <p class="new-board-folder-note" id="new-board-folder-note">Нову дошку буде створено в поточній папці</p>
+    </div>
+
+    <div class="new-board-footer">
+      <button class="quiet-button" id="new-board-cancel" type="button">Скасувати</button>
+      <button class="primary-button new-board-create" id="new-board-create" type="button">Створити</button>
+    </div>
+  </dialog>
+
+  <!-- Контейнер для контекстного меню -->
+  <div id="context-menu-container"></div>
+
+  <!-- Краткие уведомления о действиях -->
+  <div id="manager-toast" class="manager-toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Подключение скрипта (убрали type="module", чтобы работало локально без сервера) -->
+  <script src="storage.js"></script>
+  <script src="i18n-dict.js"></script>
+  <script src="i18n.js"></script>
+  <script src="theme.js"></script>
+  <script src="ui-scale.js?v=20261122-layout"></script>
+  <script src="emoji.js"></script>
+  <script src="manager.js"></script>
+  <script src="board-surface.js?v=20261202-surface"></script>
+  <script src="unit-circle-layout.js?v=20261203-circle"></script>
+  <script src="local-backup-core.js"></script>
+  <!-- Кастомная рамка окна: меню ⋮, управление окном, название, перетаскивание -->
+  <script src="chrome.js"></script>
+  <!-- Общий диалог «О программе»: витрина возможностей, версия и обновления -->
+  <script src="about.js"></script>
+  <!-- Руководство: разделы, живые демонстрации, прогресс и экскурс по доске -->
+  <script src="help-content.js?v=20261205-help5"></script>
+  <script src="help-spots.js?v=20261205-help5"></script>
+  <script src="help.js?v=20261205-help5"></script>
+  <script>
+    // Kallisto host (Этап 1–2): связывает нативное меню main-процесса с интерфейсом
+    // и синхронизирует профиль (тема/язык/масштаб) в settings.json.
+    // В браузерной версии window.KallistoHost отсутствует — тихо.
+    (function () {
+      var host = window.KallistoHost;
+      if (!host || typeof host.onHostMessage !== 'function') return;
+
+      // Профиль из settings.json — источник истины на старте. Применяем один раз,
+      // до того как начнём пересылать изменения обратно (profileReady).
+      var profileReady = false;
+      function persist(key, value) {
+        if (profileReady && typeof host.setSetting === 'function') host.setSetting(key, value);
+      }
+      function applyProfile(p) {
+        if (!p) return;
+        if (p.theme && window.WBTheme && typeof window.WBTheme.set === 'function') {
+          try { window.WBTheme.set(p.theme); } catch (e) { console.error('[Kallisto] theme', e); }
+        }
+        if (p.language && window.WBI18N && typeof window.WBI18N.setLang === 'function') {
+          try { window.WBI18N.setLang(p.language); } catch (e) { console.error('[Kallisto] lang', e); }
+        }
+        if (p.interfaceScale && window.WBUIScale && typeof window.WBUIScale.apply === 'function') {
+          try { window.WBUIScale.apply(p.interfaceScale, false); } catch (e) { console.error('[Kallisto] scale', e); }
+        }
+      }
+
+      // Изменения в интерфейсе — обратно в профиль (после применения старта).
+      window.addEventListener('wb:themechange', function (e) { persist('theme', e.detail && e.detail.theme); });
+      window.addEventListener('wb:languagechange', function (e) { persist('language', e.detail && e.detail.lang); });
+      window.addEventListener('wb:uiscalechange', function (e) { persist('interfaceScale', e.detail && e.detail.level); });
+
+      host.onHostMessage(function (msg) {
+        if (!msg || typeof msg.action !== 'string') return;
+        if (msg.action === 'profile') {
+          applyProfile(msg.profile || {});
+          profileReady = true;
+          return;
+        }
+        if (msg.action === 'theme-toggle' && window.WBTheme && typeof window.WBTheme.toggle === 'function') {
+          try { var next = window.WBTheme.toggle(); } catch (e) { console.error('[Kallisto] theme', e); return; }
+          persist('theme', next);
+          return;
+        }
+        window.dispatchEvent(new CustomEvent('kallisto-menu', { detail: msg }));
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+name: Feature request
+description: An idea for a new capability or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Which problem does it solve
+      description: Describe the situation, not the ready-made solution
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: How it could work
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead
+      description: Other apps, workarounds
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Board (canvas, tools)
+        - Board manager
+        - Storage and backups
+        - Graphs and formulas
+        - Export and printing
+        - Interface, themes, languages
+        - Help and guide
+        - Build and installer
+        - Other
+    validations:
+      required: true

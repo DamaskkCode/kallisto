@@ -1,0 +1,351 @@
+/* chrome.js — кастомная рамка окна (Этап 9: frameless).
+ *
+ * Отвечает за: выпадающее меню «⋮» (те же действия, что и нативное меню),
+ * кнопки свернуть/развернуть/закрыть, название в центре (перетаскивание) и
+ * закрытие меню по клику вне / Esc.
+ *
+ * Здесь же живёт мост сообщений главного процесса: main отправляет действия
+ * меню в renderer каналом «kallisto», а страницы слушают DOM-событие
+ * «kallisto-menu». Без этого моста «О программе», «Новая доска» и выход из
+ * режима презентации до страниц не доходили.
+ *
+ * В браузерном режиме (без KallistoHost) кнопки остаются видимыми, но действия
+ * — no-op: рамку можно посмотреть и без Electron.
+ */
+(function () {
+    'use strict';
+
+    // Иконки: единый <svg> (stroke, viewBox 0 0 24 24).
+    const ICONS = {
+        file: '<path d="M7 3h7l4 4v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M14 3v4h4"/>',
+        download: '<path d="M12 3v10"/><path d="m6 9 6 6 6-6"/><path d="M5 21h14"/>',
+        upload: '<path d="M12 13V3"/><path d="m6 9 6-6 6 6"/><path d="M5 21h14"/>',
+        refresh: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>',
+        folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+        exit: '<path d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M16 17l-5-5 5-5"/><path d="M11 12h9"/>',
+        zoomin: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/>',
+        zoomout: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/>',
+        reset: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+        theme: '<path d="M21 12a9 9 0 1 1-6.2-8.5A7 7 0 0 0 21 12Z"/>',
+        'file-text': '<path d="M6 3h9l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M9 9h6"/><path d="M9 13h6"/><path d="M9 17h4"/>',
+        info: '<circle cx="11" cy="11" r="8"/><path d="M11 8v5"/><path d="M11 16v.01"/>',
+        help: '<circle cx="12" cy="12" r="9"/><path d="M9.2 9.2a2.8 2.8 0 1 1 4.6 2.2c-.9.7-1.8 1.2-1.8 2.6"/><path d="M12 17.4v.01"/>',
+        dots: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'
+    };
+
+    // Глифы кнопки «развернуть»: обычный квадрат и две наложенные рамки.
+    const GLYPH_MAX = '<path d="M5 5h14v14H5z"/>';
+    const GLYPH_RESTORE = '<path d="M8 4h12v12"/><path d="M16 20H4V8"/>';
+
+    // Структура меню: группы → пункты. action шлётся в main → dispatchMenu.
+    //
+    // Колонка «Вид» убрана по требованию пользователя: зум и переключение темы
+    // доступны прямо в интерфейсе (кнопки зума в углу холста и кнопка темы в
+    // шапке), а в меню «⋮» остались только «Файл» и «Справка».
+    //
+    // Подписи — ключи словаря i18n (русский исходник → uk/en/ru).
+    const MENU = [
+        {
+            title: 'Файл',
+            items: [
+                { action: 'export-archive', icon: 'download', label: 'Экспорт архива', hint: '.wbpack' },
+                { action: 'import-archive', icon: 'upload', label: 'Импорт архива' },
+                { action: 'check-updates', icon: 'refresh', label: 'Проверить обновления' },
+                { action: 'open-data-folder', icon: 'folder', label: 'Открыть папку данных' },
+                { action: 'exit', icon: 'exit', label: 'Выход' }
+            ]
+        },
+        {
+            title: 'Справка',
+            items: [
+                { action: 'project-folder', icon: 'folder', label: 'Папка проекта' },
+                { action: 'logs', icon: 'file-text', label: 'Журнал' },
+                { action: 'help', icon: 'help', label: 'Руководство', hint: 'F1' },
+                { action: 'about', icon: 'info', label: 'О программе' }
+            ]
+        }
+    ];
+
+    // ==================== Хост и локализация ====================
+
+    function host() { return window.KallistoHost; }
+
+    /** Метод хоста, если он опубликован и есть. */
+    function hostMethod(name) {
+        const api = host();
+        return api && typeof api[name] === 'function' ? api[name] : null;
+    }
+
+    /** Вызов метода хоста (управление окном) с защитой от ошибок. */
+    function callHost(name) {
+        const fn = hostMethod(name);
+        if (!fn) return false;
+        try { fn(); } catch (error) { console.error('[KallistoHost]', error); }
+        return true;
+    }
+
+    function translate(key) {
+        if (!key) return '';
+        return typeof globalThis.t === 'function' ? globalThis.t(key) : key;
+    }
+
+    /** Страница холста (index.html) — на ней нет списка досок. */
+    function isBoardPage() {
+        return !!document.getElementById('board-title-text');
+    }
+
+    // ==================== Меню «⋮» ====================
+
+    // Разбираем меню в DOM (пересобираем каждый раз — удобно под язык).
+    function buildMenuDOM() {
+        const menu = document.getElementById('win-menu');
+        if (!menu) return;
+        menu.innerHTML = '';
+        // Меню помечено data-i18n-skip: подписи переводит сам chrome.js, иначе
+        // автопереводчик и пересборка меню мешали бы друг другу.
+        menu.setAttribute('aria-label', translate('Меню'));
+        MENU.forEach((group) => {
+            const col = document.createElement('div');
+            col.className = 'win-menu-group';
+            if (group.title) {
+                const title = document.createElement('div');
+                title.className = 'win-menu-group-title';
+                title.textContent = translate(group.title);
+                col.appendChild(title);
+            }
+
+            group.items.forEach((item) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'win-menu-item';
+                btn.dataset.action = item.action;
+                btn.setAttribute('title', translate(item.label));
+
+                const icon = document.createElement('svg');
+                icon.className = 'win-item-icon';
+                icon.setAttribute('viewBox', '0 0 24 24');
+                icon.setAttribute('aria-hidden', 'true');
+                icon.innerHTML = ICONS[item.icon] || '';
+                btn.appendChild(icon);
+
+                const label = document.createElement('span');
+                label.className = 'win-item-label';
+                label.textContent = translate(item.label);
+                btn.appendChild(label);
+
+                if (item.hint) {
+                    const hint = document.createElement('span');
+                    hint.className = 'win-item-hint';
+                    hint.textContent = item.hint;
+                    btn.appendChild(hint);
+                }
+
+                btn.addEventListener('click', () => {
+                    closeMenu();
+                    doAction(item.action);
+                });
+                col.appendChild(btn);
+            });
+            menu.appendChild(col);
+        });
+    }
+
+    function openMenu() {
+        const menu = document.getElementById('win-menu');
+        if (!menu) return;
+        menu.classList.remove('is-hidden');
+        const first = menu.querySelector('.win-menu-item');
+        if (first) first.focus();
+    }
+    function closeMenu() {
+        const menu = document.getElementById('win-menu');
+        if (!menu) return;
+        menu.classList.add('is-hidden');
+        const btn = document.getElementById('win-menu-btn');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+    function toggleMenu() {
+        const menu = document.getElementById('win-menu');
+        if (!menu) return;
+        menu.classList.contains('is-hidden') ? openMenu() : closeMenu();
+    }
+
+    /**
+     * Действие меню уходит в главный процесс тем же диспетчером, что и
+     * нативное меню, — чтобы «⋮» и системное меню вели себя одинаково.
+     */
+    function doAction(action) {
+        const send = hostMethod('menu');
+        if (!send) return;
+        try { send(action); } catch (error) { console.error('[KallistoHost]', error); }
+    }
+
+    // ==================== Кнопки рамки ====================
+
+    /** Подписи кнопок рамки — на языке интерфейса. */
+    function updateFrameLabels(maximized) {
+        const labels = [
+            ['win-menu-btn', 'Меню'],
+            ['win-min', 'Свернуть'],
+            ['win-max', maximized ? 'Восстановить' : 'Развернуть'],
+            ['win-close', 'Закрыть']
+        ];
+        labels.forEach(([id, key]) => {
+            const btn = document.getElementById(id);
+            if (!btn) return;
+            const text = translate(key);
+            btn.title = text;
+            btn.setAttribute('aria-label', text);
+        });
+    }
+
+    /** Кнопка «развернуть» отражает состояние окна: квадрат ↔ две рамки. */
+    function updateMaxButton(maximized) {
+        const btn = document.getElementById('win-max');
+        if (!btn) return;
+        const isMax = !!maximized;
+        btn.classList.toggle('is-maximized', isMax);
+        const glyph = btn.querySelector('svg');
+        if (glyph) glyph.innerHTML = isMax ? GLYPH_RESTORE : GLYPH_MAX;
+        updateFrameLabels(isMax);
+    }
+
+    // ==================== Мост главного процесса ====================
+
+    /**
+     * Сообщения main → DOM-событие «kallisto-menu».
+     *
+     * Страницы (app.js, manager.js) слушают именно это событие, но события
+     * никто не выбрасывал: действия меню до них не доходили. Здесь появляется
+     * недостающая половина моста.
+     */
+    function bridgeHostMessages() {
+        const subscribe = hostMethod('onHostMessage');
+        if (!subscribe) return;
+        subscribe((message) => {
+            const payload = message || {};
+            try {
+                window.dispatchEvent(new CustomEvent('kallisto-menu', { detail: payload }));
+            } catch (error) {
+                const event = document.createEvent('CustomEvent');
+                event.initCustomEvent('kallisto-menu', false, false, payload);
+                window.dispatchEvent(event);
+            }
+            handleHostAction(payload.action, payload);
+        });
+    }
+
+    /**
+     * Профиль из главного процесса (язык, тема, масштаб интерфейса).
+     *
+     * Язык берётся из профиля только если пользователь ещё не выбирал его в
+     * самом приложении: выбор на установке (см. build/installer.nsh) задаёт
+     * язык первого запуска, но не должен перебивать настройку, сделанную позже.
+     */
+    function applyHostProfile(profile) {
+        if (!profile) return;
+        const lang = profile.language;
+        if (!lang || !['uk', 'en', 'ru'].includes(lang)) return;
+        if (!window.WBI18N || typeof window.WBI18N.setLang !== 'function') return;
+        let stored = null;
+        try { stored = localStorage.getItem('whiteboard-language'); } catch (error) { stored = null; }
+        if (stored) return;
+        window.WBI18N.setLang(lang);
+    }
+
+    /** Действия, которые страница сама не обрабатывает. */
+    function handleHostAction(action, payload) {
+        switch (action) {
+            case 'profile':
+                applyHostProfile(payload && payload.profile);
+                break;
+            case 'theme-toggle':
+                // Переключатель темы живёт в theme.js (общий для обеих страниц).
+                if (window.WBTheme && typeof window.WBTheme.toggle === 'function') window.WBTheme.toggle();
+                break;
+            case 'about':
+                // Диалог «О программе» общий для обеих страниц (about.js).
+                if (window.WBAbout) window.WBAbout.open();
+                break;
+            case 'help':
+                // Руководство общее для доски и рабочего стола (help.js).
+                if (window.WBHelp) window.WBHelp.open();
+                break;
+            case 'new-board':
+                // На холсте списка досок нет — уходим в менеджер сразу к диалогу.
+                if (isBoardPage()) window.location.href = 'manager.html?new-board=1';
+                break;
+            case 'window-state':
+                updateMaxButton(!!(payload && payload.maximized));
+                break;
+            default:
+                break;
+        }
+    }
+
+    // ==================== Заголовок окна ====================
+
+    // В верхней рамке теперь стоит фирменный знак Kallisto, а не название
+    // доски. Функция оставлена как безопасный fallback: если на какой-то
+    // странице ещё есть старый .win-title, он получит имя приложения.
+    function setWindowTitle() {
+        const titleEl = document.querySelector('.win-title');
+        if (titleEl) titleEl.textContent = 'Kallisto';
+    }
+
+    // ==================== Инициализация ====================
+
+    function wire() {
+        const menuBtn = document.getElementById('win-menu-btn');
+        if (menuBtn) {
+            menuBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleMenu();
+                const menu = document.getElementById('win-menu');
+                menuBtn.setAttribute('aria-expanded', String(!menu.classList.contains('is-hidden')));
+            });
+        }
+
+        const byId = (id) => document.getElementById(id);
+        const min = byId('win-min');
+        const max = byId('win-max');
+        const closeBtn = byId('win-close');
+        // Управление окном — отдельные методы хоста: прежде эти кнопки слали
+        // menu('minimize'|'maximize'|'close'), а диспетчер меню таких действий
+        // не знал, и кнопки просто ничего не делали.
+        if (min) min.addEventListener('click', () => callHost('minimizeWindow'));
+        if (max) max.addEventListener('click', () => callHost('toggleMaximizeWindow'));
+        if (closeBtn) closeBtn.addEventListener('click', () => callHost('closeWindow'));
+
+        // Клик вне меню / Esc закрывают его.
+        document.addEventListener('click', (e) => {
+            const menu = byId('win-menu');
+            if (!menu || menu.classList.contains('is-hidden')) return;
+            if (e.target.closest('.win-menu') || e.target.closest('#win-menu-btn')) return;
+            closeMenu();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeMenu();
+        });
+
+        // Смена языка: пересобираем меню и подписи рамки.
+        window.addEventListener('wb:languagechange', () => {
+            buildMenuDOM();
+            updateFrameLabels(byId('win-max').classList.contains('is-maximized'));
+        });
+    }
+
+    function init() {
+        buildMenuDOM();
+        setWindowTitle();
+        wire();
+        updateFrameLabels(false);
+        bridgeHostMessages();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();

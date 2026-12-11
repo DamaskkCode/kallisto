@@ -1,0 +1,71 @@
+name: Bug report
+description: Something is broken — help us fix it
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Exact reproduction steps make the fix much faster.
+        For security issues see [SECURITY.md](../SECURITY.md) — please do not open a public issue.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in “About” (for example 1.1.7)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How it was launched
+      options:
+        - Installed app (Kallisto Setup)
+        - From source (npm run dev)
+        - Browser (Запустить доску.bat)
+        - Unpacked build (npm run dist:dir)
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: System
+      description: Windows 11 23H2, 125% scaling, light theme, language en
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the board "…"
+        2. Pick the tool "…"
+        3. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What actually happened
+      description: Paste console errors if there are any
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, video, board file
+      description: Boards can be exported to JSON from the manager; remove personal content first
+    validations:
+      required: false

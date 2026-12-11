@@ -1,0 +1,214 @@
+/* ==========================================================================
+   typography.css — единая типографика интерфейса (index.html + manager.html)
+
+   Правило выбора:
+     uk → e-Ukraine  — государственный цифровой шрифт Украины (CC BY 4.0),
+                       спроектирован для интерфейсов и украинской кириллицы;
+     en → Inter      — нейтральный UI-шрифт с лучшей читаемостью в мелких кеглях;
+     ru → Golos Text — кириллический UI-шрифт ParaType, оптимизирован под русский;
+     все языки       → JetBrains Mono для технических подписей, потому что
+                       DM Mono не содержит кириллицы и раньше подменялся Consolas.
+
+   Шрифты лежат локально в ./fonts/, поэтому интерфейс не зависит от CDN
+   и одинаково выглядит офлайн. Лицензии и источники — fonts/README.md.
+   ========================================================================== */
+
+/* ---------------------------- e-Ukraine (uk) ---------------------------- */
+
+@font-face {
+    font-family: "e-Ukraine";
+    src: url("./fonts/e-Ukraine-Regular.woff2") format("woff2");
+    font-weight: 300 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "e-Ukraine";
+    src: url("./fonts/e-Ukraine-Medium.woff2") format("woff2");
+    font-weight: 500 600;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "e-Ukraine";
+    src: url("./fonts/e-Ukraine-Bold.woff2") format("woff2");
+    font-weight: 700 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+/* ------------------------------ Inter (en) ------------------------------ */
+
+@font-face {
+    font-family: "Inter";
+    src: url("./fonts/inter-cyrillic-wght-normal.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+    font-family: "Inter";
+    src: url("./fonts/inter-latin-wght-normal.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+        U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+        U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* --------------------------- Golos Text (ru) ---------------------------- */
+
+@font-face {
+    font-family: "Golos Text";
+    src: url("./fonts/golos-text-cyrillic-wght-normal.woff2") format("woff2");
+    font-weight: 400 900;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+    font-family: "Golos Text";
+    src: url("./fonts/golos-text-latin-wght-normal.woff2") format("woff2");
+    font-weight: 400 900;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+        U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+        U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ------------------- JetBrains Mono (технические подписи) ---------------- */
+
+@font-face {
+    font-family: "JetBrains Mono";
+    src: url("./fonts/jetbrains-mono-cyrillic-wght-normal.woff2") format("woff2");
+    font-weight: 100 800;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+    font-family: "JetBrains Mono";
+    src: url("./fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+    font-weight: 100 800;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+        U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+        U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ------------------------- Переменные по языкам ------------------------- */
+
+:root {
+    /* Английский — базовый вариант; остальные языки переопределяют ниже. */
+    --font-ui: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, "Courier New", monospace;
+    /* Старые имена переменных используются в app.css / manager.css / i18n.css. */
+    --font-code: var(--font-mono);
+    --font-family: var(--font-ui);
+}
+
+html[lang="uk"] {
+    --font-ui: "e-Ukraine", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+html[lang="ru"] {
+    --font-ui: "Golos Text", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+html[lang="en"] {
+    --font-ui: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+/* ------------------------- Фирменный знак Kallisto -------------------------
+
+   Название приложения — не ссылка и не кнопка: по нему ничего не открывается,
+   поэтому в разметке это обычный текст (никакого cursor: pointer и hover).
+
+   Знак собран из двух частей: геометрический монограмм «K» в градиентной
+   рамке и словесная марка в две строки — имя с градиентом и мелкая подпись
+   техническим шрифтом. Размер задаётся переменной --kallisto-size на обёртке,
+   чтобы один и тот же знак работал и в шапке доски (~20px), и в менеджере
+   (~23px). Градиент для светлой темы темнее, иначе на белом фоне текст
+   выцветает. */
+
+.kallisto-lockup {
+    --kallisto-size: 20px;
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--kallisto-size) * 0.52);
+    user-select: none;
+}
+
+.kallisto-mark {
+    width: calc(var(--kallisto-size) * 1.55);
+    height: calc(var(--kallisto-size) * 1.55);
+    flex: 0 0 auto;
+    filter: drop-shadow(0 4px 12px rgba(56, 189, 248, 0.22));
+}
+
+html[data-theme="light"] .kallisto-mark {
+    filter: drop-shadow(0 3px 9px rgba(67, 56, 202, 0.18));
+}
+
+/* На светлой теме пастельные stop-цвета почти исчезают, поэтому градиент
+   знака делается насыщеннее — тем же приёмом, что и у словесной марки. */
+html[data-theme="light"] .kallisto-mark stop:first-child {
+    stop-color: #6366f1;
+}
+
+html[data-theme="light"] .kallisto-mark stop:nth-child(2) {
+    stop-color: #0ea5e9;
+}
+
+html[data-theme="light"] .kallisto-mark stop:last-child {
+    stop-color: #9333ea;
+}
+
+.kallisto-wordmark {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3em;
+    line-height: 1;
+    white-space: nowrap;
+    font-family: "e-Ukraine", var(--font-ui);
+}
+
+.kallisto-wordmark__name {
+    font-size: var(--kallisto-size);
+    font-weight: 700;
+    letter-spacing: 0.012em;
+    background-image: linear-gradient(96deg, #ffffff 0%, #c7d2fe 40%, #7dd3fc 72%, #a78bfa 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+}
+
+html[data-theme="light"] .kallisto-wordmark__name {
+    background-image: linear-gradient(96deg, #1b2140 0%, #4338ca 42%, #0369a1 74%, #6d28d9 100%);
+}
+
+.kallisto-wordmark__caption {
+    font-family: var(--font-mono);
+    font-size: calc(var(--kallisto-size) * 0.44);
+    font-weight: 500;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: currentColor;
+    opacity: 0.58;
+}
+
+/* На светлом фоне подпись почти сливается, поэтому делаем её плотнее. */
+html[data-theme="light"] .kallisto-wordmark__caption {
+    opacity: 0.75;
+}

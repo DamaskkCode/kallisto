@@ -1,0 +1,203 @@
+/* i18n.css — language switcher for manager.html and index.html */
+
+.lang-switcher {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    font-family: var(--font-ui, var(--font-family, "Segoe UI", sans-serif));
+    line-height: 1;
+}
+
+.lang-switcher-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4375rem;
+    height: 1.75rem;
+    padding: 0 0.5625rem 0 0.5rem;
+    border: 0.0625rem solid var(--line, var(--border-color, #2d3343));
+    border-radius: 62.4375rem;
+    background: var(--panel-raised, var(--bg-tertiary, #1e222d));
+    color: var(--dim, var(--text-secondary, #9ca3af));
+    font-size: 0.71875rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
+    white-space: nowrap;
+}
+
+.lang-switcher-trigger:hover,
+.lang-switcher.is-open .lang-switcher-trigger {
+    color: var(--ink, var(--text-primary, #f3f4f6));
+    background: var(--panel-hover, var(--bg-hover, #262c3a));
+    border-color: var(--accent, #6366f1);
+}
+
+.lang-switcher-trigger:focus-visible {
+    outline: 0.125rem solid var(--accent, #6366f1);
+    outline-offset: 0.125rem;
+}
+
+.lang-switcher-flag,
+.lang-option-flag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.125rem;
+    height: 0.75rem;
+    border-radius: 0.125rem;
+    overflow: hidden;
+    flex: 0 0 auto;
+    box-shadow: 0 0 0 0.0625rem rgba(255, 255, 255, 0.16);
+}
+
+.lang-switcher-flag svg,
+.lang-option-flag svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.lang-switcher-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 0.6875rem;
+    height: 0.6875rem;
+    flex: 0 0 auto;
+    opacity: 0.7;
+    transform: translateY(-0.0625rem);
+    transition: transform 0.15s;
+}
+
+.lang-switcher-chevron svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.lang-switcher.is-open .lang-switcher-chevron {
+    transform: translateY(0.0625rem) rotate(180deg);
+}
+
+.lang-switcher-menu {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    z-index: 12000;
+    min-width: 11rem;
+    padding: 0.3125rem;
+    border: 0.0625rem solid var(--line, var(--border-color, #2d3343));
+    border-radius: 0.625rem;
+    background: var(--panel-raised, var(--bg-tertiary, #1e222d));
+    box-shadow: 0 1.125rem 2.75rem rgba(0, 0, 0, 0.5), 0 0.125rem 0.5rem rgba(0, 0, 0, 0.35);
+}
+
+.lang-switcher-menu[hidden] {
+    display: none !important;
+}
+
+.lang-option {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    width: 100%;
+    min-height: 2rem;
+    padding: 0.375rem 0.5rem;
+    border: 0;
+    border-radius: 0.4375rem;
+    background: transparent;
+    color: var(--dim, var(--text-secondary, #9ca3af));
+    font: inherit;
+    font-size: 0.78125rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: color 0.12s, background 0.12s;
+}
+
+.lang-option:hover,
+.lang-option:focus-visible {
+    color: var(--ink, var(--text-primary, #f3f4f6));
+    background: var(--panel-hover, var(--bg-hover, #262c3a));
+    outline: none;
+}
+
+.lang-option.is-active {
+    color: var(--ink, var(--text-primary, #f3f4f6));
+    background: var(--accent-soft, rgba(99, 102, 241, 0.18));
+}
+
+.lang-option-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.lang-option-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 0.8125rem;
+    height: 0.8125rem;
+    flex: 0 0 auto;
+    color: var(--accent, #6366f1);
+    opacity: 0;
+}
+
+.lang-option-check svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.lang-option.is-active .lang-option-check {
+    opacity: 1;
+}
+
+/* Manager header: slightly larger and roomier */
+.manager-header .lang-switcher-trigger {
+    height: 2rem;
+    padding: 0 0.6875rem 0 0.625rem;
+    font-size: 0.78125rem;
+}
+
+/* Board status bar: compact, opens upwards */
+.statusbar .lang-switcher-trigger {
+    height: 1.5rem;
+    padding: 0 0.5rem 0 0.4375rem;
+    gap: 0.375rem;
+    font-size: 0.6875rem;
+    background: transparent;
+    border-color: transparent;
+}
+
+.statusbar .lang-switcher-trigger:hover,
+.statusbar .lang-switcher.is-open .lang-switcher-trigger {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: var(--line, #2a2e45);
+}
+
+html[data-theme="light"] .statusbar .lang-switcher-trigger:hover,
+html[data-theme="light"] .statusbar .lang-switcher.is-open .lang-switcher-trigger {
+    background: var(--ui-hover-soft, rgba(15, 23, 42, 0.06));
+}
+
+.statusbar .lang-switcher-menu {
+    top: auto;
+    bottom: calc(100% + 0.5rem);
+}
+
+.statusbar .lang-switcher-flag {
+    width: 1rem;
+    height: 0.6875rem;
+}
+
+@media (max-width: 920px) {
+    .statusbar .lang-switcher-name {
+        display: none;
+    }
+    .statusbar .lang-switcher-trigger {
+        padding: 0 0.375rem;
+    }
+}

@@ -1,0 +1,105 @@
+# Kallisto
+
+**A local-first interactive whiteboard for Windows — a notebook, a canvas and a desktop in one app.**
+No server, no account, no cloud: boards, images and version history stay on your machine.
+
+![Version](https://img.shields.io/badge/version-1.1.7-blue)
+![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)
+
+![Kallisto board, dark theme](docs/screenshots/shot_board_dark.png)
+
+## What it is
+
+Kallisto is a desktop application built with Electron that is also a plain local web app:
+the same code runs as an installed program and as a site on `http://127.0.0.1:47832`.
+Everything lives in IndexedDB and in a `Folders` directory you pick yourself — nothing
+is uploaded anywhere.
+
+## Features
+
+- **Infinite canvas** with pan and zoom, 2D and 3D modes.
+- **Drawing tools**: pencil, marker and brush with line/shape assist, eraser,
+  laser pointer, adjustable color and thickness.
+- **Shapes and text**: rectangles, ellipses, arrows, connectors; text with a
+  handwriting face, hyphenation, block fill and outline.
+- **LaTeX formulas** (MathLive) placed directly on the board.
+- **Function graphs**: 2D and 3D surfaces, unit circle, grid overlays.
+- **Images and video**: paste from clipboard, PNG/JPG, embedded YouTube player.
+- **Layers, undo/redo and version snapshots** with restore.
+- **Export**: PDF (board, selection or pages), PNG, and printing.
+- **Board manager**: previews, folders, search, archive, folder backups.
+- **Three UI languages** (Ukrainian, English, Russian), dark and light themes,
+  interface scaling.
+- **Built-in guide** with live demos, spotlights and a guided tour.
+
+| Board manager | Light theme |
+| --- | --- |
+| ![Board manager](docs/screenshots/shot_manager_dark.png) | ![Light theme](docs/screenshots/shot_board_light.png) |
+
+## Current version
+
+**1.1.7** — see [`package.json`](package.json) for the build number used by the
+installer. Release notes for each build live in [`docs/`](docs/) (Russian and
+Ukrainian); the board format and storage schema are documented in
+[`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md).
+
+## Quick start
+
+```powershell
+git clone https://github.com/DamaskkCode/kallisto.git
+cd kallisto
+npm install
+npm run dev        # run the desktop app
+```
+
+Browser-only mode (Windows, no Electron install):
+
+```powershell
+.\Запустить доску.bat
+```
+
+The script starts two local servers (`app-server.ps1` for the app, `server.ps1`
+for the YouTube player) and opens `http://127.0.0.1:47832/manager.html`.
+Port `47832` must not change: IndexedDB and localStorage are bound to that origin.
+
+## Build
+
+```powershell
+npm run dist       # NSIS installer into dist/
+npm run dist:dir   # unpacked build, no installer
+```
+
+## Tests
+
+```powershell
+npm test
+```
+
+Tests need no browser and no installed dependencies: they are plain Node scripts
+that extract functions from the real source and execute them in `vm`. The default
+run covers 22 suites; `tests/` contains 41 suites in total, including the
+desktop-only paths that need Electron.
+
+## Project structure
+
+| Path | Purpose |
+| --- | --- |
+| `index.html`, `app.js`, `app.css` | board: canvas, tools, rendering |
+| `manager.html`, `manager.js`, `manager.css` | board manager, search, previews |
+| `storage.js`, `local-backup-core.js` | IndexedDB, snapshots, folder backups |
+| `i18n.js`, `i18n-dict.js` | uk/en/ru translations |
+| `board-surface.js`, `surfaces/` | canvas textures and color schemes |
+| `help.js`, `help-content.js`, `help/` | built-in guide |
+| `electron/` | app shell: window, IPC, files, updates |
+| `build/`, `electron-builder.yml` | icons and installer configuration |
+| `tests/` | Node test suites |
+| `docs/` | technical docs, audits, code map |
+
+## License
+
+Source code and original assets are licensed under the
+[Apache License 2.0](LICENSE). Bundled third-party components (MathLive, fonts,
+textures) keep their own licenses — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+and [NOTICE](NOTICE). The Kallisto name and logo are trademarks of the author and
+are not granted by the license.

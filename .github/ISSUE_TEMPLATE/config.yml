@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Usage question
+    url: https://github.com/DamaskkCode/kallisto/discussions
+    about: How to do something in Kallisto — ask in Discussions
+  - name: Security issue
+    url: https://github.com/DamaskkCode/kallisto/blob/main/SECURITY.md
+    about: Please do not open a public issue — contact the author directly

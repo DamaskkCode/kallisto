@@ -19,7 +19,7 @@ npm run dev      # desktop app
 npm test         # required before a pull request
 ```
 
-Browser mode on Windows: `.\Запустить доску.bat`
+Browser mode on Windows: `.\start.bat`
 (local server on `http://127.0.0.1:47832`; the port is baked into the IndexedDB
 origin, do not change it).
 

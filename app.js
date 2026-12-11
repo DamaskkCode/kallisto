@@ -13462,7 +13462,7 @@ function startInlineVideo(object) {
             if (token !== inlineVideoLoadToken || !isInlineVideoActive(object.id)) return;
             if (!available) {
                 showInlineVideoStatus(frame, 'YouTube требует локальный сервер.', {
-                    hint: 'Запустите «Запустить доску.bat» в папке проекта. После этого ссылки YouTube будут играть прямо на холсте. Если не хотите запускать сервер — откройте видео на YouTube.',
+                    hint: 'Запустите «start.bat» в папке проекта. После этого ссылки YouTube будут играть прямо на холсте. Если не хотите запускать сервер — откройте видео на YouTube.',
                     externalUrl: youtubeWatchUrl(object),
                     externalLabel: 'Открыть на YouTube'
                 });

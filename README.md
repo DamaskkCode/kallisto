@@ -110,7 +110,7 @@ npm run dev        # run the desktop app
 Browser-only mode (Windows, no Electron install):
 
 ```powershell
-.\Запустить доску.bat
+.\start.bat
 ```
 
 The script starts two local servers (`app-server.ps1` for the app, `server.ps1`

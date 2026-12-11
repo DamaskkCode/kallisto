@@ -23,7 +23,7 @@ body:
       options:
         - Installed app (Kallisto Setup)
         - From source (npm run dev)
-        - Browser (Запустить доску.bat)
+        - Browser (start.bat)
         - Unpacked build (npm run dist:dir)
     validations:
       required: true

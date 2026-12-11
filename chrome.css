@@ -781,6 +781,92 @@
     font: 400 0.72rem/1.4 var(--font-ui, inherit);
 }
 
+/* Автообновление (Этап 6): статус, прогресс загрузки и запасная ссылка. */
+.about-updates-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.about-updates-link {
+    padding: 0.6rem 0.9rem;
+    border: 1px solid var(--line, var(--border-color));
+    border-radius: 0.6rem;
+    background: transparent;
+    color: var(--ink, var(--text-primary));
+    font: 500 0.8125rem var(--font-ui, inherit);
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.about-updates-link:hover {
+    background: var(--panel-hover, var(--bg-hover));
+    border-color: var(--accent);
+}
+
+.about-updates-link:focus-visible {
+    outline: 0.125rem solid var(--accent);
+    outline-offset: 0.125rem;
+}
+
+.about-updates-status {
+    margin: 0.35rem 0 0;
+    color: var(--accent);
+    font: 600 0.78rem/1.45 var(--font-ui, inherit);
+}
+
+.about-updates-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0.55rem 0 0.75rem;
+}
+
+.about-progress-track {
+    height: 0.45rem;
+    border-radius: 999px;
+    background: var(--line, var(--border-color));
+    overflow: hidden;
+}
+
+.about-progress-fill {
+    display: block;
+    height: 100%;
+    width: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent), #38bdf8);
+    transition: width 0.2s ease;
+}
+
+.about-progress-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+}
+
+.about-progress-text {
+    color: var(--dim, var(--text-secondary));
+    font: 400 0.72rem/1.4 var(--font-ui, inherit);
+}
+
+.about-progress-cancel {
+    padding: 0.3rem 0.7rem;
+    border: 1px solid var(--line, var(--border-color));
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--ink, var(--text-primary));
+    font: 500 0.72rem var(--font-ui, inherit);
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.about-progress-cancel:hover {
+    background: var(--panel-hover, var(--bg-hover));
+    border-color: var(--accent);
+}
+
 .about-warning {
     grid-column: 1 / -1;
     background: color-mix(in srgb, var(--panel-raised, var(--bg-tertiary)) 72%, transparent);

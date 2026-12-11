@@ -27,6 +27,8 @@ Status of each item before the first public push.
       and kept out of the public copy; the runtime tiles `surfaces/*.jpg` stay.
 - [x] Release `v1.1.7` published with the installer, and the social preview
       (1280×640) uploaded in the repository settings.
+- [x] Release `v1.1.8` published with the installer, blockmap and `.sha256`
+      sidecar (social preview for it waits for the repository to go public).
 
 ## Needs the author's decision
 

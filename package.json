@@ -1,7 +1,7 @@
 {
   "name": "kallisto",
   "productName": "Kallisto",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "description": "Kallisto — локальная интерактивная доска для Windows: холст, тетрадь и рабочий стол без сервера",
   "author": {
     "name": "DamaskkCode",
@@ -35,7 +35,7 @@
     "icons": "powershell -ExecutionPolicy Bypass -File build/make-icon.ps1",
     "dist": "electron-builder --win nsis && node build/sync-icon.mjs",
     "dist:dir": "electron-builder --dir",
-    "test": "node tests/graph-layers.test.js && node tests/graph-function-panel.test.js && node tests/unit-circle.test.js && node tests/thickness-preview.test.js && node tests/scrollbars.test.js && node tests/canvas-cursor.test.js && node tests/board-theme.test.js && node tests/pen-assist.test.js && node tests/tool-rail.test.js && node tests/board-navigation.test.js && node tests/snapshot-restore.test.js && node tests/board-save-fallback.test.js && node tests/i18n-keys.test.js && node tests/kallisto-brand.test.js && node tests/text-behavior.test.js && node tests/shortcut-actions.test.js && node tests/unit-circle-layout.test.js && node tests/help.test.js && node tests/hit-test-bounds.test.js && node tests/text-font-load.test.js && node tests/board-perf-cache.test.js && node tests/backup-incremental-pull.test.js"
+    "test": "node tests/graph-layers.test.js && node tests/graph-function-panel.test.js && node tests/unit-circle.test.js && node tests/thickness-preview.test.js && node tests/scrollbars.test.js && node tests/canvas-cursor.test.js && node tests/board-theme.test.js && node tests/pen-assist.test.js && node tests/board-secondary-color.test.js && node tests/tool-rail.test.js && node tests/board-navigation.test.js && node tests/snapshot-restore.test.js && node tests/board-save-fallback.test.js && node tests/i18n-keys.test.js && node tests/kallisto-brand.test.js && node tests/text-behavior.test.js && node tests/shortcut-actions.test.js && node tests/unit-circle-layout.test.js && node tests/help.test.js && node tests/hit-test-bounds.test.js && node tests/text-font-load.test.js && node tests/board-perf-cache.test.js && node tests/backup-incremental-pull.test.js && node tests/updates.test.js && node tests/host-bridge.test.js && node tests/settings-updates.test.js"
   },
   "devDependencies": {
     "electron": "^45.6.1",

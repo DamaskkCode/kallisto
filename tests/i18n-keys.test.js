@@ -16,7 +16,7 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
-const SOURCES = ['app.js', 'manager.js', 'local-backup-core.js', 'chrome.js'];
+const SOURCES = ['app.js', 'manager.js', 'local-backup-core.js', 'chrome.js', 'about.js'];
 
 let passed = 0;
 let failed = 0;

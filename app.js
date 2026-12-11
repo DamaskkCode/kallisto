@@ -2035,6 +2035,30 @@ function applyStoredPenAssist(data) {
 }
 
 /**
+ * Переносить другий колір (тло) із збережених даних дошки.
+ * Другий колір ліній/поліній — налаштування конкретної дошки: кожна
+ * запам'ятовує свой. Перший колір походить від теми полотна
+ * (applyBoardThemeColors), тому на дошці запам'ятовується тільки другий.
+ * Старі дошки без цього поля лишаються з кольором, нормалізованим темою.
+ * Нейтральні кольори (чорний/білий/сірий) слухаються тему полотна:
+ * запис, що суперечить темі, поступається нормалізації.
+ */
+function applyStoredSecondaryColor(data) {
+    const stored = data && typeof data.secondaryColor === 'string'
+        ? data.secondaryColor.trim()
+        : '';
+    if (!stored || !boardColorChannels(stored)) return;
+    const next = isNeutralBoardColor(stored) ? defaultBoardSecondary() : stored;
+    state.secondaryColor = next;
+    // Інструмент «Лінії» читає свій колір із toolSettings при перемиканні:
+    // без оновлення запису «line» setTool() перезаписав би колір доски
+    // глобальним значенням.
+    if (state.toolSettings) {
+        state.toolSettings.line = { ...(state.toolSettings.line || {}), secondaryColor: next };
+    }
+}
+
+/**
  * Переносит тему полотна на доску: невидимые на новом фоне нейтральные
  * цвета перекрашиваются, видимые остаются как есть. Без записи в историю —
  * см. setBoardTheme.
@@ -2487,7 +2511,8 @@ function snapshot() {
         camera: cloneBoardData(state.camera),
         surface: normalizeSurface(state.surface),
         boardTheme: state.boardTheme,
-        penAssist: state.penAssist
+        penAssist: state.penAssist,
+        secondaryColor: state.secondaryColor
     };
 }
 
@@ -2762,7 +2787,8 @@ function draftSnapshot() {
         page: normalizePageSettings(state.page),
         surface: normalizeSurface(state.surface),
         boardTheme: state.boardTheme,
-        penAssist: state.penAssist
+        penAssist: state.penAssist,
+        secondaryColor: state.secondaryColor
     };
 }
 
@@ -2830,6 +2856,7 @@ function restoreDraftIntoState(draft) {
     state.page = normalizePageSettings(draft.page || {});
     applyStoredSurface(draft, state.layers);
     applyStoredPenAssist(draft);
+    applyStoredSecondaryColor(draft);
     return true;
 }
 
@@ -3143,6 +3170,7 @@ function restoreSnapshot(saved) {
     if (saved.page) state.page = normalizePageSettings(saved.page);
     applyStoredSurface(saved, state.layers);
     applyStoredPenAssist(saved);
+    applyStoredSecondaryColor(saved);
     updateSurfaceUI();
 
     let cameraChanged = false;
@@ -3191,7 +3219,8 @@ function buildSnapshotData() {
         page,
         surface: normalizeSurface(state.surface),
         boardTheme: state.boardTheme,
-        penAssist: state.penAssist
+        penAssist: state.penAssist,
+        secondaryColor: state.secondaryColor
     };
     // Размер видимой области нужен менеджеру, чтобы в превью показать тот же вид.
     if (stage.clientWidth >= 100 && stage.clientHeight >= 100) {
@@ -3290,6 +3319,7 @@ function applyBackupSnapshot(snapshot) {
     if (data.page) state.page = normalizePageSettings(data.page);
     applyStoredSurface(data, state.layers);
     applyStoredPenAssist(data);
+    applyStoredSecondaryColor(data);
     updateSurfaceUI();
     isStaticCacheValid = false;
     cancelDeferredCacheBuild();
@@ -20525,6 +20555,8 @@ function swapActiveColors() {
     }
     updatePanels();
     redraw();
+    // Обмін кольорів змінює і другий: запис доски плануємо автоматично.
+    scheduleBoardSave();
 }
 
 function runShortcutAction(actionId) {
@@ -20936,7 +20968,8 @@ function persistCurrentBoard() {
             page,
             surface: normalizeSurface(state.surface),
             boardTheme: state.boardTheme,
-            penAssist: state.penAssist
+            penAssist: state.penAssist,
+            secondaryColor: state.secondaryColor
         };
         // Размер видимой области нужен менеджеру, чтобы показать
         // в превью ровно тот вид, с которым доску закрыли.
@@ -21282,6 +21315,7 @@ async function loadBoardImpl(boardId) {
     // полей мигрируют на белый фон (см. applyStoredSurface).
     applyStoredSurface(boardData, state.layers);
     applyStoredPenAssist(boardData);
+    applyStoredSecondaryColor(boardData);
     syncGridButtons();
     updateSurfaceUI();
 
@@ -23612,6 +23646,9 @@ function applyColorSelection(color) {
     if (activeColorTarget === 'secondary') {
         state.secondaryColor = isTransparent ? defaultBoardSecondary() : color;
         updatePanels();
+        // Другий колір зберігається разом із дошкою автоматично: навіть
+        // якщо інших правок не було, запис доски має відбутися.
+        scheduleBoardSave();
     } else if (activeColorTarget === 'stroke' || activeColorTarget === 'pen' || activeColorTarget === 'line') {
         state.stroke = isTransparent ? defaultBoardInk() : color;
         if (state.tool === 'connector' || findSelectedObject()?.object?.type === 'connector') persistConnectorSettings();
@@ -24569,3 +24606,21 @@ document.addEventListener('DOMContentLoaded', () => {
     // Курсор холста сразу в цвете карандаша: до первого клика по доске.
     updateCanvasCursor();
 });
+
+// Точка доступа для смоук-тестов и отладки (tools/smoke-secondary-color.js):
+// снимок состояния доски без обхода DOM и принудительный сброс отложенного
+// сохранения. На поведение приложения не влияет.
+window.WBDebug = {
+    getState: () => ({
+        boardReady,
+        boardTheme: state.boardTheme,
+        tool: state.tool,
+        stroke: state.stroke,
+        secondaryColor: state.secondaryColor,
+        lineSecondary: state.toolSettings && state.toolSettings.line
+            ? state.toolSettings.line.secondaryColor
+            : null,
+        draft: readDraftSnapshot()
+    }),
+    flushBoardSave: () => flushBoardSave('debug')
+};

@@ -46,7 +46,8 @@ function section(source, startMarker, endMarker) {
 const state = {
     layers: [], nextLayer: 1, camera: {}, grid: 'none',
     activeLayerId: null, selected: null, selectedIds: new Set(),
-    page: {}, surface: { type: 'plain' }, boardTheme: 'light', penAssist: 'shapes'
+    page: {}, surface: { type: 'plain' }, boardTheme: 'light', penAssist: 'shapes',
+    secondaryColor: '#ffffff'
 };
 const sandbox = {
     t: (value) => value,
@@ -66,6 +67,16 @@ const sandbox = {
     applyStoredPenAssist: (data) => {
         state.penAssist = data && ['none', 'straighten', 'shapes'].includes(data.penAssist)
             ? data.penAssist : 'none';
+    },
+    // Контракт applyStoredSecondaryColor: другий колір — налаштування
+    // конкретної дошки; знімок без валідного поля лишає поточний
+    // (нормалізований темою полотна) колір. Повна поведінка — у
+    // tests/board-secondary-color.test.js.
+    applyStoredSecondaryColor: (data) => {
+        const stored = data && typeof data.secondaryColor === 'string'
+            ? data.secondaryColor.trim() : '';
+        if (!stored) return;
+        state.secondaryColor = stored;
     },
     updateSurfaceUI: () => {},
     markBoardMutated: () => {},
@@ -163,6 +174,18 @@ test('переносить помічник кисті із знімка, а б�
     snapshot.data.penAssist = 'bogus';
     context.applyBackupSnapshot(snapshot);
     assert(state.penAssist === 'none', 'сміттєве значення -> none');
+});
+
+test('переносить другий колір із знімка, а без поля лишає поточний', () => {
+    const snapshot = legacySnapshot();
+    snapshot.data.secondaryColor = '#ff0000';
+    context.applyBackupSnapshot(snapshot);
+    assert(state.secondaryColor === '#ff0000', 'колір не перенесено: ' + state.secondaryColor);
+    // Стара доска без поля: другий колір поточної дошки не «протикає»
+    // із знімка, а лишається тим, що вже встановила тема полотна.
+    context.applyBackupSnapshot(legacySnapshot());
+    assert(state.secondaryColor === '#ff0000',
+        'старий знімок втратив поточний колір: ' + state.secondaryColor);
 });
 
 test('применение пустого снимка отказывает без ошибок', () => {

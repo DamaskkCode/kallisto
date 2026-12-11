@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const settings = require('./settings');
 const paths = require('./paths');
 const release = require('./release');
+const updates = require('./updates');
 const { EXPORT_DIR_NAME, ensureMirrorDir, resolveMirrorDir, isInsideMirror } = require('./mirror-path');
 
 const APP_SCHEME = 'app';
@@ -296,11 +297,9 @@ function dispatchMenu(action) {
     case 'export-archive': return sendMenu('export-archive');
     case 'import-archive': return sendMenu('import-archive');
     case 'check-updates': {
-      // «О программе»: крупная версия, кнопка загрузки и SmartScreen. Если
-      // ссылка на облако задана в electron/release.js — сразу открываем её.
+      // «О программе» сама проверяет версию при открытии (KallistoHost.updates),
+      // поэтому меню только открывает диалог — без внешних ссылок и окон.
       sendMenu('about');
-      const updatesUrl = String(release.UPDATES_URL || '').trim();
-      if (/^https?:\/\//i.test(updatesUrl)) void shell.openExternal(updatesUrl);
       return;
     }
     case 'open-data-folder': return openFolder(USER_DATA_DIR, APP_DATA_HINT);
@@ -451,7 +450,8 @@ ipcMain.on('host:info', (event) => {
     userData: USER_DATA_DIR,
     origin: APP_ORIGIN,
     scheme: APP_SCHEME,
-    updatesUrl: release.UPDATES_URL || ''
+    updatesUrl: release.UPDATES_URL || '',
+    releasesUrl: release.RELEASES_PAGE_URL || ''
   };
 });
 
@@ -554,6 +554,16 @@ ipcMain.on('host:set-setting', (event, { key, value }) => {
     try {
       persistSettings({ downloadsUrl: normalized });
       paths.log(USER_DATA_DIR, `setSetting downloadsUrl=${normalized}`);
+    } catch (error) { /* не критично */ }
+    return;
+  }
+  // Токен GitHub для приватного репозитория релизов (Этап 6). Пустое значение
+  // очищает настройку: публичный репозиторий работает и без токена.
+  if (key === 'githubToken') {
+    const normalized = (typeof value === 'string' && value.trim()) ? value.trim() : null;
+    try {
+      persistSettings({ githubToken: normalized });
+      paths.log(USER_DATA_DIR, `setSetting githubToken=${normalized ? 'задан' : 'очищен'}`);
     } catch (error) { /* не критично */ }
     return;
   }
@@ -767,6 +777,206 @@ ipcMain.handle('archive:import', async (event) => {
     paths.log(USER_DATA_DIR, `archive:import error: ${error && error.message ? error.message : error}`);
     return null;
   }
+});
+
+// ==================== Автообновление (Этап 6) ====================
+//
+// Диалог «О программе» просит главный процесс: проверить последний релиз
+// GitHub, скачать Kallisto-Setup-<version>.exe и запустить его поверх старой
+// версии. Вся сетевая логика — в electron/updates.js; здесь только связка с
+// профилем (токен из settings.json), папкой загрузок и окном.
+//
+//   updates:check           → { ok, available, currentVersion, latestVersion, asset… }
+//   updates:download        → { ok, path, size } (прогресс — канал updates:progress)
+//   updates:install         → { ok } (запуск инсталлятора + закрытие приложения)
+//   updates:cancel-download → отмена текущей загрузки
+
+// Папка загрузок установщика: %APPDATA%\Kallisto\updates.
+const UPDATES_DIR = path.join(USER_DATA_DIR, 'updates');
+
+// Хосты, которым доверяем при скачивании установщика (renderer — не доверяем).
+const UPDATE_ASSET_HOSTS = new Set([
+  'github.com',
+  'www.github.com',
+  'api.github.com',
+  'objects.githubusercontent.com',
+  'raw.githubusercontent.com'
+]);
+
+// Состояние текущей загрузки (одновременно — одна): имя ассета и отмена.
+let updateDownload = null;
+
+/**
+ * Токен GitHub: сначала переменная окружения (KALLISTO_GITHUB_TOKEN или
+ * GITHUB_TOKEN), затем settings.json. Пустой репозиторий публичный — работает
+ * и без токена; приватный без токена gives 404 из API.
+ */
+function resolveGithubToken() {
+  const fromEnv = String(process.env.KALLISTO_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const s = settings.getSettings(USER_DATA_DIR);
+    return typeof s.githubToken === 'string' ? s.githubToken.trim() : '';
+  } catch (error) {
+    return '';
+  }
+}
+
+/** Код ошибки для renderer: словарные ключи «О программы» переводят сами. */
+function updateErrorCode(error) {
+  const code = error && error.code;
+  if (code === 'notfound' || code === 'timeout' || code === 'http' || code === 'parse'
+    || code === 'cancelled' || code === 'checksum' || code === 'busy') return code;
+  if (code === 'redirect' || code === 'network') return 'offline';
+  return 'unknown';
+}
+
+ipcMain.handle('updates:check', async () => {
+  const currentVersion = app.getVersion();
+  const token = resolveGithubToken();
+  paths.log(USER_DATA_DIR, `updates:check token=${token ? 'да' : 'нет'}`);
+  try {
+    const releaseData = await updates.fetchLatestRelease(release.LATEST_RELEASE_API, token);
+    const latestVersion = updates.versionFromRelease(releaseData);
+    const asset = updates.pickInstallerAsset(releaseData, latestVersion);
+    const available = latestVersion
+      ? updates.compareVersions(latestVersion, currentVersion) > 0
+      : false;
+    paths.log(USER_DATA_DIR, `updates:check latest=${latestVersion ? latestVersion.join('.') : '?'} available=${available}`);
+    return {
+      ok: true,
+      currentVersion,
+      latestVersion: latestVersion ? latestVersion.join('.') : null,
+      available,
+      releaseName: typeof releaseData.name === 'string' ? releaseData.name : '',
+      releaseUrl: typeof releaseData.html_url === 'string' ? releaseData.html_url : '',
+      publishedAt: typeof releaseData.published_at === 'string' ? releaseData.published_at : '',
+      asset: asset ? {
+        name: asset.name,
+        url: asset.browser_download_url || '',
+        size: Number(asset.size) || 0
+      } : null
+    };
+  } catch (error) {
+    paths.log(USER_DATA_DIR, `updates:check error: ${error && error.message ? error.message : error}`);
+    return { ok: false, code: updateErrorCode(error), status: error && error.status, currentVersion };
+  }
+});
+
+ipcMain.handle('updates:download', async (event, payload) => {
+  const request = payload && typeof payload === 'object' ? payload : {};
+  const assetName = updates.safeInstallerName(request.assetName);
+  const assetUrl = typeof request.assetUrl === 'string' ? request.assetUrl.trim() : '';
+  if (!assetName || !assetUrl) return { ok: false, code: 'unknown' };
+
+  // Адрес должен вести на GitHub: произвольный https из renderer не принимаем.
+  let parsed;
+  try { parsed = new URL(assetUrl); } catch (error) { return { ok: false, code: 'unknown' }; }
+  if (parsed.protocol !== 'https:' || !UPDATE_ASSET_HOSTS.has(parsed.hostname)) {
+    return { ok: false, code: 'unknown' };
+  }
+
+  try { fs.mkdirSync(UPDATES_DIR, { recursive: true }); } catch (error) { /* упадёт на записи */ }
+  const destPath = path.join(UPDATES_DIR, assetName);
+
+  // Уже скачан — не повторяем: повторный запуск не должен заново тянуть 130 МБ.
+  const expectedSize = Number(request.size) || 0;
+  try {
+    const stat = fs.statSync(destPath);
+    if (stat.isFile() && (!expectedSize || stat.size === expectedSize)) {
+      return { ok: true, path: destPath, size: stat.size, cached: true };
+    }
+  } catch (error) { /* файла нет — качаем */ }
+
+  if (updateDownload && !updateDownload.done) return { ok: false, code: 'busy' };
+
+  let cancelled = false;
+  updateDownload = { assetName, done: false, cancel: () => { cancelled = true; } };
+  const sender = event.sender;
+  const token = resolveGithubToken();
+
+  try {
+    const result = await updates.downloadFile(assetUrl, destPath, {
+      token: token || undefined,
+      shouldAbort: () => cancelled,
+      onProgress: (progress) => {
+        if (sender && !sender.isDestroyed()) {
+          sender.send('updates:progress', {
+            assetName,
+            received: progress.received,
+            total: progress.total
+          });
+        }
+      }
+    });
+    updateDownload.done = true;
+
+    // Сверяем с .sha256-сайдкаром релиза, если он есть. Сайдкар — отдельный
+    // ассет с тем же именем плюс «.sha256»; адреса загрузок GitHub построены
+    // по именам ассетов, поэтому достаточно достроить суффикс. Нет сайдкара
+    // или сетевая ошибка при его чтении — установку не блокируем.
+    try {
+      const shaRes = await updates.httpsGet(assetUrl + '.sha256', {
+        token: token || undefined,
+        timeoutMs: updates.CHECK_TIMEOUT_MS
+      });
+      const chunks = [];
+      for await (const chunk of shaRes) chunks.push(chunk);
+      await updates.verifyChecksum(destPath, Buffer.concat(chunks).toString('utf8'));
+    } catch (error) {
+      if (error && error.code === 'checksum') {
+        // Битый файл удаляем: следующий запуск скачает его заново.
+        try { fs.rmSync(destPath, { force: true }); } catch (e) { /* не критично */ }
+        paths.log(USER_DATA_DIR, `updates:download checksum mismatch ${assetName}`);
+        return { ok: false, code: 'checksum' };
+      }
+    }
+
+    paths.log(USER_DATA_DIR, `updates:download ok ${assetName} (${result.size} байт)`);
+    return { ok: true, path: destPath, size: result.size };
+  } catch (error) {
+    updateDownload.done = true;
+    paths.log(USER_DATA_DIR, `updates:download error: ${error && error.message ? error.message : error}`);
+    return { ok: false, code: updateErrorCode(error), status: error && error.status };
+  } finally {
+    updateDownload = null;
+  }
+});
+
+ipcMain.handle('updates:install', async (event, payload) => {
+  const request = payload && typeof payload === 'object' ? payload : {};
+  const installerPath = typeof request.path === 'string' ? request.path.trim() : '';
+  if (!installerPath || !updates.isInstallerInDir(installerPath, UPDATES_DIR)) {
+    return { ok: false, code: 'unknown' };
+  }
+  try {
+    if (!fs.statSync(installerPath).isFile()) return { ok: false, code: 'unknown' };
+  } catch (error) {
+    return { ok: false, code: 'missing' };
+  }
+
+  try {
+    await updates.launchInstaller(installerPath);
+    paths.log(USER_DATA_DIR, `updates:install запущен ${installerPath}`);
+  } catch (error) {
+    paths.log(USER_DATA_DIR, `updates:install error: ${error && error.message ? error.message : error}`);
+    return { ok: false, code: 'spawn' };
+  }
+
+  // Закрываем приложение: инсталлятор заменит файлы. Небольшая задержка даёт
+  // мастеру установщика появиться первым; win.close() перед этим дождётся
+  // финальной выгрузки зеркала (обработчик close в createWindow).
+  setTimeout(() => {
+    const win = activeWindow();
+    if (win) win.close();
+    else app.quit();
+  }, 300);
+
+  return { ok: true };
+});
+
+ipcMain.on('updates:cancel-download', () => {
+  if (updateDownload && typeof updateDownload.cancel === 'function') updateDownload.cancel();
 });
 
 // ==================== Печать документа (Export → «Print») ====================

@@ -2,14 +2,22 @@
  *
  * Раньше у менеджера был свой диалог (manager.js + manager.html), а на холсте
  * chrome.js показывал запасной — с одним названием и версией. Теперь диалог
- * один на обе страницы: витрина возможностей доски, крупная версия, кнопка
- * загрузки обновления и предупреждение SmartScreen.
+ * один на обе страницы: витрина возможностей доски, крупная версия и блок
+ * «Обновления» с автоматической проверкой.
  *
- * Ссылка на обновления задаётся в electron/release.js (UPDATES_URL) и приходит
- * в renderer через KallistoHost.updatesUrl. Пустая строка — кнопка неактивна.
+ * Автообновление (Этап 6): при открытии диалога renderer просит главный
+ * процесс (KallistoHost.updates) проверить последний релиз GitHub, сравнить
+ * с текущей версией, скачать Kallisto-Setup-<version>.exe с прогрессом и
+ * запустить инсталлятор. Вся сетевая логика — в electron/updates.js и
+ * electron/main.js; здесь только состояние и разметка.
+ *
+ * Запасные пути: кнопка «Открыть страницу релизов» (electron/release.js →
+ * KallistoHost.releasesUrl) и ссылка UPDATES_URL, если задана. В браузерном
+ * режиме (без KallistoHost) автообновление недоступно — блок сообщает об этом
+ * и предлагает страницу релизов.
  *
  * Тексты записаны по-русски: i18n.js переводит их автоматически (uk/en/ru),
- * поэтому отдельные вызовы t() нужны только для динамических значений.
+ * поэтому t() нужен только для динамических строк (версии, проценты, ошибки).
  */
 (function () {
     'use strict';
@@ -74,11 +82,322 @@
         return (api && api.version) || '';
     }
 
-    function updatesUrl() {
-        const api = host();
-        const url = api && api.updatesUrl;
-        return typeof url === 'string' ? url.trim() : '';
+    // ==================== Автообновление (Этап 6) ====================
+
+    // Страница релизов на всякий случай: если хост не отдал releasesUrl.
+    const FALLBACK_RELEASES_URL = 'https://github.com/DamaskkCode/kallisto/releases';
+
+    // Сообщения об ошибках main-процесса (коды из electron/main.js).
+    const ERROR_KEYS = {
+        offline: 'Не удалось связаться с GitHub. Проверьте подключение к интернету и попробуйте снова.',
+        notfound: 'Релизы не найдены на GitHub. Попробуйте позже или откройте страницу релизов.',
+        timeout: 'GitHub не ответил вовремя. Попробуйте ещё раз.',
+        http: 'GitHub вернул ошибку {status}. Попробуйте ещё раз.',
+        checksum: 'Контрольная сумма установщика не совпала — файл повреждён. Скачайте его заново.',
+        cancelled: 'Загрузка отменена.',
+        busy: 'Сейчас уже идёт загрузка. Дождитесь её окончания.',
+        missing: 'Загруженный установщик не найден. Скачайте его заново.',
+        spawn: 'Не удалось запустить установщик Windows.',
+        unknown: 'Не удалось выполнить действие. Попробуйте ещё раз.'
+    };
+
+    // Состояние блока обновлений. Живёт дольше диалога: загрузка продолжается,
+    // даже если пользователь закрыл «О программе», а повторное открытие
+    // возвращает его к текущей фазе.
+    const updateState = {
+        phase: 'idle',          // idle | unavailable | checking | up-to-date |
+                                // available | error | downloading | downloaded | installing
+        currentVersion: '',
+        latestVersion: '',
+        releaseName: '',
+        releaseUrl: '',
+        asset: null,            // { name, url, size }
+        errorCode: '',
+        errorStatus: 0,
+        received: 0,
+        total: 0,
+        installedPath: ''
+    };
+
+    let checkSeq = 0;               // защита от устаревших ответов проверки
+    let progressUnsubscribe = null; // отписка от updates:progress
+
+    function msg(key, vars) {
+        if (window.WBI18N && typeof window.WBI18N.t === 'function') return window.WBI18N.t(key, vars);
+        return key;
     }
+
+    function errorMessage(code, status) {
+        const key = ERROR_KEYS[code] || ERROR_KEYS.unknown;
+        return msg(key, status ? { status: String(status) } : undefined);
+    }
+
+    // KallistoHost.updates есть только в desktop-режиме (sandbox-preload).
+    function updateApi() {
+        const api = host();
+        if (!api || !api.isDesktop || !api.updates) return null;
+        if (typeof api.updates.check !== 'function') return null;
+        return api.updates;
+    }
+
+    function releasesPageUrl() {
+        const api = host();
+        const url = api && api.releasesUrl;
+        if (typeof url === 'string' && url.trim()) return url.trim();
+        return FALLBACK_RELEASES_URL;
+    }
+
+    function formatBytes(bytes) {
+        let n = Number(bytes);
+        if (!isFinite(n) || n < 0) n = 0;
+        const units = ['unit.b', 'unit.kb', 'unit.mb', 'unit.gb', 'unit.tb'];
+        let i = 0;
+        while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+        const value = i === 0 ? String(Math.round(n)) : (Math.round(n * 10) / 10).toFixed(1);
+        return value + ' ' + msg(units[i]);
+    }
+
+    function startCheck() {
+        const api = updateApi();
+        if (!api) return;
+        const seq = ++checkSeq;
+        updateState.phase = 'checking';
+        updateState.errorCode = '';
+        renderUpdates();
+        api.check().then((result) => {
+            if (seq !== checkSeq) return; // пришёл более старый ответ
+            const s = updateState;
+            s.currentVersion = (result && result.currentVersion) || appVersion();
+            if (result && result.ok) {
+                s.latestVersion = result.latestVersion || '';
+                s.releaseName = result.releaseName || '';
+                s.releaseUrl = result.releaseUrl || '';
+                s.asset = result.asset || null;
+                if (result.available) s.phase = 'available';
+                else s.phase = 'up-to-date';
+            } else {
+                s.errorCode = (result && result.code) || 'unknown';
+                s.errorStatus = (result && result.status) || 0;
+                s.phase = 'error';
+            }
+            renderUpdates();
+        }).catch(() => {
+            if (seq !== checkSeq) return;
+            updateState.errorCode = 'unknown';
+            updateState.phase = 'error';
+            renderUpdates();
+        });
+    }
+
+    function ensureProgressSubscription() {
+        const api = updateApi();
+        if (!api || progressUnsubscribe || typeof api.onProgress !== 'function') return;
+        progressUnsubscribe = api.onProgress((payload) => {
+            if (typeof payload.received === 'number') updateState.received = payload.received;
+            if (typeof payload.total === 'number') updateState.total = payload.total;
+            paintProgress();
+        });
+    }
+
+    function startDownload() {
+        const api = updateApi();
+        const s = updateState;
+        if (!api || !s.asset || typeof api.download !== 'function') return;
+        s.phase = 'downloading';
+        s.received = 0;
+        s.total = s.asset.size || 0;
+        s.errorCode = '';
+        renderUpdates();
+        ensureProgressSubscription();
+        api.download({
+            assetName: s.asset.name,
+            assetUrl: s.asset.url,
+            size: s.asset.size || 0
+        }).then((result) => {
+            if (result && result.ok) {
+                s.phase = 'downloaded';
+                s.installedPath = result.path || '';
+            } else {
+                s.errorCode = (result && result.code) || 'unknown';
+                s.errorStatus = (result && result.status) || 0;
+                s.phase = 'available'; // кнопка снова «Скачать и установить»
+            }
+            renderUpdates();
+        }).catch(() => {
+            s.errorCode = 'unknown';
+            s.phase = 'available';
+            renderUpdates();
+        });
+    }
+
+    function startInstall() {
+        const api = updateApi();
+        const s = updateState;
+        if (!api || !s.installedPath || typeof api.install !== 'function') return;
+        s.phase = 'installing';
+        renderUpdates();
+        api.install(s.installedPath).then((result) => {
+            if (result && result.ok) return; // main запустит инсталлятор и закроет окно
+            s.errorCode = (result && result.code) || 'unknown';
+            s.errorStatus = (result && result.status) || 0;
+            // Файл пропал — возвращаемся к скачиванию; иначе к установке.
+            s.phase = s.errorCode === 'missing' ? 'available' : 'downloaded';
+            renderUpdates();
+        }).catch(() => {
+            s.errorCode = 'spawn';
+            s.phase = 'downloaded';
+            renderUpdates();
+        });
+    }
+
+    function onUpdatesButtonClick() {
+        const s = updateState;
+        if (s.phase === 'idle' || s.phase === 'error') startCheck();
+        else if (s.phase === 'available') startDownload();
+        else if (s.phase === 'downloaded') startInstall();
+        // checking/downloading/installing — кнопка неактивна.
+    }
+
+    function openReleasePage() {
+        const url = releasesPageUrl();
+        const api = host();
+        if (api && typeof api.openExternal === 'function') {
+            api.openExternal(url);
+            return;
+        }
+        try { window.open(url, '_blank', 'noopener'); } catch (error) { /* браузер может запретить */ }
+    }
+
+    function paintProgress() {
+        const dialog = document.getElementById('about-dialog');
+        if (!dialog) return;
+        const s = updateState;
+        const fill = dialog.querySelector('#about-progress-fill');
+        const track = dialog.querySelector('#about-progress-track');
+        const text = dialog.querySelector('#about-progress-text');
+        const total = s.total || 0;
+        const received = total > 0 ? Math.min(s.received, total) : Math.max(0, s.received);
+        const percent = total > 0 ? Math.min(100, Math.floor(received / total * 100)) : 0;
+        if (fill) fill.style.width = percent + '%';
+        if (track) track.setAttribute('aria-valuenow', String(percent));
+        if (text) {
+            let line = msg('Загрузка установщика') + ' — ' + percent + '%';
+            if (total > 0) line += ' (' + formatBytes(received) + ' / ' + formatBytes(total) + ')';
+            else if (received > 0) line += ' (' + formatBytes(received) + ')';
+            text.textContent = line;
+        }
+    }
+
+    function renderUpdates() {
+        const dialog = document.getElementById('about-dialog');
+        if (!dialog) return;
+        const s = updateState;
+        const button = dialog.querySelector('#about-updates-button');
+        const label = dialog.querySelector('#about-updates-button-label');
+        const status = dialog.querySelector('#about-updates-status');
+        const message = dialog.querySelector('#about-updates-message');
+        const progress = dialog.querySelector('#about-updates-progress');
+
+        const version = dialog.querySelector('#about-version');
+        if (version) version.textContent = appVersion() || '0.0.0';
+
+        // Сброс: все служебные строки скрыты, кнопка активна.
+        if (status) { status.hidden = true; status.textContent = ''; status.title = ''; }
+        if (message) { message.hidden = true; message.textContent = ''; }
+        if (progress) progress.hidden = true;
+        if (button) button.disabled = false;
+        if (label) label.textContent = msg('Проверить обновления');
+
+        if (s.phase === 'unavailable') {
+            // Браузерный режим: нет хоста — нет и автообновления.
+            if (button) button.disabled = true;
+            if (message) {
+                message.hidden = false;
+                message.textContent = msg('Обновления доступны в настольной версии Kallisto.');
+            }
+            return;
+        }
+
+        if (s.phase === 'checking') {
+            if (button) button.disabled = true;
+            if (status) { status.hidden = false; status.textContent = msg('Проверка обновлений…'); }
+            return;
+        }
+
+        if (s.phase === 'up-to-date') {
+            if (label) label.textContent = msg('Проверить снова');
+            if (status) {
+                status.hidden = false;
+                status.textContent = msg('У вас установлена последняя версия {version}.', {
+                    version: s.currentVersion || appVersion() || '0.0.0'
+                });
+            }
+            return;
+        }
+
+        if (s.phase === 'available') {
+            if (label) label.textContent = msg('Скачать и установить');
+            if (status) {
+                status.hidden = false;
+                status.textContent = msg('Доступна новая версия {version}.', { version: s.latestVersion });
+            }
+            if (!s.asset) {
+                if (button) button.disabled = true;
+                if (message) {
+                    message.hidden = false;
+                    message.textContent = msg('Установщика для этой версии нет. Откройте страницу релизов.');
+                }
+            } else if (s.errorCode) {
+                if (message) {
+                    message.hidden = false;
+                    message.textContent = errorMessage(s.errorCode, s.errorStatus);
+                }
+            }
+            return;
+        }
+
+        if (s.phase === 'downloading') {
+            if (button) button.disabled = true;
+            if (progress) { progress.hidden = false; paintProgress(); }
+            return;
+        }
+
+        if (s.phase === 'downloaded') {
+            if (label) label.textContent = msg('Установить и перезапустить');
+            if (status) {
+                status.hidden = false;
+                status.textContent = msg('Установщик загружен. Нажмите «Установить и перезапустить» — программа перезапустится сама.');
+                if (s.installedPath) status.title = s.installedPath;
+            }
+            if (s.errorCode) {
+                if (message) {
+                    message.hidden = false;
+                    message.textContent = errorMessage(s.errorCode, s.errorStatus);
+                }
+            }
+            return;
+        }
+
+        if (s.phase === 'installing') {
+            if (button) button.disabled = true;
+            if (label) label.textContent = msg('Запускаю установщик…');
+            if (status) { status.hidden = false; status.textContent = msg('Запускаю установщик…'); }
+            return;
+        }
+
+        if (s.phase === 'error') {
+            if (label) label.textContent = msg('Проверить снова');
+            if (message) {
+                message.hidden = false;
+                message.textContent = errorMessage(s.errorCode, s.errorStatus);
+            }
+            return;
+        }
+
+        // phase === 'idle': кнопка «Проверить обновления» уже настроена выше.
+    }
+
+    // ==================== Разметка и диалог ====================
 
     function featureMarkup(feature) {
         return (
@@ -153,13 +472,27 @@
                     '<section class="about-updates about-tile" aria-labelledby="about-updates-title">' +
                         '<div class="about-updates-head">' +
                             '<h2 id="about-updates-title">Обновления</h2>' +
-                            '<span class="about-pill">Google Drive</span>' +
+                            '<span class="about-pill">GitHub</span>' +
                         '</div>' +
-                        '<p class="about-updates-copy">Новые версии лежат в облаке. Скачайте установщик и запустите его поверх старой версии — доски и настройки сохранятся.</p>' +
-                        '<button type="button" class="about-updates-button" id="about-updates-button">' +
-                            '<span>Скачать обновление</span>' + icon('arrow', 'about-button-icon') +
-                        '</button>' +
-                        '<p class="about-updates-missing" id="about-updates-missing" hidden>Ссылка на обновления пока не задана.</p>' +
+                        '<p class="about-updates-copy">Kallisto сам проверит GitHub, скачает новый установщик и обновится поверх старой версии — доски и настройки сохранятся.</p>' +
+                        '<p class="about-updates-status" id="about-updates-status" role="status" hidden></p>' +
+                        '<div class="about-updates-progress" id="about-updates-progress" hidden>' +
+                            '<div class="about-progress-track" id="about-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">' +
+                                '<span class="about-progress-fill" id="about-progress-fill"></span>' +
+                            '</div>' +
+                            '<div class="about-progress-row">' +
+                                '<span class="about-progress-text" id="about-progress-text"></span>' +
+                                '<button type="button" class="about-progress-cancel" id="about-progress-cancel">Отмена</button>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="about-updates-actions">' +
+                            '<button type="button" class="about-updates-button" id="about-updates-button">' +
+                                '<span id="about-updates-button-label">Проверить обновления</span>' +
+                                icon('arrow', 'about-button-icon') +
+                            '</button>' +
+                            '<button type="button" class="about-updates-link" id="about-updates-page">Открыть страницу релизов</button>' +
+                        '</div>' +
+                        '<p class="about-updates-missing" id="about-updates-message" role="alert" hidden></p>' +
                     '</section>' +
 
                     '<details class="about-warning about-tile">' +
@@ -192,7 +525,18 @@
         });
 
         const updatesButton = dialog.querySelector('#about-updates-button');
-        if (updatesButton) updatesButton.addEventListener('click', openUpdates);
+        if (updatesButton) updatesButton.addEventListener('click', onUpdatesButtonClick);
+
+        const pageButton = dialog.querySelector('#about-updates-page');
+        if (pageButton) pageButton.addEventListener('click', openReleasePage);
+
+        const cancelButton = dialog.querySelector('#about-progress-cancel');
+        if (cancelButton) {
+            cancelButton.addEventListener('click', () => {
+                const api = updateApi();
+                if (api && typeof api.cancelDownload === 'function') api.cancelDownload();
+            });
+        }
 
         const guideButton = dialog.querySelector('[data-about-help]');
         if (guideButton) {
@@ -214,34 +558,17 @@
         return dialog;
     }
 
-    function syncState(dialog) {
-        const version = dialog.querySelector('#about-version');
-        if (version) version.textContent = appVersion() || '0.0.0';
-
-        const url = updatesUrl();
-        const button = dialog.querySelector('#about-updates-button');
-        const missing = dialog.querySelector('#about-updates-missing');
-        if (button) {
-            button.disabled = !url;
-            button.setAttribute('aria-disabled', url ? 'false' : 'true');
-        }
-        if (missing) missing.hidden = !!url;
-    }
-
-    function openUpdates() {
-        const url = updatesUrl();
-        if (!url) return;
-        const api = host();
-        if (api && typeof api.openExternal === 'function') {
-            api.openExternal(url);
-            return;
-        }
-        try { window.open(url, '_blank', 'noopener'); } catch (error) { /* браузер может запретить */ }
-    }
-
     function open() {
         const dialog = build();
-        syncState(dialog);
+        const api = updateApi();
+        if (!api) {
+            updateState.phase = 'unavailable';
+        } else if (updateState.phase === 'idle') {
+            // Первая проверка — автоматически при открытии. Повторные открытия
+            // сохраняют фазу: пользователь жмёт «Проверить снова» сам.
+            startCheck();
+        }
+        renderUpdates();
         // Только что созданные узлы переводим сразу, не дожидаясь наблюдателя.
         if (window.WBI18N && typeof window.WBI18N.apply === 'function') window.WBI18N.apply();
         if (typeof dialog.showModal === 'function') {
@@ -262,10 +589,10 @@
 
     window.WBAbout = { open, close };
 
-    // Смена языка: статику переводит i18n.js, а версию и состояние кнопки
-    // обновляем сами — они не текстовые ключи словаря.
+    // Смена языка: статику переводит i18n.js, а динамические строки блока
+    // обновлений (версии, проценты, ошибки) перерисовываем через t().
     window.addEventListener('wb:languagechange', () => {
         const dialog = document.getElementById('about-dialog');
-        if (dialog && dialog.open) syncState(dialog);
+        if (dialog && dialog.open) renderUpdates();
     });
 })();

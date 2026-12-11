@@ -29,16 +29,42 @@ contextBridge.exposeInMainWorld('KallistoHost', {
     version: HOST_INFO.version || '',
     // Ссылка на облако с релизами (electron/release.js). Пустая — не задана.
     updatesUrl: HOST_INFO.updatesUrl || '',
+    // Страница релизов GitHub (electron/release.js) — запасной путь обновления.
+    releasesUrl: HOST_INFO.releasesUrl || '',
 
     // Полная справка о хосте.
     info: () => ({
         version: HOST_INFO.version || '',
         updatesUrl: HOST_INFO.updatesUrl || '',
+        releasesUrl: HOST_INFO.releasesUrl || '',
         isDesktop: true,
         scheme: APP_SCHEME,
         origin: APP_ORIGIN,
         userData: HOST_INFO.userData || ''
     }),
+
+    // Автообновление (Этап 6): проверка последнего релиза GitHub, загрузка
+    // установщика с прогрессом и запуск инсталлятора. Вся логика — в main.
+    updates: {
+        // Проверить последний релиз: { ok, available, currentVersion,
+        // latestVersion, releaseName, releaseUrl, asset: {name,url,size}|null }.
+        check: () => ipcRenderer.invoke('updates:check'),
+        // Скачать установщик: { ok, path, size } (прогресс — onProgress).
+        download: (asset) => ipcRenderer.invoke('updates:download', asset || {}),
+        // Запустить инсталлятор и закрыть приложение: { ok }.
+        install: (path) => ipcRenderer.invoke('updates:install', { path: path || '' }),
+        // Отменить текущую загрузку (прогресс придёт последним сообщением).
+        cancelDownload: () => ipcRenderer.send('updates:cancel-download'),
+        // Подписка на прогресс загрузки ({ assetName, received, total }).
+        onProgress: (cb) => {
+            if (typeof cb !== 'function') return () => {};
+            const listener = (event, payload) => {
+                try { cb(payload || {}); } catch (error) { console.error('[KallistoHost]', error); }
+            };
+            ipcRenderer.on('updates:progress', listener);
+            return () => ipcRenderer.removeListener('updates:progress', listener);
+        }
+    },
 
     // Папка профиля (%APPDATA%\Kallisto).
     dataDir: () => HOST_INFO.userData || '',

@@ -83,6 +83,8 @@ sandbox.ctx = {
 sandbox.invalidateObjectBounds = () => {};
 sandbox.textEmojiMetrics = () => ({ side: 16 });
 sandbox.textFontFamily = (object) => (object?.handwriting ? 'Propysy' : (object?.font || 'Times New Roman'));
+sandbox.cssFontFamily = (family) => (family.includes('"') ? family : `"${family}"`);
+sandbox.textCssFont = (object, size) => `${size}px ${sandbox.cssFontFamily(sandbox.textFontFamily(object))}`;
 sandbox.splitWordForWidth = () => null;
 /** Ширина строки: половина кегля на символ — как у настоящего measureText. */
 sandbox.measureRichLine = (text, object) => String(text || '').length * ((Number(object?.size) || 32) / 2);

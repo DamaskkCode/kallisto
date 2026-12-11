@@ -16,26 +16,63 @@ the same code runs as an installed program and as a site on `http://127.0.0.1:47
 Everything lives in IndexedDB and in a `Folders` directory you pick yourself — nothing
 is uploaded anywhere.
 
+It grew out of a teacher's everyday work: an infinite canvas with real drawing instruments,
+math tools (LaTeX formulas, function graphs, a unit circle) and a notebook-like board manager
+with live previews, folders and backups. Whether you lecture, plan a lesson, sketch an idea
+or take notes, the board behaves like paper you control — zoom, layer, snapshot, export —
+without ever leaving your computer.
+
+## Gallery
+
+| Board manager, dark theme | Board manager, light theme |
+| --- | --- |
+| ![Board manager, dark theme](docs/screenshots/shot_manager_dark.png) | ![Board manager, light theme](docs/screenshots/shot_manager_light.png) |
+| **Board, dark theme** | **Board, light theme** |
+| ![Board, dark theme](docs/screenshots/shot_board_dark.png) | ![Board, light theme](docs/screenshots/shot_board_light.png) |
+
+The manager keeps every board as a live miniature of its canvas: surface, theme and content
+are rendered into the card, so folders of notes stay recognizable at a glance.
+
 ## Features
 
-- **Infinite canvas** with pan and zoom, 2D and 3D modes.
+### Drawing and canvas
+
+- **Infinite canvas** with pan and zoom; document mode with A3/A4/A5 pages; 3D mode.
 - **Drawing tools**: pencil, marker and brush with line/shape assist, eraser,
-  laser pointer, adjustable color and thickness.
-- **Shapes and text**: rectangles, ellipses, arrows, connectors; text with a
-  handwriting face, hyphenation, block fill and outline.
+  laser pointer, adjustable color and thickness, solid/dashed/calligraphy/wavy strokes.
+- **Shapes and objects**: rectangles, ellipses, triangles, polygons, arrows and
+  connectors with labels and smooth routing.
+- **Text with a handwriting face** (Propysy or the bundled Marck Script), hyphenation,
+  snapping to notebook ruling, block fill and outline.
+- **Layers**, undo/redo and version snapshots with restore.
+
+### Math
+
 - **LaTeX formulas** (MathLive) placed directly on the board.
-- **Function graphs**: 2D and 3D surfaces, unit circle, grid overlays.
-- **Images and video**: paste from clipboard, PNG/JPG, embedded YouTube player.
-- **Layers, undo/redo and version snapshots** with restore.
-- **Export**: PDF (board, selection or pages), PNG, and printing.
-- **Board manager**: previews, folders, search, archive, folder backups.
+- **Function graphs**: several colored curves, a unit circle with angle markers and
+  projections, grid overlays.
+
+### Images and media
+
+- **Images** from the clipboard, PNG/JPG files, and embedded YouTube players.
+
+### Organization
+
+- **Board manager**: live previews, folders, search, archive and folder backups.
+- **Export**: PDF (whole board, selection or pages), PNG, and printing.
+
+### Interface
+
 - **Three UI languages** (Ukrainian, English, Russian), dark and light themes,
   interface scaling.
 - **Built-in guide** with live demos, spotlights and a guided tour.
 
-| Board manager | Light theme |
-| --- | --- |
-| ![Board manager](docs/screenshots/shot_manager_dark.png) | ![Light theme](docs/screenshots/shot_board_light.png) |
+## Data and privacy
+
+- Boards are stored in **IndexedDB** on your machine; the optional `Folders` directory
+  keeps JSON backups next to your files.
+- No telemetry, no account, no network calls beyond the optional YouTube embeds.
+- Uninstalling the app keeps your data: it lives in `%APPDATA%\Kallisto` and in your folder.
 
 ## Current version
 
@@ -110,6 +147,7 @@ desktop-only paths that need Electron.
 | `help.js`, `help-content.js`, `help/` | built-in guide |
 | `electron/` | app shell: window, IPC, files, updates |
 | `build/`, `electron-builder.yml` | icons and installer configuration |
+| `tools/` | screenshot and asset capture scripts |
 | `tests/` | Node test suites |
 | `docs/` | technical docs, audits, code map |
 

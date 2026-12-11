@@ -14112,6 +14112,20 @@ function textFontFamily(object) {
     return object.handwriting ? 'Propysy, "Marck Script", cursive' : (object.font || 'Times New Roman');
 }
 
+/**
+ * CSS-список шрифтів для шортката font: рукописний список уже цитований зсередини,
+ * тому обгортати його у зовнішні лапки не можна — вкладені лапки ламають увесь
+ * шорткат і ctx.font залишається дефолтним 10px sans-serif.
+ */
+function cssFontFamily(family) {
+    return family.includes('"') ? family : `"${family}"`;
+}
+
+/** Повний шорткат font текстового об'єкта вказаного кегля (px). */
+function textCssFont(object, size) {
+    return `${size}px ${cssFontFamily(textFontFamily(object))}`;
+}
+
 /** Міжрядковий інтервал: для рукописного шрифту більший, щоб рядки не накладались */
 /** Абсолютна висота рядка тексту (у світових пікселях); для рукописного шрифту — з приростом */
 function textLineHeight(object) {
@@ -14173,7 +14187,7 @@ function textTopToBaselineRatio(fontFamily) {
         probe.width = 160;
         probe.height = 260;
         const probeCtx = probe.getContext('2d', { willReadFrequently: true });
-        probeCtx.font = `100px "${fontFamily}"`;
+        probeCtx.font = `100px ${cssFontFamily(fontFamily)}`;
         probeCtx.textBaseline = 'top';
         probeCtx.textAlign = 'left';
         probeCtx.fillStyle = '#000000';
@@ -14193,7 +14207,7 @@ function textTopToBaselineRatio(fontFamily) {
         measured = false;
     }
     // Якщо шрифт ще не завантажений — не кешуємо випадкове значення
-    if (measured || !document.fonts || document.fonts.check(`16px "${fontFamily}"`)) {
+    if (measured || !document.fonts || document.fonts.check(`16px ${cssFontFamily(fontFamily)}`)) {
         textBaselineRatioCache.set(fontFamily, ratio);
     }
     return ratio;
@@ -14559,7 +14573,7 @@ function wrapTextLines(object) {
     // малювання, і з objectBounds(). Тому не покладаємось на поточний
     // ctx.font: інакше перенос рахувався б «чужим» кеглем.
     ctx.save();
-    ctx.font = `${object.size}px "${textFontFamily(object)}"`;
+    ctx.font = textCssFont(object, object.size);
     const fits = text => measureRichLine(text, object, cell) <= maxWidth;
 
     for (const paragraph of String(object.text || '').split('\n')) {
@@ -14646,7 +14660,7 @@ function textLayout(object) {
     const lineInk = [];
 
     ctx.save();
-    ctx.font = `${object.size}px "${textFontFamily(object)}"`;
+    ctx.font = textCssFont(object, object.size);
     for (const line of lines) {
         lineWidths.push(line ? measureRichLine(line, object, cell) : 0);
         const hasEmoji = line ? richTextSegments(line).some(segment => segment.emoji) : false;
@@ -14717,7 +14731,7 @@ function textMinimumWidth(object) {
     const cell = textEmojiMetrics(object);
     let widest = 0;
     ctx.save();
-    ctx.font = `${object.size}px "${textFontFamily(object)}"`;
+    ctx.font = textCssFont(object, object.size);
     for (const paragraph of String(object.text || '').split('\n')) {
         for (const word of paragraph.split(' ')) {
             if (!word) continue;
@@ -14752,7 +14766,7 @@ function naturalTextWidth(object) {
     const cell = textEmojiMetrics(object);
     let widest = 0;
     ctx.save();
-    ctx.font = `${object.size}px "${textFontFamily(object)}"`;
+    ctx.font = textCssFont(object, object.size);
     for (const paragraph of String(object.text || '').split('\n')) {
         if (!paragraph) continue;
         widest = Math.max(widest, measureRichLine(paragraph, object, cell));
@@ -15040,7 +15054,7 @@ function drawObjectContent(object) {
         ctx.save();
         ctx.setLineDash([]);
         ctx.fillStyle = object.color || '#ffffff';
-        ctx.font = `${object.size}px "${textFontFamily(object)}"`;
+        ctx.font = textCssFont(object, object.size);
         ctx.textBaseline = 'top';
         ctx.textAlign = 'left'; // выравнивание считаем сами: в строке могут быть картинки-эмодзи
         const textX = object.align === 'center' ? object.x + object.width / 2 : object.align === 'right' ? object.x + object.width : object.x;
@@ -15825,7 +15839,7 @@ function updateInlineTextEditor() {
     // у фіксованому — перенос по словах, як на полотні.
     editor.style.whiteSpace = textAutoWidth(object) ? 'pre' : 'pre-wrap';
     editor.style.minHeight = `${Math.max(28, (object.height || textLineStep(object)) * zoom)}px`;
-    editor.style.font = `${fontSize}px "${fontFamily}"`;
+    editor.style.font = `${fontSize}px ${cssFontFamily(fontFamily)}`;
     editor.style.color = object.color || '#ffffff';
     editor.style.textAlign = object.align || 'left';
     editor.style.lineHeight = `${step}px`;

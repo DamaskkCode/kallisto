@@ -28,7 +28,11 @@ Status of each item before the first public push.
 - [x] Release `v1.1.7` published with the installer, and the social preview
       (1280×640) uploaded in the repository settings.
 - [x] Release `v1.1.8` published with the installer, blockmap and `.sha256`
-      sidecar (social preview for it waits for the repository to go public).
+      sidecar.
+- [x] Repository switched Private → Public (12.12.2026) via the GitHub
+      settings UI; the social preview (1280×640) is uploaded and
+      `releases/latest` answers anonymously, so the auto-update needs no
+      token for end users.
 
 ## Needs the author's decision
 

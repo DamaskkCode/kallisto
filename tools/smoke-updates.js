@@ -17,6 +17,7 @@ const { execSync } = require('child_process');
 const { _electron, chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..');
+const APP_VERSION = require(path.join(ROOT, 'package.json')).version;
 let PROFILE = path.join(process.env.TEMP || ROOT, 'kallisto-smoke-updates');
 
 let passed = 0;
@@ -99,7 +100,7 @@ function staticServer(dir) {
     check('desktop: KallistoHost есть', hasHost);
     if (hasHost) {
         const hostVersion = await page.evaluate(() => window.KallistoHost.version);
-        check('desktop: версия хоста = 1.1.8', hostVersion === '1.1.8', 'получено: ' + hostVersion);
+        check('desktop: версия хоста = ' + APP_VERSION, hostVersion === APP_VERSION, 'получено: ' + hostVersion);
 
         // Открываем «О программе» — автопроверка запустится сама.
         await page.evaluate(() => window.WBAbout.open());
@@ -130,12 +131,13 @@ function staticServer(dir) {
         });
         console.log('  состояние:', JSON.stringify(state));
 
-        check('версия в диалоге = 1.1.8', state.version === '1.1.8', state.version);
+        check('версия в диалоге = ' + APP_VERSION, state.version === APP_VERSION, state.version);
         if (token) {
-            // С токеном API отвечает: latest = 1.1.7 < 1.1.8 → «последняя версия».
-            // Язык профиля по умолчанию — uk, поэтому проверяем только версию.
+            // С токеном API отвечает: latest = предыдущая версия < APP_VERSION
+            // → «последняя версия». Язык профиля по умолчанию — uk, поэтому
+            // проверяем только версию.
             check('desktop: статус «последняя версия»',
-                !state.statusHidden && /1\.1\.8/.test(state.status),
+                !state.statusHidden && state.status.includes(APP_VERSION),
                 state.status);
             check('desktop: кнопка «проверить снова»',
                 /^(Проверить снова|Перевірити знову|Check again)$/.test(state.label), state.label);

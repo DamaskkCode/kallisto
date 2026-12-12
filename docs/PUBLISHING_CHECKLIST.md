@@ -39,6 +39,17 @@ Status of each item before the first public push.
       browser; the 123 MB installer exceeded the browse upload limit (50 MB per
       call), so it was attached through the GitHub upload endpoint
       (`tools/upload-release-asset.js`).
+- [x] Release `v1.1.10` published on 12.12.2026 with the installer, blockmap
+      and `.sha256` sidecar: `Kallisto-Setup-1.1.10.exe` is 129 158 626 bytes,
+      SHA-256 `cc17c3bcca4b9f60a9ce374f311f609d92469a6deb548e6da381555c09055c27`
+      (`dist/latest.yml` matches). One-click self-update: a single click on
+      «Скачать и установить» chains download → silent install (`--updated /S
+      --force-run`, plus `/D=<app dir>` so the folder the app runs from is
+      updated in place) → app restart. Also fixed the `available` bug in
+      `updates:check` (version array compared as `"1,1,9"` never parsed, so
+      «new version» never appeared). All three assets were attached through
+      the GitHub upload endpoint (`tools/upload-release-asset.js`, now
+      version-driven and uploading every `dist` asset of a release).
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no

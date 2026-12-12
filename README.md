@@ -92,6 +92,12 @@ order, so nothing breaks and nothing is lost on a machine without it:
 2. a local `fonts/Propysy-Regular.otf` (development checkouts only);
 3. **Marck Script** (SIL OFL 1.1), which is the face bundled with the app.
 
+The fallback is calibrated automatically: Marck Script is drawn at a larger
+font size so its lowercase letters keep Propysy's x-height. Text therefore keeps
+the same apparent size and stays on the notebook ruling («Коса лінія» and
+«Лінійка») on a machine without Propysy; the board previews in the manager use
+the same calibration.
+
 Propysy — «Прописи» from Всеосвіта — is free of charge, but its author asks that
 the file itself be shared by link rather than copied
 (<https://vseosvita.ua/3.1nep>), so it is not part of the repository or of the

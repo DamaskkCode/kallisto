@@ -28,11 +28,16 @@ Status of each item before the first public push.
 - [x] Release `v1.1.7` published with the installer, and the social preview
       (1280×640) uploaded in the repository settings.
 - [x] Release `v1.1.8` published with the installer, blockmap and `.sha256`
-      sidecar.
+      sidecar. Rebuilt on 12.12.2026 with the handwriting-fallback fix and the
+      assets replaced: `Kallisto-Setup-1.1.8.exe` is 129 157 102 bytes,
+      SHA-256 `6ed1daa410f1b4c6415bad91ff146d60cd71a9bedbc290270fe771e248b82476`
+      (`dist/latest.yml` matches).
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no
       token for end users.
+- [x] README version badge is a live shields.io `github/v/release` badge, so it
+      follows the latest published release instead of a hardcoded number.
 
 ## Needs the author's decision
 

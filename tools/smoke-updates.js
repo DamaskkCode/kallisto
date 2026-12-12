@@ -160,7 +160,9 @@ function staticServer(dir) {
         });
         console.log('  EN-состояние:', JSON.stringify(en));
         if (token) {
-            check('EN: «latest version»', /latest version 1\.1\.8/i.test(en.status), en.status);
+            check('EN: «latest version»',
+                new RegExp('latest version ' + APP_VERSION.replace(/\./g, '\\.'), 'i').test(en.status),
+                en.status);
         }
         check('EN: кнопка «Check again»', en.label === 'Check again', en.label);
 

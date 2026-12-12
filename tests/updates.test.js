@@ -49,6 +49,52 @@ test('compareVersions: новее/старее/равны', () => {
     assert.strictEqual(updates.compareVersions('1.10.0', '1.9.0'), 1);
 });
 
+test('parseVersion: массив [major, minor, patch] принимается', () => {
+    // versionFromRelease возвращает версию массивом — compareVersions и
+    // parseVersion обязаны принимать его наравне со строкой.
+    assert.deepStrictEqual(updates.parseVersion([1, 1, 9]), [1, 1, 9]);
+    assert.deepStrictEqual(updates.parseVersion(['1', '2', '0']), [1, 2, 0]);
+    assert.strictEqual(updates.parseVersion([1, 1]), null);
+    assert.strictEqual(updates.parseVersion([]), null);
+    assert.strictEqual(updates.parseVersion([1, 'x', 9]), null);
+});
+
+test('compareVersions: массив из versionFromRelease (регрессия 1.1.9)', () => {
+    // Баг: обработчик updates:check передавал в compareVersions массив
+    // [1,1,9] вместо строки. String([1,1,9]) === "1,1,9" не парсился,
+    // сравнение давало 0 — available всегда было false, и «новая версия»
+    // не появлялась даже после публикации релиза.
+    const latest = updates.versionFromRelease({ tag_name: 'v1.1.9' });
+    assert.deepStrictEqual(latest, [1, 1, 9]);
+    assert.strictEqual(updates.compareVersions(latest, '1.1.8'), 1);
+    assert.strictEqual(updates.compareVersions(latest, '1.1.9'), 0);
+    assert.strictEqual(updates.compareVersions(latest, '1.2.0'), -1);
+    assert.strictEqual(updates.compareVersions(latest.join('.'), '1.1.8'), 1);
+});
+
+test('available: расчёт updates:check — latest 1.1.9 против установленной 1.1.8', () => {
+    // Точная копия вычислений обработчика updates:check в electron/main.js:
+    // сборка строки версии, выбор установщика по точному имени и флаг available.
+    const release = {
+        tag_name: 'v1.1.9',
+        assets: [
+            { name: 'Kallisto-Setup-1.1.9.exe.blockmap', size: 100 },
+            { name: 'Kallisto-Setup-1.1.9.exe', size: 129157832 }
+        ]
+    };
+    const currentVersion = '1.1.8';
+    const latestVersion = updates.versionFromRelease(release);
+    const latestVersionText = latestVersion ? latestVersion.join('.') : null;
+    const asset = updates.pickInstallerAsset(release, latestVersionText);
+    const available = latestVersionText
+        ? updates.compareVersions(latestVersionText, currentVersion) > 0
+        : false;
+    assert.strictEqual(latestVersionText, '1.1.9');
+    assert(asset && asset.name === 'Kallisto-Setup-1.1.9.exe',
+        'установщик выбран по точному имени строки версии');
+    assert.strictEqual(available, true, '1.1.9 новее 1.1.8 → обновляется');
+});
+
 test('versionFromRelease: tag_name приоритетнее name', () => {
     assert.deepStrictEqual(
         updates.versionFromRelease({ tag_name: 'v1.2.0', name: 'Kallisto 9.9.9' }),
@@ -165,6 +211,62 @@ test('isInstallerInDir: внутри папки — да, снаружи и «..
     assert(!updates.isInstallerInDir('C:\\Windows\\system32\\x.exe', dir), 'абсолютный чужой путь — нет');
     assert(!updates.isInstallerInDir(path.join(dir, 'x.txt'), dir), 'не .exe — нет');
     assert(!updates.isInstallerInDir('', dir), 'пусто — нет');
+});
+
+// ==================== Запуск установщика ====================
+
+test('launchInstaller: путь, аргументы и режим запуска передаются spawn', async () => {
+    // Флаги обновляются по образцу electron-updater (NsisUpdater.doInstall):
+    // ['--updated', '/S', '--force-run'] плюс, последним, '/D=<папка>'.
+    // Проверяем, что launchInstaller не теряет и не переупорядочивает их,
+    // работает detached с игнорируемым stdio и копирует массив аргументов.
+    const cp = require('node:child_process');
+    const { EventEmitter } = require('events');
+    const origSpawn = cp.spawn;
+    let captured = null;
+    cp.spawn = (file, args, options) => {
+        captured = { file, args, options };
+        const child = new EventEmitter();
+        child.pid = 4242;
+        child.unref = () => {};
+        setImmediate(() => child.emit('spawn'));
+        return child;
+    };
+    try {
+        const installer = path.join(os.tmpdir(), 'kallisto-fake', 'Kallisto-Setup-1.1.10.exe');
+        const args = ['--updated', '/S', '--force-run', '/D=C:\\Program Files\\Kallisto'];
+        const child = await updates.launchInstaller(installer, args);
+        assert.strictEqual(captured.file, installer, 'путь установщика');
+        assert.deepStrictEqual(captured.args, args, 'аргументы без изменений и в том же порядке');
+        assert.strictEqual(captured.options.detached, true, 'detached-процесс');
+        assert.strictEqual(captured.options.stdio, 'ignore', 'stdio игнорируется');
+        assert.strictEqual(captured.options.cwd, path.dirname(installer), 'cwd — папка установщика');
+        assert.strictEqual(child.pid, 4242, 'разрешается после события spawn');
+        // Массив копируется: изменение вызывающей стороны не влияет на spawn.
+        args.push('/D=extra');
+        assert.strictEqual(captured.args.length, 4, 'копия аргументов');
+    } finally {
+        cp.spawn = origSpawn;
+    }
+});
+
+test('launchInstaller: ошибка запуска отклоняется с code spawn', async () => {
+    const cp = require('node:child_process');
+    const { EventEmitter } = require('events');
+    const origSpawn = cp.spawn;
+    cp.spawn = () => {
+        const child = new EventEmitter();
+        child.unref = () => {};
+        setImmediate(() => child.emit('error', Object.assign(new Error('нет такого файла'), { code: 'ENOENT' })));
+        return child;
+    };
+    try {
+        await assert.rejects(
+            () => updates.launchInstaller(path.join(os.tmpdir(), 'no-such.exe'), []),
+            (error) => error.code === 'spawn');
+    } finally {
+        cp.spawn = origSpawn;
+    }
 });
 
 // ==================== Запуск ====================

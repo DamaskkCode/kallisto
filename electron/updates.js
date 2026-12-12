@@ -31,6 +31,16 @@ const DOWNLOAD_IDLE_TIMEOUT_MS = 60000;
 
 /** «v1.1.8», «1.1.8», «1.1.8-beta.2» → [1, 1, 8]. Нечитаемый набор → null. */
 function parseVersion(raw) {
+    // versionFromRelease возвращает версию уже разобранным массивом — принимаем
+    // и его: раньше compareVersions([1,1,9], «1.1.8») давал 0 (String([1,1,9])
+    // === "1,1,9" не парсился), и «новая версия» не появлялась никогда.
+    if (Array.isArray(raw)) {
+        const parts = raw.slice(0, 3).map((part) => Number(part));
+        if (parts.length === 3 && parts.every((part) => Number.isInteger(part) && part >= 0)) {
+            return parts;
+        }
+        return null;
+    }
     const match = String(raw == null ? '' : raw).trim().replace(/^v/i, '')
         .match(/^(\d+)\.(\d+)\.(\d+)/);
     if (!match) return null;
@@ -367,15 +377,18 @@ async function verifyChecksum(filePath, sha256Text) {
 // ==================== Запуск установщика ====================
 
 /**
- * Запускает установщик detached-процессом. Разрешается после успешного
- * старта ('spawn'); отклоняется при ошибке запуска (code 'spawn').
+ * Запускает установщик detached-процессом. args — аргументы командной строки
+ * NSIS («--updated», «/S», «--force-run» и, последним, «/D=<папка>»; см.
+ * обработчик updates:install в electron/main.js). Разрешается
+ * после успешного старта ('spawn'); отклоняется при ошибке запуска (code 'spawn').
  */
-function launchInstaller(installerPath) {
+function launchInstaller(installerPath, args) {
     const { spawn } = require('node:child_process');
+    const launchArgs = Array.isArray(args) ? args.slice() : [];
     return new Promise((resolve, reject) => {
         let child;
         try {
-            child = spawn(installerPath, [], {
+            child = spawn(installerPath, launchArgs, {
                 detached: true,
                 stdio: 'ignore',
                 cwd: path.dirname(installerPath)

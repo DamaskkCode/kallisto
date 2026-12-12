@@ -133,14 +133,19 @@ function staticServer(dir) {
 
         check('версия в диалоге = ' + APP_VERSION, state.version === APP_VERSION, state.version);
         if (token) {
-            // С токеном API отвечает: latest = предыдущая версия < APP_VERSION
-            // → «последняя версия». Язык профиля по умолчанию — uk, поэтому
-            // проверяем только версию.
-            check('desktop: статус «последняя версия»',
-                !state.statusHidden && state.status.includes(APP_VERSION),
-                state.status);
-            check('desktop: кнопка «проверить снова»',
-                /^(Проверить снова|Перевірити знову|Check again)$/.test(state.label), state.label);
+            // С токеном API отвечает. Если APP_VERSION >= latest — фаза
+            // «последняя версия»; если latest новее — фаза «доступна новая
+            // версия» с кнопкой «Скачать и установить» (один клик: скачать,
+            // установить и перезапуститься). Оба исхода корректны — язык
+            // профиля по умолчанию uk, шаблоны даны для всех трёх языков.
+            const upToDate = !state.statusHidden && state.status.includes(APP_VERSION);
+            const available = /нова версія|новая версия|is available/i.test(state.status);
+            check('desktop: статус «последняя версия» или «доступна новая»',
+                upToDate || available, state.status);
+            const labelUpToDate = /^(Проверить снова|Перевірити знову|Check again)$/.test(state.label);
+            const labelAvailable = /^(Скачать и установить|Завантажити та встановити|Download and install)$/.test(state.label);
+            check('desktop: кнопка соответствует фазе',
+                upToDate ? labelUpToDate : labelAvailable, state.label);
         } else {
             check('desktop: без токена — сообщение об ошибке',
                 !state.messageHidden && state.message.length > 0,
@@ -160,11 +165,12 @@ function staticServer(dir) {
         });
         console.log('  EN-состояние:', JSON.stringify(en));
         if (token) {
-            check('EN: «latest version»',
-                new RegExp('latest version ' + APP_VERSION.replace(/\./g, '\\.'), 'i').test(en.status),
-                en.status);
+            const enUpToDate = new RegExp('latest version ' + APP_VERSION.replace(/\./g, '\\.'), 'i').test(en.status);
+            const enAvailable = /is available/i.test(en.status);
+            check('EN: статус соответствует фазе', enUpToDate || enAvailable, en.status);
         }
-        check('EN: кнопка «Check again»', en.label === 'Check again', en.label);
+        check('EN: кнопка соответствует фазе',
+            /^(Check again|Download and install)$/.test(en.label), en.label);
 
         await page.screenshot({ path: path.join(PROFILE, 'about-dialog.png') });
         console.log('  скриншот: ' + path.join(PROFILE, 'about-dialog.png'));

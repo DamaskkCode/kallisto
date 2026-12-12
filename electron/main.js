@@ -838,15 +838,20 @@ ipcMain.handle('updates:check', async () => {
   try {
     const releaseData = await updates.fetchLatestRelease(release.LATEST_RELEASE_API, token);
     const latestVersion = updates.versionFromRelease(releaseData);
-    const asset = updates.pickInstallerAsset(releaseData, latestVersion);
-    const available = latestVersion
-      ? updates.compareVersions(latestVersion, currentVersion) > 0
+    // versionFromRelease возвращает массив [major, minor, patch]. Сравниваем и
+    // ищем установщик по строке «1.1.9»: раньше в compareVersions попадал сам
+    // массив, String([1,1,9]) === "1,1,9" не парсился, available всегда
+    // получалось false — «новая версия» не появлялась даже после релиза.
+    const latestVersionText = latestVersion ? latestVersion.join('.') : null;
+    const asset = updates.pickInstallerAsset(releaseData, latestVersionText);
+    const available = latestVersionText
+      ? updates.compareVersions(latestVersionText, currentVersion) > 0
       : false;
-    paths.log(USER_DATA_DIR, `updates:check latest=${latestVersion ? latestVersion.join('.') : '?'} available=${available}`);
+    paths.log(USER_DATA_DIR, `updates:check latest=${latestVersionText || '?'} available=${available}`);
     return {
       ok: true,
       currentVersion,
-      latestVersion: latestVersion ? latestVersion.join('.') : null,
+      latestVersion: latestVersionText,
       available,
       releaseName: typeof releaseData.name === 'string' ? releaseData.name : '',
       releaseUrl: typeof releaseData.html_url === 'string' ? releaseData.html_url : '',
@@ -956,8 +961,24 @@ ipcMain.handle('updates:install', async (event, payload) => {
   }
 
   try {
-    await updates.launchInstaller(installerPath);
-    paths.log(USER_DATA_DIR, `updates:install запущен ${installerPath}`);
+    // Флаги инсталлятора — по образцу electron-updater (NsisUpdater.doInstall):
+    //   --updated   — это обновление: инсталлятор не спрашивает про запущенное
+    //                 приложение (терпеливо ждёт и закрывает само) и при
+    //                 перезапуске программы передаёт ей аргумент --updated;
+    //   /S          — тихая установка без мастера;
+    //   --force-run — в тихом режиме автоматически запустить программу после
+    //                 установки (assisted-ветка installSection.nsh:
+    //                 isForceRun && Silent → doStartApp);
+    //   /D=<папка>  — обновлять текущую копию на месте, а не ставить в папку
+    //                 по умолчанию; обязательно ПОСЛЕДНИЙ аргумент (NSIS),
+    //                 пути с пробелами разбирает GetDParameter (multiUser.nsh).
+    const installArgs = ['--updated', '/S', '--force-run'];
+    if (app.isPackaged) {
+      const appDir = path.dirname(app.getPath('exe'));
+      if (appDir) installArgs.push('/D=' + appDir);
+    }
+    await updates.launchInstaller(installerPath, installArgs);
+    paths.log(USER_DATA_DIR, `updates:install запущен ${installerPath} [${installArgs.join(' ')}]`);
   } catch (error) {
     paths.log(USER_DATA_DIR, `updates:install error: ${error && error.message ? error.message : error}`);
     return { ok: false, code: 'spawn' };

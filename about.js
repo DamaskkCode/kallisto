@@ -248,7 +248,9 @@
         });
     }
 
-    function startDownload() {
+    // autoInstall — один клик: после скачивания установка и перезапуск
+    // запускаются сразу, без второго нажатия.
+    function startDownload(autoInstall) {
         const api = updateApi();
         const s = updateState;
         if (!api || !s.asset || typeof api.download !== 'function') return;
@@ -266,6 +268,11 @@
             if (result && result.ok) {
                 s.phase = 'downloaded';
                 s.installedPath = result.path || '';
+                if (autoInstall) {
+                    // Один клик: сразу установка — программа перезапустится сама.
+                    startInstall();
+                    return;
+                }
             } else {
                 s.errorCode = (result && result.code) || 'unknown';
                 s.errorStatus = (result && result.status) || 0;
@@ -302,8 +309,11 @@
     function onUpdatesButtonClick() {
         const s = updateState;
         if (s.phase === 'idle' || s.phase === 'error') startCheck();
-        else if (s.phase === 'available') startDownload();
-        else if (s.phase === 'downloaded') startInstall();
+        else if (s.phase === 'available') {
+            // Один клик: скачать установщик → установить → программа
+            // перезапустится сама. Отдельного шага «установить» больше нет.
+            startDownload(true);
+        } else if (s.phase === 'downloaded') startInstall(); // повтор после сбоя установки
         // checking/downloading/installing — кнопка неактивна.
     }
 

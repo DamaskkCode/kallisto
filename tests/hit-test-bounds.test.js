@@ -74,6 +74,7 @@ sandbox.state = {
 sandbox.objectBoundsMemo = new WeakMap();
 sandbox.objectBoundsEpoch = 0;
 sandbox.TEXT_CACHE_INK_PAD_RATIO = 1;
+sandbox.textRenderSize = (object, size) => Math.max(1, Number(size != null ? size : object?.size) || 16);
 
 // ---- Подменённые зависимости отрисовки/раскладки ----
 sandbox.measureRichLine = (text, object) => String(text || '').length * ((Number(object?.size) || 32) / 2);

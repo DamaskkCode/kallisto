@@ -3,7 +3,7 @@
 **A local-first interactive whiteboard for Windows — a notebook, a canvas and a desktop in one app.**
 No server, no account, no cloud: boards, images and version history stay on your machine.
 
-![Version](https://img.shields.io/badge/version-1.1.7-blue)
+![Version](https://img.shields.io/github/v/release/DamaskkCode/kallisto?label=version&color=blue)
 ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 
@@ -76,12 +76,12 @@ are rendered into the card, so folders of notes stay recognizable at a glance.
 
 ## Current version
 
-**1.1.7** — see [`package.json`](package.json) for the build number used by the
-installer. Prebuilt installers and notes live in
-[GitHub Releases](https://github.com/DamaskkCode/kallisto/releases); release
-notes for each build live in [`docs/`](docs/) (Russian and Ukrainian); the board
-format and storage schema are documented in
-[`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md).
+The version badge above is live: it reads the latest published
+[GitHub release](https://github.com/DamaskkCode/kallisto/releases), so it never
+needs a manual edit. [`package.json`](package.json) holds the build number that
+the installer is compiled with. Release notes for each build live in
+[`docs/`](docs/) (Russian and Ukrainian); the board format and storage schema
+are documented in [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md).
 
 ## Handwriting font
 

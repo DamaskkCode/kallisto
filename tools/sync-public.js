@@ -17,8 +17,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const SRC = process.argv[2] || 'F:\\Whiteboard';
-const DST = process.argv[3] || 'F:\\Whiteboard-github';
+const args = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
+const SRC = args[0] || 'F:\\Whiteboard';
+const DST = args[1] || 'F:\\Whiteboard-github';
 const APPLY = process.argv.includes('--apply');
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', '.codegraph', 'Folders']);

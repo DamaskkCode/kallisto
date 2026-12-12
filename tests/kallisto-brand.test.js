@@ -10,6 +10,9 @@
  *    возврат к доске и панель управления.
  * 4. Локализация не поехала: заголовок окна — «Kallisto | {название доски}»,
  *    подпись знака переведена, старого названия «Креслярська» в словаре нет.
+ * 5. Витрина «О программе» красива при обоих рукописных шрифтах: описан замер
+ *    Propysy и запасного Marck Script, а chrome.css перестраивает заголовок
+ *    и монограмму под запасной шрифт классом brand-font-fallback.
  */
 'use strict';
 
@@ -25,6 +28,7 @@ const chromeCss = fs.readFileSync(path.join(ROOT, 'chrome.css'), 'utf8');
 const appCss = fs.readFileSync(path.join(ROOT, 'app.css'), 'utf8');
 const managerCss = fs.readFileSync(path.join(ROOT, 'manager.css'), 'utf8');
 const dictSrc = fs.readFileSync(path.join(ROOT, 'i18n-dict.js'), 'utf8');
+const aboutSrc = fs.readFileSync(path.join(ROOT, 'about.js'), 'utf8');
 
 let passed = 0;
 let failed = 0;
@@ -139,6 +143,37 @@ test('app.css: «Назад к доскам» и название доски —
 test('manager.css: старых правил для знака в шапке не осталось', () => {
     assert.ok(!/\.manager-brand\s*\{/.test(managerCss), 'правило .manager-brand удалено');
     assert.ok(!/\.kallisto-lockup--manager/.test(managerCss), 'старый размер знака удалён');
+});
+
+// ==================== Витрина при двух рукописных шрифтах ====================
+
+test('about.js: описан замер Propysy и запасного Marck Script', () => {
+    assert.ok(/refreshBrandFontClass/.test(aboutSrc), 'есть функция обновления класса шрифта');
+    assert.ok(/document\.fonts\.load\('72px Propysy'\)/.test(aboutSrc),
+        'замер ждёт загрузки семейства Propysy');
+    assert.ok(/document\.fonts\.load\('72px "Marck Script"'\)/.test(aboutSrc),
+        'замер ждёт загрузки запасного шрифта');
+    assert.ok(/classList\.toggle\('brand-font-fallback'/.test(aboutSrc),
+        'класс fallback ставится на <html>');
+    assert.ok(/refreshBrandFontClass\(\);/.test(aboutSrc),
+        'замер запускается при загрузке страницы');
+});
+
+test('chrome.css: витрина перестраивается под запасной шрифт', () => {
+    assert.ok(/html\.brand-font-fallback \.about-title\s*\{/.test(chromeCss),
+        'есть блок заголовка для запасного шрифта');
+    assert.ok(/html\.brand-font-fallback \.about-art-stamp-k\s*\{/.test(chromeCss),
+        'есть блок монограммы для запасного шрифта');
+    // Базовая вёрстка под Propysy осталась нетронутой: на ПК с установленным
+    // Propysy витрина выглядит ровно так же, как до этой проверки.
+    assert.ok(/font:\s*400 3\.7rem\/1 Propysy/.test(chromeCss), 'кегль Propysy не изменён');
+    assert.ok(/letter-spacing:\s*-0\.035em/.test(chromeCss), 'трекинг Propysy не изменён');
+    // На узком экране fallback-кегль тоже уменьшается, иначе строка переполнит
+    // колонку витрины.
+    const media = chromeCss.indexOf('@media (max-width: 760px)');
+    assert.ok(media > 0, 'медиазапрос узкого экрана есть');
+    assert.ok(/html\.brand-font-fallback \.about-title \{ font-size:/.test(chromeCss.slice(media, media + 400)),
+        'для fallback есть свой кегль на узком экране');
 });
 
 // ==================== Локализация ====================

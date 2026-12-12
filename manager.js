@@ -509,9 +509,54 @@
     // ==================== ПРЕВЬЮ: ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ====================
 
     function previewTextFont(object) {
-        return object.handwriting
-            ? 'Propysy, "Marck Script", "Segoe Script", cursive'
-            : `"${object.font || 'Times New Roman'}", serif`;
+        if (!object.handwriting) return `"${object.font || 'Times New Roman'}", serif`;
+        const forced = window.__KALLISTO_HANDWRITING_FONT__;
+        if (forced === 'marck') return '"Marck Script", "Segoe Script", cursive';
+        if (forced === 'propysy') return 'Propysy';
+        return 'Propysy, "Marck Script", "Segoe Script", cursive';
+    }
+
+    // ==================== КАЛІБРУВАННЯ РУКОПИСНОГО ШРИФТА В ПРЕВ'Ю ====================
+    // Прев'ю має виглядати як дошка. На ПК без Propysy рукописні гліфи малює
+    // Marck Script, у якого x-height ≈0.39 em проти ≈0.72 em у Propysy, тому
+    // без поправки текст у мініатюрах був би вдвічі дрібнішим. Коефіцієнт той
+    // самий, що в app.js: кегль × (0.72 / фактичний x-height).
+    const PREVIEW_HANDWRITING_X_HEIGHT = 0.72;
+    let previewHandwritingScale = null;
+
+    function previewHandwritingScaleFactor() {
+        if (previewHandwritingScale != null) return previewHandwritingScale;
+        if (!(document.fonts
+            && document.fonts.check('16px Propysy')
+            && document.fonts.check('16px "Marck Script"'))) {
+            return 1; // до завантаження не кешуємо і не міряємо
+        }
+        let scale = 1;
+        try {
+            const probe = document.createElement('canvas');
+            probe.width = 8;
+            probe.height = 8;
+            const ctx = probe.getContext('2d');
+            const xHeightOf = (family) => {
+                ctx.font = '100px ' + family;
+                return Number(ctx.measureText('ш').actualBoundingBoxAscent) / 100;
+            };
+            const measured = xHeightOf(previewTextFont({ handwriting: true }));
+            if (Number.isFinite(measured) && measured > 0.05) {
+                scale = PREVIEW_HANDWRITING_X_HEIGHT / measured;
+            }
+        } catch (error) {
+            scale = 1;
+        }
+        if (!Number.isFinite(scale)) scale = 1;
+        previewHandwritingScale = Math.min(3, Math.max(1, scale));
+        return previewHandwritingScale;
+    }
+
+    /** Реальний кегль рукописного тексту в прев'ю (у «кеглях Propysy»). */
+    function previewTextSize(object) {
+        const size = Math.max(1, Number(object.size) || 32);
+        return object.handwriting ? size * previewHandwritingScaleFactor() : size;
     }
 
     // Сітка поточної дошки, для якої будується прев'ю (встановлюється в buildBoardPreview)
@@ -546,7 +591,7 @@
     // Эмодзи в тексте: картинка занимает em-квадрат, ячейка чуть шире.
     // Пропорции совпадают с app.js, чтобы перенос строк выглядел одинаково.
     function previewTextEmojiMetrics(object) {
-        const size = Math.max(1, Number(object.size) || 32);
+        const size = previewTextSize(object);
         return { side: size, advance: size * 1.14 };
     }
 
@@ -596,7 +641,7 @@
                 if (image) {
                     ctx.drawImage(image, cursor + (cell.advance - cell.side) / 2, imageTop, cell.side, cell.side);
                 } else {
-                    const glyphSize = Math.max(1, (Number(object.size) || 32) * 0.9);
+                    const glyphSize = Math.max(1, previewTextSize(object) * 0.9);
                     ctx.save();
                     ctx.font = `${glyphSize}px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif`;
                     const glyphWidth = ctx.measureText(segment.text).width;
@@ -1007,9 +1052,8 @@
         if (object.type === 'text') {
             const text = String(object.text || '');
             if (!text.trim()) return null;
-            const size = Number(object.size) || 32;
             ctx.save();
-            ctx.font = `${size}px ${previewTextFont(object)}`;
+            ctx.font = `${previewTextSize(object)}px ${previewTextFont(object)}`;
             const lines = wrapPreviewText(ctx, object);
             const height = previewTextTopPadding(object) + lines.length * previewTextLineHeight(object);
             ctx.restore();
@@ -1156,10 +1200,9 @@
     function drawPreviewText(ctx, object, media) {
         const text = String(object.text || '');
         if (!text.trim()) return;
-        const size = Number(object.size) || 32;
         ctx.save();
         ctx.setLineDash([]);
-        ctx.font = `${size}px ${previewTextFont(object)}`;
+        ctx.font = `${previewTextSize(object)}px ${previewTextFont(object)}`;
         ctx.fillStyle = previewInkColor(object.color, '#111827');
         ctx.textBaseline = 'top';
         ctx.textAlign = 'left'; // выравнивание считаем сами: в строке могут быть картинки-эмодзи
@@ -4493,7 +4536,10 @@
     async function startProjectManager() {
         if (document.fonts) {
             try {
-                await document.fonts.load('32px Propysy');
+                await Promise.all([
+                    document.fonts.load('32px Propysy'),
+                    document.fonts.load('32px "Marck Script"')
+                ]);
                 await document.fonts.ready;
             } catch (error) { /* превью нарисуются с fallback-шрифтом */ }
         }

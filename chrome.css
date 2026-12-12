@@ -502,6 +502,30 @@
     letter-spacing: -0.035em;
 }
 
+/* Если Propysy не установлен, семейство «Propysy» отрисовывается глифами
+   запасного Marck Script: они заметно уже и компактнее Propysy, поэтому
+   вёрстка заголовка и монограммы, настроенная под Propysy, делает надпись
+   мелкой, а знак съезжает внутри плашки. Класс brand-font-fallback ставит
+   about.js по замеру ширин и перестраивает эти элементы под запасной
+   шрифт — так витрина красива на любом ПК, даже без установленного Propysy. */
+html.brand-font-fallback .about-title {
+    /* Marck Script примерно вдвое уже Propysy: поднимаем кегль, чтобы
+       название снова заполняло колонку, и убираем верхний зазор, который
+       был нужен выносным элементам Propysy. */
+    padding: 0.34em 0 0.3em;
+    font-size: 6.4rem;
+    line-height: 1.08;
+    letter-spacing: 0;
+}
+
+html.brand-font-fallback .about-art-stamp-k {
+    /* Монограмма Marck Script компактна и не выходит за строку: увеличиваем
+       её и центрируем в плашке без выносных смещений, настроенных для
+       Propysy. */
+    font-size: 1.55rem;
+    transform: translate(-0.01em, 0.08em);
+}
+
 .about-tagline {
     margin: 0.55rem 0 0;
     max-width: 43rem;
@@ -985,6 +1009,7 @@
 @media (max-width: 760px) {
     .about-hero { grid-template-columns: 9.5rem minmax(0, 1fr); gap: 1rem; padding: 1.1rem; }
     .about-title { font-size: 3rem; }
+    html.brand-font-fallback .about-title { font-size: 4.6rem; }
     .about-feature:nth-child(n) { grid-column: span 6; }
     .about-free,
     .about-updates { grid-column: 1 / -1; }

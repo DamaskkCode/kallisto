@@ -3773,11 +3773,14 @@ function populateTextFonts() {
 }
 populateTextFonts();
 
-// Передзавантаження рукописного шрифту Propysy, щоб коректно рендерити його на canvas.
-// Коли він приїхав, перераховуються лише текстові блоки (див.
-// refreshTextLayoutAfterFontLoad): на дошці без тексту це no-op.
+// Передзавантаження рукописних шрифтів: Propysy (якщо встановлений) і Marck
+// Script (запасний, завжди в поставці). Замер калібрування робимо лише після
+// того, як обидва сімейства готові; далі перераховуються тільки текстові блоки.
 if (document.fonts && document.fonts.load) {
-    wbPerfTime('font.loadPropysy.initial', () => document.fonts.load('40px "Propysy"')).then(() => {
+    wbPerfTime('font.loadPropysy.initial', () => Promise.all([
+        document.fonts.load('40px "Propysy"'),
+        document.fonts.load('40px "Marck Script"')
+    ])).then(() => {
         // Метрики рукописного шрифту змінилися: перераховуємо розкладку тексту
         // і межі, інакше хіт-тест/кеш ще довго живуть зі старими вимірами.
         refreshTextLayoutAfterFontLoad();
@@ -14130,16 +14133,159 @@ function drawVideoObject(object) {
     ctx.restore();
 }
 
-/** Стандартні параметри тексту для кожного режиму (кегль / множник міжрядкового інтервалу) */
+/* ==================== КАЛІБРУВАННЯ РУКОПИСНОГО ШРИФТА ==================== */
+
+/**
+ * Повний стек рукописного шрифта: Propysy — основний, Marck Script — запасний.
+ * Обидва оголошені в app.css/manager.css; браузер бере перший доступний.
+ */
+const HANDWRITING_FONT_STACK = 'Propysy, "Marck Script", cursive';
+
+/**
+ * Висота малих літер (у частках кегля) у Propysy — еталон сітки зошита:
+ * кегль 26 дає робочий рядок ≈18 px, кегль 15.8 на «Лінійці» — ≈11 px.
+ * У Marck Script x-height ≈0.39 em, тому без поправки рукописний текст
+ * виглядає вдвічі дрібнішим за Propysy.
+ */
+const HANDWRITING_REFERENCE_X_HEIGHT = 0.72;
+
+/**
+ * Базова лінія першого рядка від object.y у кеглях Propysy: 1 em відступу
+ * зверху + 0.64 em від «top»-якоря до базової лінії. Саме до цієї лінії
+ * прив'язані сітки «Лінійка» і «Коса».
+ */
+const HANDWRITING_TOP_TO_BASELINE = 1.64;
+
+const HANDWRITING_SCALE_MIN = 1;
+const HANDWRITING_SCALE_MAX = 3;
+
+/** Стандартні параметри тексту для кожного режиму (кегль / множник міжрядкового інтервалу).
+ *  Кегль рукописного тексту задано в «кеглях Propysy»; коли Propysy немає,
+ *  textRenderSize() множить його на калібрувальний коефіцієнт Marck Script. */
 const TEXT_MODE_PRESETS = {
     handwriting: { size: 26, lineHeight: 1 }, // рукописний (Propysy): кегль 26 → робочий рядок 18 px, як у зошиті
     printed: { size: 32, lineHeight: 1 }      // друкований
 };
 
+/**
+ * Чисте калібрування рукописного шрифта (винесено з DOM, щоб перевіряти тестами).
+ * Рівні ширини еталонного слова в «Propysy» і «Marck Script» означають, що
+ * Propysy не встановлено і сімейство намальоване запасним Marck Script.
+ * scale — у скільки разів збільшити кегль, щоб x-height збігся з Propysy.
+ */
+function computeHandwritingProfile(propysyWidth, marckWidth, xHeight, baselineRatio) {
+    const propysy = Number(propysyWidth);
+    const marck = Number(marckWidth);
+    const fallback = propysy > 0 && marck > 0
+        ? Math.abs(propysy - marck) <= 0.5
+        : false;
+    const measuredX = Number(xHeight);
+    let scale = HANDWRITING_SCALE_MIN;
+    if (Number.isFinite(measuredX) && measuredX > 0.05) {
+        scale = HANDWRITING_REFERENCE_X_HEIGHT / measuredX;
+    }
+    if (!Number.isFinite(scale)) scale = HANDWRITING_SCALE_MIN;
+    scale = Math.min(HANDWRITING_SCALE_MAX, Math.max(HANDWRITING_SCALE_MIN, scale));
+    const ratio = Number(baselineRatio);
+    return {
+        fallback,
+        scale,
+        xHeight: Number.isFinite(measuredX) && measuredX > 0 ? measuredX : HANDWRITING_REFERENCE_X_HEIGHT,
+        baselineRatio: Number.isFinite(ratio) && ratio > 0 ? ratio : 0.64
+    };
+}
+
+/** Профіль активного рукописного шрифта; null — ще не міряли. */
+let handwritingProfile = null;
+
+/** Скидає виміряний профіль (після завантаження/зміни шрифтів). */
+function resetHandwritingFontProfile() {
+    handwritingProfile = null;
+}
+
+/** Чи завантажені рукописні сімейства: до цього міряти x-height небезпечно. */
+function handwritingFontsReady() {
+    if (typeof document === 'undefined' || !document.fonts) return false;
+    try {
+        // Обидва сімейства мають бути завантажені: інакше measureText віддасть
+        // метрики системного запасного шрифта і калібрування вийде хибним.
+        return document.fonts.check('16px Propysy')
+            && document.fonts.check('16px "Marck Script"');
+    } catch (error) {
+        return false;
+    }
+}
+
+/**
+ * Профіль активного рукописного шрифта: коефіцієнт кегля та частка baseline.
+ * Для діагностики/скриншотів можна примусово вибрати сімейство через
+ * window.__KALLISTO_HANDWRITING_FONT__ = 'propysy' | 'marck' (у продакшені
+ * ніхто цього не виставляє, тому поводження не змінюється).
+ */
+function handwritingFontProfile() {
+    if (handwritingProfile) return handwritingProfile;
+    // До завантаження шрифтів лишаємося на еталонних метриках Propysy — як було.
+    if (!handwritingFontsReady()) {
+        return computeHandwritingProfile(1, 1, HANDWRITING_REFERENCE_X_HEIGHT, 0.64);
+    }
+    let profile = computeHandwritingProfile(1, 1, HANDWRITING_REFERENCE_X_HEIGHT, 0.64);
+    try {
+        const probe = document.createElement('canvas');
+        probe.width = 8;
+        probe.height = 8;
+        const probeCtx = probe.getContext('2d');
+        const widthOf = (family) => {
+            probeCtx.font = '100px ' + family;
+            return probeCtx.measureText('Прописи').width;
+        };
+        const xHeightOf = (family) => {
+            probeCtx.font = '100px ' + family;
+            const metrics = probeCtx.measureText('ш');
+            return Number(metrics.actualBoundingBoxAscent) / 100;
+        };
+        const forced = typeof window !== 'undefined' ? window.__KALLISTO_HANDWRITING_FONT__ : null;
+        const activeFamily = forced === 'marck'
+            ? '"Marck Script"'
+            : forced === 'propysy'
+                ? 'Propysy'
+                : HANDWRITING_FONT_STACK;
+        // Примусовий Marck вважаємо запасним сценарієм навіть на ПК з Propysy.
+        const marckWidth = forced === 'propysy' ? 0 : widthOf('"Marck Script"');
+        const propysyWidth = forced === 'marck' ? marckWidth : widthOf('Propysy');
+        profile = computeHandwritingProfile(
+            propysyWidth,
+            marckWidth,
+            xHeightOf(activeFamily),
+            textTopToBaselineRatio(activeFamily)
+        );
+    } catch (error) {
+        /* лишаємо еталонний профіль */
+    }
+    handwritingProfile = profile;
+    return profile;
+}
+
+/**
+ * Кегль, яким рукописний шрифт реально малюється на canvas. Для Propysy
+ * (scale = 1) це те саме число, що й раніше; для Marck Script — більше,
+ * щоб висота малих літер збігалася з Propysy і сітки зошита не «пливли».
+ */
+function textRenderSize(object, size) {
+    const raw = Math.max(1, Number(size != null ? size : (object && object.size)) || 16);
+    if (!object || !object.handwriting) return raw;
+    return raw * handwritingFontProfile().scale;
+}
+
 /** Ефективний шрифт текстового об'єкта: рукописний (Propysy) або друкований.
- *  Якщо Propysy немає (чистий клон репозиторію), беремо Marck Script — OFL-замінник. */
+ *  Якщо Propysy немає (чистий клон репозиторію), беремо Marck Script — OFL-замінник.
+ *  Діагностичний override (window.__KALLISTO_HANDWRITING_FONT__) дозволяє
+ *  зняти екран «ПК без Propysy» на машині, де Propysy встановлений. */
 function textFontFamily(object) {
-    return object.handwriting ? 'Propysy, "Marck Script", cursive' : (object.font || 'Times New Roman');
+    if (!object.handwriting) return object.font || 'Times New Roman';
+    const forced = typeof window !== 'undefined' ? window.__KALLISTO_HANDWRITING_FONT__ : null;
+    if (forced === 'marck') return '"Marck Script"';
+    if (forced === 'propysy') return 'Propysy';
+    return HANDWRITING_FONT_STACK;
 }
 
 /**
@@ -14151,9 +14297,10 @@ function cssFontFamily(family) {
     return family.includes('"') ? family : `"${family}"`;
 }
 
-/** Повний шорткат font текстового об'єкта вказаного кегля (px). */
+/** Повний шорткат font текстового об'єкта вказаного кегля (px).
+ *  Для рукописного тексту кегль проходить через калібрування запасного шрифта. */
 function textCssFont(object, size) {
-    return `${size}px ${cssFontFamily(textFontFamily(object))}`;
+    return `${textRenderSize(object, size)}px ${cssFontFamily(textFontFamily(object))}`;
 }
 
 /** Міжрядковий інтервал: для рукописного шрифту більший, щоб рядки не накладались */
@@ -14165,9 +14312,22 @@ function textLineHeight(object) {
     return (object.size * factor + extra) * multiplier;
 }
 
-/** Верхній відступ перед першим рядком для рукописного шрифту (Propysy має великий ascender) */
+/** Верхній відступ перед першим рядком для рукописного шрифту.
+ *  Раніше це був просто size (1 em) — під ascender Propysy. Тепер відступ
+ *  рахується так, щоб базова лінія першого рядка завжди стояла на 1.64 кегля
+ *  від object.y: для Propysy виходить той самий 1 em, для нижчого Marck Script —
+ *  менший відступ, і текст сідає на ті самі лінійки зошита. */
 function textTopPadding(object) {
-    return object.handwriting ? Math.round(object.size * 1) : 0;
+    if (!object.handwriting) return 0;
+    const size = Math.max(1, Number(object.size) || 16);
+    const scale = handwritingFontProfile().scale;
+    // Propysy (немає масштабування) — рівно як було: 1 em відступу.
+    if (scale <= 1.0001) return Math.round(size);
+    const ratio = textTopToBaselineRatio(textFontFamily(object));
+    const target = HANDWRITING_TOP_TO_BASELINE * size;
+    // Дробовий відступ допустимий: головне, щоб базова лінія стояла точно,
+    // інакше на малому кеглі «Лінійки» округлення зсуває рядок на пів пікселя.
+    return Math.max(0, target - ratio * size * scale);
 }
 
 /* ==================== ПРИВ'ЯЗКА РУКОПИСНОГО ТЕКСТУ ДО ЛІНІЙОК ЗОШИТА ==================== */
@@ -14245,7 +14405,7 @@ function textTopToBaselineRatio(fontFamily) {
 
 /** Відстань від «top»-якоря тексту до базової лінії першого рядка */
 function textBaselineOffset(object) {
-    return textTopToBaselineRatio(textFontFamily(object)) * object.size;
+    return textTopToBaselineRatio(textFontFamily(object)) * textRenderSize(object);
 }
 
 /** Стандартний кегль рукописного тексту на «Лінійці». */
@@ -14342,7 +14502,9 @@ const TEXT_EMOJI_ADVANCE_RATIO = 1.14;
 const TEXT_EMOJI_BASELINE_RATIO = 0.9;
 
 function textEmojiMetrics(object) {
-    const size = Math.max(1, Number(object.size) || 16);
+    // Емодзі масштабуються разом із реальним кеглем: на запасному Marck Script
+    // рукописний текст більший за object.size, тож і картинки мають бути більші.
+    const size = textRenderSize(object);
     return { side: size * TEXT_EMOJI_SIDE_RATIO, advance: size * TEXT_EMOJI_ADVANCE_RATIO };
 }
 
@@ -14397,7 +14559,7 @@ function drawRichTextLine(line, x, y, object, metrics) {
                 ctx.drawImage(image, cursor + (cell.advance - cell.side) / 2, imageTop, cell.side, cell.side);
             } else {
                 // Пока PNG грузится (или нет сети) — цветной системный глиф в той же ячейке.
-                const glyphSize = Math.max(1, (Number(object.size) || 16) * 0.9);
+                const glyphSize = Math.max(1, textRenderSize(object) * 0.9);
                 ctx.save();
                 ctx.font = `${glyphSize}px ${EMOJI_FONT}`;
                 const glyphWidth = ctx.measureText(segment.text).width;
@@ -14663,6 +14825,7 @@ function textLayoutKey(object) {
         String(object.text || ''),
         Number(object.width) || 240,
         Number(object.size) || 0,
+        textRenderSize(object),
         textFontFamily(object),
         Number(object.lineHeight) || 0,
         Number(object.lineRows) || 0,
@@ -14697,8 +14860,8 @@ function textLayout(object) {
         lineEmoji.push(hasEmoji);
         // Реальні чорнила рядка відносно базової лінії: саме вони, а не повний
         // міжрядковий крок, визначають, де закінчується видимий текст.
-        let ascent = object.size * 0.8;
-        let descent = object.size * 0.2;
+        let ascent = textRenderSize(object) * 0.8;
+        let descent = textRenderSize(object) * 0.2;
         if (line) {
             const metrics = ctx.measureText(line);
             if (Number.isFinite(metrics.actualBoundingBoxAscent)) ascent = metrics.actualBoundingBoxAscent;
@@ -14769,7 +14932,7 @@ function textMinimumWidth(object) {
         }
     }
     ctx.restore();
-    const pad = Math.max(1, (Number(object.size) || 16) * 0.06);
+    const pad = Math.max(1, textRenderSize(object) * 0.06);
     return Math.max(40, widest > 0 ? Math.ceil(widest + pad) : 40);
 }
 
@@ -14841,7 +15004,7 @@ function fitTextObjectToContent(object) {
     const natural = naturalTextWidth(object);
     if (!Number.isFinite(natural) || natural <= 0.5) return false;
     // Невеликий запас на антиаліасинг і виступи гліфів за advance-width.
-    const pad = Math.max(2, (Number(object.size) || 16) * 0.08);
+    const pad = Math.max(2, textRenderSize(object) * 0.08);
     return setTextObjectWidth(object, Math.ceil(natural + pad));
 }
 
@@ -14875,7 +15038,7 @@ function fitTextObjectWidth(object) {
     // слово фізично не влізає.
     const autoWidth = textAutoWidth(object);
     // Невеликий запас на антиаліасинг і виступи гліфів за advance-width.
-    const pad = Math.max(1, (Number(object.size) || 16) * 0.06);
+    const pad = Math.max(1, textRenderSize(object) * 0.06);
     const next = autoWidth
         ? Math.ceil(widest + pad)
         : widest > current + 0.5
@@ -14949,6 +15112,7 @@ function refreshTextLayoutAfterFontLoad() {
     // Метрики шрифта изменились — старые раскладки и базовую линию не используем.
     textLayoutMemo = new WeakMap();
     textBaselineRatioCache.clear();
+    resetHandwritingFontProfile();
     let hasText = false;
     for (const layer of state.layers) {
         for (const object of layer.objects || []) {
@@ -14984,7 +15148,10 @@ function scheduleDefaultTextAutoFit() {
         }
     };
     if (document.fonts && document.fonts.load) {
-        wbPerfTime('font.loadPropysy', () => document.fonts.load('40px "Propysy"'))
+        wbPerfTime('font.loadPropysy', () => Promise.all([
+            document.fonts.load('40px "Propysy"'),
+            document.fonts.load('40px "Marck Script"')
+        ]))
             .then(run)
             .catch(() => {});
     } else {
@@ -14994,7 +15161,7 @@ function scheduleDefaultTextAutoFit() {
 
 /** Відступ кольорової плашки навколо тексту (у світових пікселях). */
 function textFillPadding(object) {
-    return Math.max(3, (Number(object.size) || 32) * 0.16);
+    return Math.max(3, textRenderSize(object) * 0.16);
 }
 
 /**
@@ -15030,7 +15197,7 @@ function drawTextBackground(object, bounds) {
     ctx.fillStyle = color;
     ctx.beginPath();
     if (object.textCorners === 'rounded') {
-        const radius = Math.min(width / 2, height / 2, Math.max(6, (Number(object.size) || 32) * 0.45));
+        const radius = Math.min(width / 2, height / 2, Math.max(6, textRenderSize(object) * 0.45));
         traceRoundRect(x, y, width, height, radius);
     } else {
         ctx.rect(x, y, width, height);
@@ -15857,7 +16024,7 @@ function updateInlineTextEditor() {
     if (!object) { state.textEdit = null; editor.hidden = true; return; }
     const zoom = state.camera.zoom;
     const step = textLineStep(object) * zoom;
-    const fontSize = object.size * zoom;
+    const fontSize = textRenderSize(object) * zoom;
     const fontFamily = textFontFamily(object);
     editor.hidden = false;
     editor.style.left = `${object.x * zoom + state.camera.x}px`;
@@ -15881,7 +16048,7 @@ function updateInlineTextEditor() {
         ? `0 0 0 ${textFillPadding(object) * zoom}px ${object.textFillColor}`
         : 'none';
     editor.style.borderRadius = fillVisible && object.textCorners === 'rounded'
-        ? `${Math.min(28, Math.max(6, (Number(object.size) || 32) * 0.45)) * zoom}px`
+        ? `${Math.min(28, Math.max(6, textRenderSize(object) * 0.45)) * zoom}px`
         : '0';
 
     // Суміщаємо першу базову лінію редактора з тією, яку малює canvas:
@@ -22079,7 +22246,7 @@ function getExportObjectBounds(object, extraPad = 0) {
 function getStaticCacheObjectBounds(object) {
     if (!object) return null;
     if (object.type === 'text') {
-        return getExportObjectBounds(object, (Number(object.size) || 16) * TEXT_CACHE_INK_PAD_RATIO);
+        return getExportObjectBounds(object, textRenderSize(object) * TEXT_CACHE_INK_PAD_RATIO);
     }
     return getExportObjectBounds(object);
 }

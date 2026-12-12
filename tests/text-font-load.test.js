@@ -70,6 +70,7 @@ sandbox.redraw = () => { sandbox.redrawCount++; };
 sandbox.cachedObjectBounds = (object) => (object.__bounds || null);
 sandbox.getStaticCacheObjectBounds = (object) => object.__nextBounds || null;
 sandbox.textBaselineRatioCache = new Map([['Propysy', 0.7]]);
+sandbox.resetHandwritingFontProfile = () => {};
 
 const EXPORTED = ['boardHasTextObjects', 'refreshTextLayoutAfterFontLoad', 'scheduleDefaultTextAutoFit'];
 const script = EXPORTED.map(extractFunction).join('\n\n');
@@ -113,7 +114,7 @@ test('на доске с текстом автоподгонка по-прежн
     sandbox.wbPerfTime = (name, operation) => operation();
     sandbox.fitDefaultTextObjects = () => false;
     api.scheduleDefaultTextAutoFit();
-    assert.deepStrictEqual(calls, [['40px "Propysy"']]);
+    assert.deepStrictEqual(calls, [['40px "Propysy"'], ['40px "Marck Script"']]);
 });
 
 test('после загрузки шрифта перерисовываются только текстовые блоки', () => {

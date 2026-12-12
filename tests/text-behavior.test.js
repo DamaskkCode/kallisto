@@ -87,6 +87,7 @@ sandbox.cssFontFamily = (family) => (family.includes('"') ? family : `"${family}
 sandbox.textCssFont = (object, size) => `${size}px ${sandbox.cssFontFamily(sandbox.textFontFamily(object))}`;
 sandbox.splitWordForWidth = () => null;
 /** Ширина строки: половина кегля на символ — как у настоящего measureText. */
+sandbox.textRenderSize = (object, size) => Math.max(1, Number(size != null ? size : object?.size) || 16);
 sandbox.measureRichLine = (text, object) => String(text || '').length * ((Number(object?.size) || 32) / 2);
 /** Раскладка текста: рядки из wrapTextLines + ширины из measureRichLine. */
 sandbox.textLayout = (object) => {

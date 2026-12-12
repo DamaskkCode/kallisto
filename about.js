@@ -82,6 +82,55 @@
         return (api && api.version) || '';
     }
 
+    // ==================== Рукописный шрифт витрины ====================
+
+    // Семейство «Propysy» содержит запасной источник Marck Script (см. app.css
+    // и manager.css): на ПК, где Propysy не установлен, витрина рисуется
+    // глифами Marck Script, но вёрстка заголовка и монограммы настроена под
+    // метрики Propysy — надпись получается мелкой, а знак съезжает в плашке.
+    // Чтобы диалог оставался красивым в обоих сценариях, сравниваем ширину
+    // одной и той же надписи в семействах «Propysy» и «Marck Script»: равные
+    // ширины означают, что Propysy отработал как запасной шрифт. Результат —
+    // класс brand-font-fallback на <html>; базовая вёрстка настроена под
+    // Propysy, а html.brand-font-fallback перестраивает элементы под
+    // запасной шрифт (см. chrome.css).
+    let brandFontMeasured = false;
+
+    function textWidth(family, text) {
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.font = '72px ' + family;
+        return ctx.measureText(text).width;
+    }
+
+    function applyBrandFontClass() {
+        let fallback = true;
+        try {
+            const text = 'Kallisto Kk 0123';
+            const propysy = textWidth('Propysy', text);
+            const marck = textWidth('"Marck Script"', text);
+            // Разные ширины — значит, «Propysy» нарисован настоящим шрифтом,
+            // а не подменён запасным Marck Script из того же семейства.
+            fallback = Math.abs(propysy - marck) <= 0.5;
+        } catch (error) {
+            // Без canvas остаемся у базовой вёрстки — как до этой проверки.
+        }
+        document.documentElement.classList.toggle('brand-font-fallback', fallback);
+    }
+
+    function refreshBrandFontClass() {
+        if (brandFontMeasured) return;
+        brandFontMeasured = true;
+        // Замер только после загрузки обоих семейств: до загрузки canvas
+        // вернул бы ширины системного шрифта и класс встал бы неверно.
+        const ready = (document.fonts && typeof document.fonts.load === 'function')
+            ? Promise.all([
+                document.fonts.load('72px Propysy'),
+                document.fonts.load('72px "Marck Script"')
+            ])
+            : Promise.resolve();
+        ready.then(applyBrandFontClass, applyBrandFontClass);
+    }
+
     // ==================== Автообновление (Этап 6) ====================
 
     // Страница релизов на всякий случай: если хост не отдал releasesUrl.
@@ -560,6 +609,7 @@
 
     function open() {
         const dialog = build();
+        refreshBrandFontClass();
         const api = updateApi();
         if (!api) {
             updateState.phase = 'unavailable';
@@ -588,6 +638,10 @@
     }
 
     window.WBAbout = { open, close };
+
+    // Класс рукописного шрифта ставим сразу при загрузке страницы: к моменту
+    // первого открытия диалога вёрстка витрины уже соответствует шрифту.
+    refreshBrandFontClass();
 
     // Смена языка: статику переводит i18n.js, а динамические строки блока
     // обновлений (версии, проценты, ошибки) перерисовываем через t().

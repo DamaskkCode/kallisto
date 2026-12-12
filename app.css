@@ -856,6 +856,21 @@ button, input, select, textarea {
 }
 .canvas-text-editor[hidden] { display: none; }
 
+/* Эмодзи в inline-редакторе: тот же PNG Apple, что и на холсте. Картинка
+   занимает em-квадрат, ячейка чуть шире (advance 1.14em), низ — на 0.1em
+   ниже базовой линии: те же пропорции, что у canvas (TEXT_EMOJI_SIDE_RATIO /
+   TEXT_EMOJI_ADVANCE_RATIO / TEXT_EMOJI_BASELINE_RATIO в app.js), чтобы во
+   время правки раскладка не «езжила» относительно холста. */
+.canvas-editor-emoji {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    margin: 0 0.07em;
+    vertical-align: -0.1em;
+    object-fit: contain;
+    pointer-events: none;
+}
+
 .connector-label-editor {
     position: absolute;
     z-index: 9;

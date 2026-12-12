@@ -3899,11 +3899,15 @@ function renderEmojiVisual(element, emoji) {
     }
     const image = document.createElement('img');
     image.className = 'emoji-inline-img';
+    image.crossOrigin = 'anonymous'; // ту же картинку рисуют на холсте — холст не «грязним»
     image.src = WBEmoji.url(value);
     image.alt = value;
     image.draggable = false;
     image.loading = 'lazy';
     image.decoding = 'async';
+    // Превью Current-эмодзи — тот же файл, что и для холста: загруженное
+    // кладём в кеш WBEmoji, чтобы будущая установка рисовалась сразу.
+    image.addEventListener('load', () => WBEmoji.register(value, image), { once: true });
     image.addEventListener('error', () => {
         if (element.dataset.emojiVisual !== value) return;
         image.remove();
@@ -3980,11 +3984,20 @@ function renderEmojiCatalog(container) {
             if (window.WBEmoji) {
                 const image = document.createElement('img');
                 image.className = 'emoji-img';
+                // crossOrigin обязателен: ту же картинку рисуют на холсте и в
+                // редакторе, а без CORS-заголовка холст стал бы «грязным» и
+                // экспорт PNG/PDF сломался бы.
+                image.crossOrigin = 'anonymous';
                 image.src = WBEmoji.url(emoji);
                 image.alt = emoji;
                 image.loading = 'lazy';
                 image.decoding = 'async';
                 image.draggable = false;
+                // Картинка каталога — тот же файл, что и для холста. Как только
+                // она загрузилась, кладём её в кеш WBEmoji: тогда выбранный
+                // смайлик рисуется картинкой сразу, без «системного глифа на
+                // мгновение» и без лишнего цикла перерисовки.
+                image.addEventListener('load', () => WBEmoji.register(emoji, image), { once: true });
                 image.addEventListener('error', () => {
                     image.remove();
                     button.textContent = emoji;
@@ -4108,8 +4121,11 @@ function insertEmojiIntoTextEditor(emoji) {
         selection.addRange(range);
     }
 
+    // Вставленному символу — та же картинка Apple, что и на холсте; при чтении
+    // текста учитываем и уже оформленные картинки-эмодзи (innerText их не видит).
+    syncTextEditorEmoji();
     const entry = findObjectById(state.textEdit.id);
-    if (entry) entry.object.text = editor.innerText.replace(/\n$/, '');
+    if (entry) entry.object.text = textEditorPlainText().replace(/\n$/, '');
     state.textBlurGuardUntil = performance.now() + 400;
     redraw();
     scheduleBoardSave();
@@ -16063,6 +16079,222 @@ function updateInlineTextEditor() {
     editor.style.transformOrigin = 'center center';
 }
 
+// ==================== ЭМОДЗИ В INLINE-РЕДАКТОРЕ ====================
+// Холст рисует эмодзи картинками Apple (emoji.js), поэтому и редактор текста
+// обязан показывать те же картинки: раньше DOM печатал системный глиф, и при
+// входе в правку смайлик «менял вид», а после выхода «становился правильным».
+// Теперь эмодзи в редакторе — те же PNG из кеша WBEmoji, а при чтении текста
+// картинки обратно превращаются в символы (textEditorPlainText), поэтому в
+// object.text и на холсте уходит обычный текст с символами эмодзи.
+
+/** «Длина» узла в символах простого текста: картинка-эмодзи и <br> — один символ. */
+function editorNodePlainLength(node) {
+    if (node.nodeType === Node.TEXT_NODE) return node.data.length;
+    if (node.nodeType !== Node.ELEMENT_NODE) return 0;
+    if (node.tagName === 'IMG' || node.tagName === 'BR') return 1;
+    let sum = 0;
+    for (const child of node.childNodes) sum += editorNodePlainLength(child);
+    return sum;
+}
+
+/** Позиция каретки в «простом» тексте редактора (null — каретки внутри нет). */
+function editorCaretPlainOffset(editor) {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return null;
+    const focusNode = selection.focusNode;
+    const focusOffset = selection.focusOffset;
+    if (!focusNode) return null;
+    let total = 0;
+    if (focusNode === editor) {
+        // Каретка между детьми редактора: считаем длину узлов до неё.
+        const limit = Math.min(focusOffset, editor.childNodes.length);
+        for (let index = 0; index < limit; index++) total += editorNodePlainLength(editor.childNodes[index]);
+        return total;
+    }
+    if (!editor.contains(focusNode)) return null;
+    let node = focusNode;
+    let first = true;
+    while (node !== editor) {
+        const parent = node.parentNode;
+        if (!parent) return null;
+        for (const sibling of parent.childNodes) {
+            if (sibling === node) break;
+            total += editorNodePlainLength(sibling);
+        }
+        // focusOffset имеет смысл только для самого узла фокуса: для текстового
+        // — позиция внутри текста, для картинки/<br> — 0 до / 1 после,
+        // для элемента — индекс дочернего узла. У предков — только длина.
+        if (first) {
+            if (node.nodeType === Node.TEXT_NODE) total += focusOffset;
+            else if (node.nodeType === Node.ELEMENT_NODE) {
+                if (node.tagName === 'IMG' || node.tagName === 'BR') total += Math.min(focusOffset, 1);
+                else {
+                    const limit = Math.min(focusOffset, node.childNodes.length);
+                    for (let index = 0; index < limit; index++) total += editorNodePlainLength(node.childNodes[index]);
+                }
+            }
+            first = false;
+        }
+        node = parent;
+    }
+    return total;
+}
+
+/** Ставит карточку на позицию «простого» текста (обратная операция выше). */
+function editorSetCaretFromPlainOffset(editor, target) {
+    const selection = window.getSelection();
+    if (!selection || target == null) return;
+    const range = document.createRange();
+    const place = (container, unit) => {
+        let consumed = 0;
+        for (const child of container.childNodes) {
+            const len = editorNodePlainLength(child);
+            if (unit <= consumed) {
+                // Каретка перед этим узлом.
+                if (child.nodeType === Node.TEXT_NODE && unit === consumed) range.setStart(child, 0);
+                else range.setStartBefore(child);
+                range.collapse(true);
+                selection.removeAllRanges();
+                selection.addRange(range);
+                return true;
+            }
+            if (child.nodeType === Node.TEXT_NODE) {
+                if (unit <= consumed + len) {
+                    range.setStart(child, unit - consumed);
+                    range.collapse(true);
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                    return true;
+                }
+            } else if (unit === consumed + len) {
+                // Каретка сразу после картинки или <br>.
+                range.setStartAfter(child);
+                range.collapse(true);
+                selection.removeAllRanges();
+                selection.addRange(range);
+                return true;
+            }
+            const start = consumed;
+            consumed += len;
+            if (child.nodeType === Node.ELEMENT_NODE && unit < start + len) {
+                if (place(child, unit - start)) return true;
+            }
+        }
+        // Каретка после всего содержимого.
+        range.selectNodeContents(container);
+        range.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return true;
+    };
+    place(editor, target);
+}
+
+/**
+ * Простой текст редактора: картинки-эмодзи снова становятся символами.
+ * Внутренний innerText не видит содержимое <img>, поэтому на время чтения
+ * каждая картинка подменяется текстовым узлом со своим символом. Число узлов
+ * не меняется, поэтому каретка не сбивается.
+ */
+function textEditorPlainText() {
+    const editor = $('#text-editor');
+    if (!editor) return '';
+    const images = [...editor.querySelectorAll('img[data-emoji]')];
+    if (!images.length) return editor.innerText;
+    const swaps = [];
+    for (const img of images) {
+        const holder = document.createTextNode(img.dataset.emoji || '');
+        img.replaceWith(holder);
+        swaps.push([holder, img]);
+    }
+    const text = editor.innerText;
+    for (const [holder, img] of swaps) {
+        if (holder.parentNode) holder.replaceWith(img);
+    }
+    return text;
+}
+
+/** Картинка эмодзи для inline-редактора: тот же PNG, что и на холсте. */
+function createEditorEmojiImage(cluster, cached) {
+    const image = document.createElement('img');
+    image.className = 'canvas-editor-emoji';
+    image.dataset.emoji = cluster;
+    image.alt = cluster;
+    image.draggable = false;
+    image.decoding = 'async';
+    // Берём URL того же файла, что лежит в кеше холста (кеш HTTP отдаёт его
+    // мгновенно); если кеш пуст — первый кандидат каталога.
+    image.src = cached && cached.src ? cached.src : WBEmoji.url(cluster);
+    image.addEventListener('error', () => {
+        // CDN недоступен: остаётся системный глиф, как на холсте.
+        if (image.parentNode) image.replaceWith(document.createTextNode(cluster));
+    }, { once: true });
+    return image;
+}
+
+/**
+ * Приводит эмодзи в редакторе к виду холста: каждый эмодзи-символ заменяется
+ * картинкой Apple. Вызывается при открытии редактора, на каждом input и после
+ * загрузки отложенных картинок; каретка сохраняется в «простых» координатах.
+ */
+function syncTextEditorEmoji() {
+    const editor = $('#text-editor');
+    if (!editor || !state.textEdit || !window.WBEmoji) return;
+
+    const caret = editorCaretPlainOffset(editor);
+
+    // 1. Снимаем старое оформление: картинки снова становятся символами.
+    for (const img of [...editor.querySelectorAll('img[data-emoji]')]) {
+        img.replaceWith(document.createTextNode(img.dataset.emoji || ''));
+    }
+
+    // 2. Эмодзи в тексте — картинки Apple, как на холсте.
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    let node;
+    while ((node = walker.nextNode())) textNodes.push(node);
+
+    for (const textNode of textNodes) {
+        if (!textNode.data) continue;
+        const clusters = WBEmoji.splitGraphemes(textNode.data);
+        let hasEmoji = false;
+        for (const cluster of clusters) {
+            if (WBEmoji.isEmoji(cluster)) { hasEmoji = true; break; }
+        }
+        if (!hasEmoji) continue;
+
+        const parent = textNode.parentNode;
+        const fragment = document.createDocumentFragment();
+        // Соседние не-эмодзи графемы склеиваем в один текстовый узел — так же,
+        // как холст режет строку на участки (richTextSegments).
+        let buffer = '';
+        const flush = () => {
+            if (!buffer) return;
+            fragment.append(document.createTextNode(buffer));
+            buffer = '';
+        };
+        for (const cluster of clusters) {
+            if (!WBEmoji.isEmoji(cluster)) { buffer += cluster; continue; }
+            flush();
+            const cached = WBEmoji.get(cluster);
+            if (cached) {
+                fragment.append(createEditorEmojiImage(cluster, cached));
+            } else {
+                // Картинка ещё грузится: пока системный глиф, когда PNG придёт —
+                // перерисовка (тот же порядок, что и на холсте).
+                fragment.append(document.createTextNode(cluster));
+                WBEmoji.load(cluster).then(image => {
+                    if (image) syncTextEditorEmoji();
+                });
+            }
+        }
+        flush();
+        parent.replaceChild(fragment, textNode);
+    }
+
+    if (caret != null) editorSetCaretFromPlainOffset(editor, caret);
+}
+
 function beginTextEdit(object, isNew = false) {
     if (connectorLabelEdit) finishConnectorLabelEdit(false);
     state.textEdit = { id: object.id, isNew, originalText: object.text || '', originalWidth: Math.max(1, Number(object.width) || 240) };
@@ -16077,6 +16309,9 @@ function beginTextEdit(object, isNew = false) {
     if ($('#text-editor')) {
         $('#text-editor').textContent = object.text || '';
         $('#text-editor').dataset.placeholder = t('Введите текст');
+        // Эмодзи в редакторе — те же картинки Apple, что и на холсте: иначе при
+        // входе в правку смайлик «менял вид» на системный глиф.
+        syncTextEditorEmoji();
     }
     state.textBlurGuardUntil = performance.now() + 180;
     state.textEditPointerGuard = true;
@@ -16176,7 +16411,9 @@ function finishTextEdit(cancel = false) {
             entry.object.text = editing.originalText;
             entry.object.width = editing.originalWidth;
         } else if ($('#text-editor')) {
-            entry.object.text = $('#text-editor').innerText.replace(/\n$/, '');
+            // Текст вместе с символами за картинками-эмодзи: innerText
+            // содержимое <img> не видит.
+            entry.object.text = textEditorPlainText().replace(/\n$/, '');
             // Рамка підганяється під текст: ширину під найдовший рядок,
             // висоту — за реальними чорнилами (див. textLayout).
             fitTextObjectWidth(entry.object);
@@ -16194,11 +16431,16 @@ function finishTextEdit(cancel = false) {
 }
 
 if ($('#text-editor')) {
-    $('#text-editor').addEventListener('input', () => {
+    $('#text-editor').addEventListener('input', (event) => {
+        // Пока идёт композиция IME, DOM не трогаем: перестройка узлов оборвёт
+        // набор. Оформление догонит на compositionend.
+        if (!(event && event.isComposing)) syncTextEditorEmoji();
         const entry = findObjectById(state.textEdit?.id);
         if (entry) {
             const object = entry.object;
-            object.text = $('#text-editor').innerText;
+            // Картинки-эмодзи не видны в innerText — читаем текст вместе
+            // с символами за картинками.
+            object.text = textEditorPlainText();
             // Режим «ширина за текстом»: рамка росте вправо разом із набором —
             // текст не загортається і не тягне блок вниз. У фіксованому режимі
             // ширина лишається, текст переноситься по словах.
@@ -16217,6 +16459,8 @@ if ($('#text-editor')) {
         if (event.key === 'Escape') { event.preventDefault(); finishTextEdit(true); }
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); finishTextEdit(false); }
     });
+    // После композиции IME дооформляем эмодзи картинками Apple.
+    $('#text-editor').addEventListener('compositionend', () => syncTextEditorEmoji());
     $('#text-editor').addEventListener('blur', () => {
         if (!state.textEdit) return;
         const delay = Math.max(0, state.textBlurGuardUntil - performance.now());

@@ -149,8 +149,10 @@ test('manager.css: колонка папок и список досок испо
 // ==================== Доставка стилей ====================
 
 test('страницы запрашивают свежие CSS после правки полос прокрутки', () => {
-    assert.ok(/app\.css\?v=[^"]*scrollbars/.test(indexHtml), 'index.html обновил версию app.css');
-    assert.ok(/manager\.css\?v=[^"]*scrollbars/.test(managerHtml), 'manager.html обновил версию manager.css');
+    // Версия кеш-бустера меняется при каждой правке — проверяем сам факт
+    // версионирования, а не конкретную метку.
+    assert.ok(/app\.css\?v=\d{8}-\w+/.test(indexHtml), 'index.html обновил версию app.css');
+    assert.ok(/manager\.css\?v=\d{8}-\w+/.test(managerHtml), 'manager.html обновил версию manager.css');
 });
 
 console.log('\n' + passed + ' пройдено, ' + failed + ' не удалось');

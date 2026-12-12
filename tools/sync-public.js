@@ -22,7 +22,7 @@ const SRC = args[0] || 'F:\\Whiteboard';
 const DST = args[1] || 'F:\\Whiteboard-github';
 const APPLY = process.argv.includes('--apply');
 
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', '.codegraph', 'Folders']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', '.codegraph', 'Folders', '.playwright-cli']);
 
 function walk(dir, base, out) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

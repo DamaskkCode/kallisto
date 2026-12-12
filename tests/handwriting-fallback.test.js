@@ -198,9 +198,13 @@ test("manager.js: прев'ю масштабує шрифт так само, я�
 
 test('сторінки завантажують Marck Script як запасний шрифт', () => {
     assert.ok(indexHtml.includes('fonts/MarckScript-Regular.ttf'), 'index.html має preload Marck Script');
-    assert.ok(indexHtml.includes('app.js?v=20261212-handwriting1'), 'app.js отримує кеш-бустер');
-    assert.ok(indexHtml.includes('manager.js?v=20261212-handwriting1'), 'manager.js на дошці отримує кеш-бустер');
-    assert.ok(managerHtml.includes('manager.js?v=20261212-handwriting1'), 'manager.js на столі отримує кеш-бустер');
+    // Кеш-бустери мають бути, але конкретна версія змінюється щоразу —
+    // перевіряємо лише саму наявність «?v=дата-мітка».
+    assert.ok(/app\.js\?v=\d{8}-\w+/.test(indexHtml), 'app.js отримує кеш-бустер');
+    assert.ok(/manager\.js\?v=\d{8}-\w+/.test(indexHtml), 'manager.js на дошці отримує кеш-бустер');
+    assert.ok(/manager\.js\?v=\d{8}-\w+/.test(managerHtml), 'manager.js на столі отримує кеш-бустер');
+    assert.ok(/emoji\.js\?v=\d{8}-\w+/.test(indexHtml), 'emoji.js на дошці отримує кеш-бустер');
+    assert.ok(/emoji\.js\?v=\d{8}-\w+/.test(managerHtml), 'emoji.js на столі отримує кеш-бустер');
 });
 
 console.log(`\n  калібрування рукописного шрифта: ${passed} успішно, ${failed} провалено`);

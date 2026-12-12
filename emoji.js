@@ -66,6 +66,19 @@
         return null;
     }
 
+    /**
+     * Кладёт уже загруженную картинку в кеш (например, из миниатюры каталога).
+     * Так выбранный смайлик рисуется на холсте картинкой сразу — без
+     * «системного глифа на мгновение», пока load() докачает тот же файл.
+     */
+    function register(emoji, image) {
+        const key = String(emoji || '');
+        if (!key || !image) return;
+        if (imageCache.get(key) === image) return;
+        imageCache.set(key, image);
+        notify(key, image);
+    }
+
     /** Загружает картинку эмодзи (один раз на символ), с запасными вариантами имени файла. */
     function load(emoji) {
         const key = String(emoji || '');
@@ -79,10 +92,12 @@
         const promise = new Promise(resolve => {
             const tryNext = () => {
                 if (index >= variants.length) {
-                    imageCache.set(key, null);
+                    // Если пока качали картинку, её уже успел положить register()
+                    // (например, из каталога), не затираем готовую запись=null-ом.
+                    if (!imageCache.get(key)) imageCache.set(key, null);
                     pendingLoads.delete(key);
                     notify(key, null);
-                    resolve(null);
+                    resolve(imageCache.get(key) || null);
                     return;
                 }
 
@@ -144,6 +159,7 @@
         candidates,
         url,
         get,
+        register,
         load,
         draw,
         splitGraphemes,

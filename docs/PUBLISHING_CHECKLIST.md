@@ -32,6 +32,13 @@ Status of each item before the first public push.
       assets replaced: `Kallisto-Setup-1.1.8.exe` is 129 157 102 bytes,
       SHA-256 `6ed1daa410f1b4c6415bad91ff146d60cd71a9bedbc290270fe771e248b82476`
       (`dist/latest.yml` matches).
+- [x] Release `v1.1.9` published on 12.12.2026 with the installer, blockmap
+      and `.sha256` sidecar: `Kallisto-Setup-1.1.9.exe` is 129 157 832 bytes,
+      SHA-256 `1f83e54c374b59306e6b6059245d9dca0be4628948899af2b52beb87ee84357d`
+      (`dist/latest.yml` matches). The release form was published through the
+      browser; the 123 MB installer exceeded the browse upload limit (50 MB per
+      call), so it was attached through the GitHub upload endpoint
+      (`tools/upload-release-asset.js`).
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no

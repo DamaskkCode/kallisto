@@ -3,9 +3,10 @@
  * только node:https/fs/path/crypto — поэтому гоняется тестами напрямую.
  *
  * Проверяем чистые функции: разбор и сравнение версий, выбор установщика
- * среди ассетов релиза, безопасное имя файла, проверку контрольной суммы
- * и запрет путей вне папки загрузок. Сеть не дёргаем: downloadFile покрыт
- * интеграционно через KallistoHost.updates в desktop-режиме.
+ * среди ассетов релиза, безопасное имя файла, проверку контрольной суммы,
+ * запрет путей вне папки загрузок, цепочку редиректов при загрузке (через
+ * внедряемый httpsGet) и запуск установщика. Сеть не дёргаем: downloadFile
+ * и launchInstaller проверяются подменой сети/процесса.
  */
 'use strict';
 
@@ -211,6 +212,86 @@ test('isInstallerInDir: внутри папки — да, снаружи и «..
     assert(!updates.isInstallerInDir('C:\\Windows\\system32\\x.exe', dir), 'абсолютный чужой путь — нет');
     assert(!updates.isInstallerInDir(path.join(dir, 'x.txt'), dir), 'не .exe — нет');
     assert(!updates.isInstallerInDir('', dir), 'пусто — нет');
+});
+
+// ==================== Загрузка установщика ====================
+
+/** Фейковый httpsGet: отдаёт 3xx-ответ или поток с телом. */
+function fakeGetSequence(handlers) {
+    const calls = [];
+    const get = (target, options) => {
+        calls.push({ target, options });
+        const index = Math.min(calls.length - 1, handlers.length - 1);
+        return Promise.resolve(handlers[index](target));
+    };
+    get.calls = calls;
+    return get;
+}
+
+function redirectResponse(location) {
+    return {
+        statusCode: 302,
+        headers: { location },
+        resume() { /* тело редиректа не читаем */ }
+    };
+}
+
+function okResponse(body) {
+    const { Readable } = require('node:stream');
+    const res = Readable.from([Buffer.from(body)]);
+    res.statusCode = 200;
+    res.headers = { 'content-length': String(Buffer.byteLength(body)) };
+    return res;
+}
+
+test('downloadFile: редирект GitHub → objects, файл и прогресс (регрессия 1.1.10)', async () => {
+    // Баг 1.1.10: downloadFile вызывал httpsGet с maxRedirects: 0, а httpsGet
+    // сам отклонял первый 3xx («Слишком много редиректов») — загрузка
+    // установщика не начиналась вовсе (прогресс замирал на 0 %).
+    // Теперь 3xx возвращается в downloadFile и цепочку ведёт он.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-dl-'));
+    const dest = path.join(dir, 'Kallisto-Setup-1.1.10.exe');
+    const progress = [];
+    const get = fakeGetSequence([
+        () => redirectResponse('https://objects.githubusercontent.com/signed?token=abc'),
+        () => okResponse('installer-bytes')
+    ]);
+    try {
+        const result = await updates.downloadFile(
+            'https://github.com/DamaskkCode/kallisto/releases/download/v1.1.10/Kallisto-Setup-1.1.10.exe',
+            dest,
+            { token: 'ghp-secret', get, onProgress: (p) => progress.push(p) }
+        );
+        assert.strictEqual(fs.readFileSync(dest, 'utf8'), 'installer-bytes', 'файл записан');
+        assert.strictEqual(result.size, 15, 'размер — из тела');
+        assert.strictEqual(get.calls.length, 2, 'два запроса: исходный и после редиректа');
+        assert.strictEqual(get.calls[0].options.returnRedirects, true, '3xx возвращается в downloadFile');
+        assert.strictEqual(get.calls[0].options.token, 'ghp-secret', 'на github.com — с токеном');
+        assert.strictEqual(get.calls[1].target, 'https://objects.githubusercontent.com/signed?token=abc');
+        assert.strictEqual(get.calls[1].options.token, undefined,
+            'на objects (подписанный адрес) — без токена');
+        assert.strictEqual(progress.length > 0, true, 'прогресс сообщался');
+        assert.strictEqual(progress[progress.length - 1].received, 15, 'итоговый прогресс = размер');
+        assert.strictEqual(fs.existsSync(dest + '.part'), false, 'временный файл убран');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('downloadFile: цепочка редиректов ограничена, .part не остаётся', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-dl-'));
+    const dest = path.join(dir, 'Kallisto-Setup-1.1.10.exe');
+    const get = fakeGetSequence([() => redirectResponse('https://github.com/loop')]);
+    try {
+        await assert.rejects(
+            () => updates.downloadFile('https://github.com/a', dest, { get }),
+            (error) => error.code === 'redirect');
+        assert.strictEqual(fs.existsSync(dest), false, 'файла нет');
+        assert.strictEqual(fs.existsSync(dest + '.part'), false, 'временного файла нет');
+        assert.strictEqual(get.calls.length, 6, 'исходный запрос + 5 редиректов');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 // ==================== Запуск установщика ====================

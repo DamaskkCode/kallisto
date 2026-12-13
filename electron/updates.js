@@ -122,10 +122,15 @@ function safeInstallerName(assetName) {
  * GET по https с переходом по редиректам (301/302/307/308). Возвращает
  * Promise<res> — вызывающий ответственен за чтение тела. Заголовки:
  * User-Agent (GitHub его требует) и опциональный Bearer-токен.
+ *
+ * returnRedirects: true — вернуть 3xx-ответ вызывающему, а не следовать
+ * редиректу (downloadFile проходит цепочку сам, чтобы на каждом шаге решать,
+ * отправлять ли токен и сколько редиректов осталось).
  */
 function httpsGet(urlString, options) {
     const opts = options || {};
     const limit = Number.isInteger(opts.maxRedirects) ? opts.maxRedirects : MAX_REDIRECTS;
+    const returnRedirects = opts.returnRedirects === true;
     const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
         ? opts.timeoutMs
         : CHECK_TIMEOUT_MS;
@@ -155,6 +160,10 @@ function httpsGet(urlString, options) {
             const req = https.get(parsed, { headers }, (res) => {
                 const status = res.statusCode || 0;
                 if (status >= 300 && status < 400 && res.headers.location) {
+                    if (returnRedirects) {
+                        finish(resolve, res);
+                        return;
+                    }
                     res.resume();
                     if (redirectsLeft <= 0) {
                         finish(reject, Object.assign(new Error('Слишком много редиректов'), { code: 'redirect' }));
@@ -226,7 +235,16 @@ function downloadFile(urlString, destPath, options) {
     const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
     const shouldAbort = typeof opts.shouldAbort === 'function' ? opts.shouldAbort : null;
     const token = opts.token || undefined;
+    // get внедряется тестами; в бою — настоящий httpsGet.
+    const get = typeof opts.get === 'function' ? opts.get : httpsGet;
     const tmpPath = destPath + '.part';
+
+    // Токен отправляем только на исходный хост (github.com). После редиректа
+    // GitHub отдаёт подписанный адрес на objects.githubusercontent.com —
+    // туда Authorization не нужен, а лишний заголовок ломает подписанный
+    // запрос (S3 отклоняет два механизма авторизации сразу).
+    let initialHost = '';
+    try { initialHost = new URL(String(urlString)).hostname; } catch (error) { /* разберёт httpsGet */ }
 
     return new Promise((resolve, reject) => {
         let settled = false;
@@ -265,10 +283,13 @@ function downloadFile(urlString, destPath, options) {
         };
 
         const start = (target, redirectsLeft) => {
-            httpsGet(target, {
-                token,
+            let sameHost = true;
+            try { sameHost = new URL(target).hostname === initialHost; } catch (error) { /* пусть решает httpsGet */ }
+            get(target, {
+                token: sameHost ? token : undefined,
                 timeoutMs: DOWNLOAD_IDLE_TIMEOUT_MS,
-                maxRedirects: 0
+                // 3xx возвращается сюда: цепочку ведёт downloadFile сам.
+                returnRedirects: true
             }).then((res) => {
                 const status = res.statusCode || 0;
                 if (status >= 300 && status < 400 && res.headers.location) {

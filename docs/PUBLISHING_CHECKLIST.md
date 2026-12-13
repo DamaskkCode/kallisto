@@ -50,6 +50,17 @@ Status of each item before the first public push.
       «new version» never appeared). All three assets were attached through
       the GitHub upload endpoint (`tools/upload-release-asset.js`, now
       version-driven and uploading every `dist` asset of a release).
+- [x] Release `v1.1.11` published on 13.12.2026: the in-app update download
+      never started in 1.1.10 (progress stuck at 0 %) because `downloadFile`
+      passed `maxRedirects: 0` to `httpsGet`, which then rejected GitHub's
+      mandatory 302 instead of returning it to the caller. `httpsGet` got a
+      `returnRedirects` mode; `downloadFile` walks the chain itself, keeps the
+      redirect limit and sends the bearer token only to the original host
+      (the signed asset host rejects a second auth mechanism). Covered by
+      network-free tests with an injected `get` (302 → 200, file, progress,
+      token scope, redirect limit). `Kallisto-Setup-1.1.11.exe` is
+      129 158 759 bytes, SHA-256
+      `8138ea4c6620db38ebd33db86083ad40f38e36a01c4450087fb9177792267276`.
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no

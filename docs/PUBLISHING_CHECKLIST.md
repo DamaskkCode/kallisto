@@ -61,6 +61,16 @@ Status of each item before the first public push.
       token scope, redirect limit). `Kallisto-Setup-1.1.11.exe` is
       129 158 759 bytes, SHA-256
       `8138ea4c6620db38ebd33db86083ad40f38e36a01c4450087fb9177792267276`.
+- [x] Release `v1.2.0` published on 16.12.2026: a feature release — unified
+      hover tooltips for the whole interface (`rail-tooltip.js`, new
+      `tests/rail-tooltip.test.js` in `npm test`), pen-style thickness for 2D
+      shapes and lines, horizontal/vertical flip of 2D objects, manager
+      folder/board sorting and search across folders and boards, the fill
+      checkerboard indicator, the Esc close priority and the drawing-tool
+      colour reset on board entry. `Kallisto-Setup-1.2.0.exe` is
+      129 165 489 bytes, SHA-256
+      `523874cd9264b3767810008d74d41c887a3b1fb45e7ea9cbf437b9c48db9c5ec`
+      (`dist/latest.yml` matches).
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no

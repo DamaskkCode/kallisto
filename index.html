@@ -343,6 +343,13 @@
                     </div>
                     <span class="toolbar-divider"></span>
                     <div class="tb-item">
+                        <span class="tb-label">Толщина</span>
+                        <div class="line-style-trigger" id="thickness-trigger-line" title="Выбрать толщину в px">
+                            <svg viewBox="0 0 40 16" width="40" height="16"><line x1="2" y1="8" x2="38" y2="8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+                        </div>
+                    </div>
+                    <span class="toolbar-divider"></span>
+                    <div class="tb-item">
                         <span class="tb-label">Штрих</span>
                         <div class="line-style-trigger" id="line-style-trigger-2" title="Выбрать стиль линии">
                             <svg viewBox="0 0 40 16" width="40" height="16"><path d="M2 8h36" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -434,15 +441,17 @@
                     </div>
                     <div class="tb-item">
                         <span class="tb-label">Заливка</span>
-                        <div class="color-dropdown-trigger has-alpha" id="fill-color-btn" style="background: transparent;" title="Цвет заливки"></div>
+                        <div class="color-dropdown-trigger has-alpha" id="fill-color-btn" style="background-color: transparent;" title="Цвет заливки"></div>
                     </div>
                     <span class="toolbar-divider"></span>
                     <div class="tb-item">
-                        <span class="tb-label">Толщина: <output id="shape-width-val">3 px</output></span>
-                        <input id="shape-width-range" type="range" min="1" max="32" value="3">
+                        <span class="tb-label">Толщина</span>
+                        <div class="line-style-trigger" id="thickness-trigger-shape" title="Выбрать толщину в px">
+                            <svg viewBox="0 0 40 16" width="40" height="16"><line x1="2" y1="8" x2="38" y2="8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+                        </div>
                     </div>
-                    <span class="toolbar-divider"></span>
-                    <div class="tb-item">
+                    <span class="toolbar-divider" id="shape-line-style-divider"></span>
+                    <div class="tb-item" id="shape-line-style-item">
                         <span class="tb-label">Штрих</span>
                         <div class="line-style-trigger" id="line-style-trigger-3" title="Выбрать стиль линии">
                             <svg viewBox="0 0 40 16" width="40" height="16"><path d="M2 8h36" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -574,7 +583,7 @@
 
                     <div class="tb-item">
                         <span class="tb-label">Заливка</span>
-                        <div class="color-dropdown-trigger has-alpha" id="graph-fill-color-btn" style="background: #ffffff;" title="Цвет фона"></div>
+                        <div class="color-dropdown-trigger has-alpha" id="graph-fill-color-btn" style="background-color: #ffffff;" title="Цвет фона"></div>
                     </div>
 
                     <span class="toolbar-divider"></span>
@@ -770,6 +779,9 @@
                 <hr>
                 <button type="button" data-action="group" id="ctx-group-btn" role="menuitem"><span class="context-menu-icon">⛶</span><span>Згрупувати</span></button>
                 <button type="button" data-action="ungroup" id="ctx-ungroup-btn" role="menuitem"><span class="context-menu-icon">⛶</span><span>Розгрупувати</span></button>
+                <hr>
+                <button type="button" data-action="flip-horizontal" role="menuitem"><span class="context-menu-icon">⇆</span><span>Відзеркалити горизонтально</span></button>
+                <button type="button" data-action="flip-vertical" role="menuitem"><span class="context-menu-icon">⇅</span><span>Відзеркалити вертикально</span></button>
                 <hr>
                 <button type="button" data-action="move-to-layer" id="ctx-move-layer-btn" role="menuitem" aria-haspopup="true" aria-expanded="false"><span class="context-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5Z"/><path d="M3 13l9 5 9-5"/></svg></span><span>Змінити шар</span><span class="context-menu-chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>
                 <div class="context-submenu" id="ctx-layer-submenu" role="menu" aria-label="Змінити шар" hidden></div>
@@ -1263,7 +1275,7 @@
     <script src="manager.js?v=20261212-handwriting1"></script>
     <script src="board-surface.js?v=20261202-surface"></script>
     <script src="unit-circle-layout.js?v=20261203-circle"></script>
-    <script src="rail-tooltip.js?v=20261202-rail"></script>
+    <script src="rail-tooltip.js?v=20261216-tooltip"></script>
     <script src="canvas-cursor.js?v=20261201-cursor"></script>
     <script src="app.js?v=20261212-emoji1"></script>
     <script src="local-backup-core.js"></script>

@@ -212,7 +212,6 @@ test('source guard: виділені об’єкти малюються окре
         'paintPartialRedraw должен вести себя так же');
     // Мутації властивостей виділення обов'язково позначають кеш.
     const handlers = {
-        '#shape-width-range': appSource.indexOf("$('#shape-width-range')?.addEventListener('input'"),
         'line-style-option': appSource.indexOf("$$('.line-style-option').forEach(option => {")
     };
     for (const [name, at] of Object.entries(handlers)) {
@@ -220,6 +219,12 @@ test('source guard: виділені об’єкти малюються окре
         assert.ok(appSource.slice(at, at + 2500).includes('invalidateSelectionCacheRects()'),
             `обработчик ${name} должен помечать кеш выделения`);
     }
+    // Толщина фигур и линий — через общий поповер толщины (как у кисти):
+    // триггеры подключены, а мутацию ширины помечает applyNewThickness.
+    assert.ok(appSource.includes("setupThicknessTrigger($('#thickness-trigger-shape'))"),
+        'триггер толщины фигур подключён к общему поповеру');
+    assert.ok(appSource.includes("setupThicknessTrigger($('#thickness-trigger-line'))"),
+        'триггер толщины линий подключён к общему поповеру');
     assert.ok(extractFunction('applyNewThickness').includes('invalidateSelectionCacheRects()'),
         'applyNewThickness должен помечать кеш выделения');
     const colorAt = appSource.indexOf('function applyColorSelection(');

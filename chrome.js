@@ -325,7 +325,12 @@
             closeMenu();
         });
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') closeMenu();
+            if (e.key !== 'Escape') return;
+            const menu = document.getElementById('win-menu');
+            if (!menu || menu.classList.contains('is-hidden')) return;
+            closeMenu();
+            // Esc закрив меню вікна — він не має ще й перемикати інструмент дошки.
+            e.stopPropagation();
         });
 
         // Смена языка: пересобираем меню и подписи рамки.

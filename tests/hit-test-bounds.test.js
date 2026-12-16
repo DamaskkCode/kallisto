@@ -108,7 +108,8 @@ const EXPORTED = [
     'hitTestBoundsReach', 'cachedObjectBounds', 'getStaticCacheObjectBounds',
     'getExportObjectBounds', 'textVisualBounds', 'textContentBounds', 'textFillPadding',
     'objectBounds', 'objectCenter', 'rotatePoint', 'toObjectSpace', 'unionWorldRects',
-    'arcBounds', 'findObjectAt', 'objectHit', 'distanceToSegment', 'pointInPolygon',
+    'arcBounds', 'arcStartAngle', 'arcSweepRadians',
+    'findObjectAt', 'objectHit', 'distanceToSegment', 'pointInPolygon',
     'connectorBounds'
 ];
 

@@ -161,6 +161,13 @@ html {
   min-width: 0;
 }
 
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  flex-shrink: 0;
+}
+
 .nav-icon {
   font-size: 0.875rem;
   line-height: 1;
@@ -195,6 +202,11 @@ html {
   outline-offset: 0.125rem;
 }
 
+.nav-add.is-active {
+  color: var(--accent);
+  background: var(--accent-glow);
+}
+
 .item-list {
   display: flex;
   flex-direction: column;
@@ -213,6 +225,7 @@ html {
 }
 
 .folder-item {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -227,6 +240,38 @@ html {
   transition: var(--transition);
   border: 0.0625rem solid transparent;
   min-width: 0;
+}
+
+.folders-list .folder-item {
+  cursor: grab;
+}
+
+.folders-list .folder-item:active {
+  cursor: grabbing;
+}
+
+.folder-item.is-dragging {
+  opacity: 0.45;
+}
+
+.folder-item.drop-before::before,
+.folder-item.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0.25rem;
+  right: 0.25rem;
+  height: 0.125rem;
+  border-radius: 999px;
+  background-color: var(--accent);
+  pointer-events: none;
+}
+
+.folder-item.drop-before::before {
+  top: -0.25rem;
+}
+
+.folder-item.drop-after::after {
+  bottom: -0.25rem;
 }
 
 .folder-item:hover {
@@ -530,10 +575,61 @@ html {
 }
 
 /* ==================== SEARCH ==================== */
+.view-search-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.view-search-row .board-search {
+  flex: 1;
+  min-width: 0;
+}
+
 .board-search {
   position: relative;
   display: flex;
   align-items: center;
+}
+
+.sort-trigger {
+  width: 2.375rem;
+  height: 2.375rem;
+  flex: 0 0 2.375rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0.0625rem solid var(--border-color);
+  border-radius: 0.625rem;
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+  transition: var(--transition);
+}
+
+.sort-trigger svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.sort-trigger:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-hover);
+  border-color: var(--accent);
+}
+
+.sort-trigger:focus-visible {
+  outline: 0.125rem solid var(--accent);
+  outline-offset: 0.125rem;
+}
+
+.sort-trigger.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background-color: var(--accent-glow);
+}
+
+.sort-trigger[hidden] {
+  display: none;
 }
 
 .board-search-icon {
@@ -597,10 +693,33 @@ html {
   background-color: var(--bg-hover);
 }
 
+.search-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
 .search-results {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+
+.search-result-main {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.search-result-icon {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 1rem;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
 }
 
 .search-result {
@@ -1955,6 +2074,25 @@ dialog p {
   display: block;
 }
 
+.context-check {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: 0 0 0.875rem;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.context-check svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  display: block;
+}
+
+.context-item.is-checked {
+  color: var(--accent);
+}
+
 .context-label {
   flex: 1;
   min-width: 0;
@@ -2062,6 +2200,36 @@ dialog p {
 
 .manager-toast[hidden] {
   display: none;
+}
+
+/* Единая всплывающая подсказка в стиле подсказок доски. */
+.rail-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 1400;
+  width: max-content;
+  max-width: min(21.25rem, calc(100vw - 1rem));
+  height: auto;
+  padding: 0.375rem 0.625rem;
+  border: 0.0625rem solid var(--border-color);
+  border-radius: 0.5rem;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  box-shadow: 0 0.5rem 1.25rem rgba(0, 0, 0, 0.45);
+  font: 600 0.75rem/1.35 var(--font-ui);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  pointer-events: none;
+}
+
+.rail-tooltip[hidden] {
+  display: none;
+}
+
+:root[data-theme="light"] .rail-tooltip {
+  box-shadow: 0 0.5rem 1.25rem rgba(15, 23, 42, 0.16);
 }
 
 @keyframes toastIn {

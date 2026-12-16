@@ -9,7 +9,9 @@
         SELECTED_BOARD: 'whiteboard-selected-board-id',
         // Папка (или '', если з загальної сторінки «Все доски»), звідки користувач
         // відкрив дошку. Кнопка «← Назад до дошок» на холсті повертає туди.
-        BACK_FOLDER: 'whiteboard-back-folder'
+        BACK_FOLDER: 'whiteboard-back-folder',
+        FOLDER_SORT: 'whiteboard-folder-sort',
+        BOARD_SORT: 'whiteboard-board-sort'
     };
 
     // Превью доски рисуем в offscreen-canvas и показываем как картинку.
@@ -230,6 +232,46 @@
             <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5Z"></path>
             <path d="M12 12v5M9.8 14.8 12 17l2.2-2.2"></path>
         </svg>`;
+
+    const CHECK_ICON = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m5 12.5 4.5 4.5L19 7"></path>
+        </svg>`;
+
+    const ARROW_UP_ICON = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 19V5M6 11l6-6 6 6"></path>
+        </svg>`;
+
+    const ARROW_DOWN_ICON = `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M6 13l6 6 6-6"></path>
+        </svg>`;
+
+    const FOLDER_SORT_OPTIONS = [
+        { value: 'manual', label: 'Вручную' },
+        { value: 'name-asc', label: 'По названию (А → Я)' },
+        { value: 'name-desc', label: 'По названию (Я → А)' },
+        { value: 'boards-desc', label: 'Сначала с большим числом досок' },
+        { value: 'boards-asc', label: 'Сначала с меньшим числом досок' },
+        { value: 'updated-desc', label: 'Сначала недавно изменённые' },
+        { value: 'updated-asc', label: 'Сначала давно изменённые' }
+    ];
+
+    const BOARD_SORT_OPTIONS = [
+        { value: 'manual', label: 'Вручную' },
+        { value: 'name-asc', label: 'По названию (А → Я)' },
+        { value: 'name-desc', label: 'По названию (Я → А)' },
+        { value: 'updated-desc', label: 'Сначала недавно изменённые' },
+        { value: 'updated-asc', label: 'Сначала давно изменённые' },
+        { value: 'used-desc', label: 'Сначала недавно открытые' },
+        { value: 'used-asc', label: 'Сначала давно открытые' },
+        { value: 'format-asc', label: 'Сначала документы' },
+        { value: 'format-desc', label: 'Сначала бесконечные' }
+    ];
 
     const OPEN_ICON = `
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -506,6 +548,13 @@
             .trim();
     }
 
+    function compareTitles(a, b) {
+        return String(a || '').localeCompare(String(b || ''), WBI18N.locale(), {
+            numeric: true,
+            sensitivity: 'base'
+        });
+    }
+
     // ==================== ПРЕВЬЮ: ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ====================
 
     function previewTextFont(object) {
@@ -743,14 +792,21 @@
         return Array.isArray(object.points) ? object.points : [];
     }
 
+    function previewArcStart(object) {
+        const start = Number(object && object.arcStart);
+        return Number.isFinite(start) ? start : 0;
+    }
+
     function previewArcBounds(object) {
         const [center, edge] = object.points || [];
         if (!center || !edge) return null;
         const radius = Math.hypot(edge.x - center.x, edge.y - center.y);
         const sweep = Math.max(0, Math.min(360, Number(object.arcAngle) || 0)) * Math.PI / 180;
-        const angles = [0, sweep];
-        for (const quarter of [Math.PI / 2, Math.PI, Math.PI * 1.5]) {
-            if (quarter < sweep) angles.push(quarter);
+        const start = previewArcStart(object);
+        const angles = [start, start + sweep];
+        for (const quarter of [Math.PI / 2, Math.PI, Math.PI * 1.5, Math.PI * 2]) {
+            const delta = ((quarter - start) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+            if (delta > 0 && delta < sweep) angles.push(quarter);
         }
         const xs = angles.map(angle => center.x + Math.cos(angle) * radius);
         const ys = angles.map(angle => center.y + Math.sin(angle) * radius);
@@ -771,10 +827,11 @@
                 const cx = object.shape === 'ellipse' ? (center.x + edge.x) / 2 : center.x;
                 const cy = object.shape === 'ellipse' ? (center.y + edge.y) / 2 : center.y;
                 const extent = object.shape === 'arc' ? Math.max(0, Math.min(360, Number(object.arcAngle) || 0)) : 360;
+                const startAngle = object.shape === 'arc' ? previewArcStart(object) : 0;
                 const steps = Math.max(18, Math.ceil(extent / 8));
                 const points = [];
                 for (let index = 0; index <= steps; index++) {
-                    const angle = extent * Math.PI / 180 * (index / steps);
+                    const angle = startAngle + extent * Math.PI / 180 * (index / steps);
                     points.push({ x: cx + Math.max(0.01, rx) * Math.cos(angle), y: cy + Math.max(0.01, ry) * Math.sin(angle) });
                 }
                 return { points, closed: extent >= 360 };
@@ -1779,7 +1836,8 @@
                     const centerY = (points[0].y + points[1].y) / 2;
                     ctx.ellipse(centerX, centerY, radiusX / 2, radiusY / 2, 0, 0, Math.PI * 2);
                 } else {
-                    ctx.arc(points[0].x, points[0].y, Math.hypot(radiusX, radiusY), 0, (Number(object.arcAngle) || 0) * Math.PI / 180);
+                    const arcStart = previewArcStart(object);
+                    ctx.arc(points[0].x, points[0].y, Math.hypot(radiusX, radiusY), arcStart, arcStart + (Number(object.arcAngle) || 0) * Math.PI / 180);
                 }
                 if (object.shape !== 'arc' && object.fill) ctx.fill();
                 ctx.stroke();
@@ -2569,6 +2627,10 @@
         toastTimer: null,
         contextMenuEl: null,
         searchQuery: '',
+        folderSort: 'manual',
+        boardSort: 'manual',
+        draggedFolderId: null,
+        dragFolderTarget: null,
         newBoardFolderId: null,
         newBoardFormat: 'infinite',
         newBoardPageSize: 'A4',
@@ -2584,6 +2646,7 @@
             // При запуске всегда открываем общий список, а не последнюю папку.
             this.activeFolderId = null;
             this.selectedItem = null;
+            this.loadSortPreferences();
             this.restoreSelectedBoard();
             this.initUI();
             this.render();
@@ -2690,6 +2753,158 @@
                 boardCount: folder.boards.length,
                 updatedAt: folder.updatedAt
             }));
+        },
+
+        loadSortPreferences() {
+            const read = (key, options) => {
+                try {
+                    const stored = localStorage.getItem(key);
+                    if (stored && options.some(option => option.value === stored)) return stored;
+                } catch (error) { /* не критично */ }
+                return 'manual';
+            };
+            this.folderSort = read(STORAGE_KEYS.FOLDER_SORT, FOLDER_SORT_OPTIONS);
+            this.boardSort = read(STORAGE_KEYS.BOARD_SORT, BOARD_SORT_OPTIONS);
+        },
+
+        persistSortPreference(key, value) {
+            try { localStorage.setItem(key, value); } catch (error) { /* не критично */ }
+        },
+
+        getSortedFolders() {
+            const folders = this.projects.projects.slice();
+            const byName = (a, b) => compareTitles(a.name, b.name);
+            const byUpdated = (a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+            switch (this.folderSort) {
+                case 'name-asc': return folders.sort(byName);
+                case 'name-desc': return folders.sort((a, b) => byName(b, a));
+                case 'boards-desc': return folders.sort((a, b) => (b.boards.length - a.boards.length) || byName(a, b));
+                case 'boards-asc': return folders.sort((a, b) => (a.boards.length - b.boards.length) || byName(a, b));
+                case 'updated-desc': return folders.sort((a, b) => byUpdated(a, b) || byName(a, b));
+                case 'updated-asc': return folders.sort((a, b) => byUpdated(b, a) || byName(a, b));
+                default: return folders;
+            }
+        },
+
+        getSortedBoards(folder) {
+            const boards = folder && Array.isArray(folder.boards) ? folder.boards.slice() : [];
+            const byName = (a, b) => compareTitles(a.title, b.title);
+            const byUpdated = (a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+            const byUsed = (a, b) => boardLastUsed(b) - boardLastUsed(a);
+            const formatRank = board => board.format === 'document' ? 0 : 1;
+            switch (this.boardSort) {
+                case 'name-asc': return boards.sort(byName);
+                case 'name-desc': return boards.sort((a, b) => byName(b, a));
+                case 'updated-desc': return boards.sort((a, b) => byUpdated(a, b) || byName(a, b));
+                case 'updated-asc': return boards.sort((a, b) => byUpdated(b, a) || byName(a, b));
+                case 'used-desc': return boards.sort((a, b) => byUsed(a, b) || byName(a, b));
+                case 'used-asc': return boards.sort((a, b) => byUsed(b, a) || byName(a, b));
+                case 'format-asc': return boards.sort((a, b) => (formatRank(a) - formatRank(b)) || byName(a, b));
+                case 'format-desc': return boards.sort((a, b) => (formatRank(b) - formatRank(a)) || byName(a, b));
+                default: return boards;
+            }
+        },
+
+        getFolderBoardEntries(folder) {
+            return this.getSortedBoards(folder).map(board => ({ board, folder }));
+        },
+
+        setFolderSort(value) {
+            if (!FOLDER_SORT_OPTIONS.some(option => option.value === value)) return;
+            this.folderSort = value;
+            this.persistSortPreference(STORAGE_KEYS.FOLDER_SORT, value);
+            this.render();
+        },
+
+        setBoardSort(value) {
+            if (!BOARD_SORT_OPTIONS.some(option => option.value === value)) return;
+            this.boardSort = value;
+            this.persistSortPreference(STORAGE_KEYS.BOARD_SORT, value);
+            this.renderBoards();
+            this.updateSortButtons();
+        },
+
+        updateSortButtons() {
+            const apply = (button, options, current, baseLabel) => {
+                if (!button) return;
+                const active = current !== 'manual';
+                button.classList.toggle('is-active', active);
+                button.setAttribute('aria-pressed', String(active));
+                const option = options.find(item => item.value === current);
+                const label = active && option ? `${t(baseLabel)}: ${t(option.label)}` : t(baseLabel);
+                button.title = label;
+                button.setAttribute('aria-label', label);
+            };
+            apply(document.querySelector('#folder-sort-btn'), FOLDER_SORT_OPTIONS, this.folderSort, 'Сортировка папок');
+            const boardBtn = document.querySelector('#board-sort-btn');
+            if (boardBtn) {
+                const folderOpen = Boolean(this.activeFolderId && this.getFolder(this.activeFolderId) && !this.searchQuery.trim());
+                boardBtn.hidden = !folderOpen;
+                apply(boardBtn, BOARD_SORT_OPTIONS, this.boardSort, 'Сортировка досок');
+            }
+        },
+
+        openSortMenu(kind, trigger) {
+            if (!trigger) return;
+            const isFolder = kind === 'folder';
+            if (this.contextMenuEl && this.contextMenuEl.dataset.sortKind === kind) {
+                this.closeContextMenu();
+                return;
+            }
+            const options = isFolder ? FOLDER_SORT_OPTIONS : BOARD_SORT_OPTIONS;
+            const current = isFolder ? this.folderSort : this.boardSort;
+            const rect = trigger.getBoundingClientRect();
+            const items = options.map(option => ({
+                label: t(option.label),
+                checked: option.value === current,
+                action: () => {
+                    if (isFolder) this.setFolderSort(option.value);
+                    else this.setBoardSort(option.value);
+                }
+            }));
+            this.openContextMenu(rect.left, rect.bottom + 6, items);
+            if (this.contextMenuEl) this.contextMenuEl.dataset.sortKind = kind;
+            trigger.setAttribute('aria-expanded', 'true');
+        },
+
+        clearFolderDropMarkers() {
+            document.querySelectorAll('#folders-list .drop-before, #folders-list .drop-after').forEach(item => {
+                item.classList.remove('drop-before', 'drop-after');
+            });
+        },
+
+        reorderFolderByDrop(draggedId, targetId, after) {
+            if (!draggedId || !targetId || draggedId === targetId) return false;
+            const list = this.projects.projects;
+            const fromIndex = list.findIndex(folder => folder.id === draggedId);
+            if (fromIndex === -1) return false;
+            const [folder] = list.splice(fromIndex, 1);
+            const targetIndex = list.findIndex(item => item.id === targetId);
+            if (targetIndex === -1) {
+                list.splice(fromIndex, 0, folder);
+                return false;
+            }
+            list.splice(after ? targetIndex + 1 : targetIndex, 0, folder);
+            this.folderSort = 'manual';
+            this.persistSortPreference(STORAGE_KEYS.FOLDER_SORT, 'manual');
+            this.saveToStorage();
+            this.renderFolders();
+            this.updateSortButtons();
+            return true;
+        },
+
+        moveFolder(folderId, direction) {
+            const list = this.projects.projects;
+            const index = list.findIndex(folder => folder.id === folderId);
+            const step = direction < 0 ? -1 : 1;
+            const target = index + step;
+            if (index === -1 || target < 0 || target >= list.length) return false;
+            [list[index], list[target]] = [list[target], list[index]];
+            this.folderSort = 'manual';
+            this.persistSortPreference(STORAGE_KEYS.FOLDER_SORT, 'manual');
+            this.saveToStorage();
+            this.render();
+            return true;
         },
 
         findBoardById(boardId) {
@@ -3177,13 +3392,7 @@
             }
 
             if (this.selectedItem.type === 'folder') {
-                const index = this.projects.projects.findIndex(folder => folder.id === this.selectedItem.id);
-                const target = index + step;
-                if (index === -1 || target < 0 || target >= this.projects.projects.length) return false;
-                [this.projects.projects[index], this.projects.projects[target]] = [this.projects.projects[target], this.projects.projects[index]];
-                this.saveToStorage();
-                this.render();
-                return true;
+                return this.moveFolder(this.selectedItem.id, direction);
             }
 
             return false;
@@ -3259,8 +3468,19 @@
         searchBoards(query) {
             const normalized = normalizeSearchText(query);
             if (!normalized) return [];
-            return this.getBoardEntries()
+            const activeFolder = this.activeFolderId ? this.getFolder(this.activeFolderId) : null;
+            const entries = activeFolder
+                ? this.getFolderBoardEntries(activeFolder)
+                : this.getBoardEntries();
+            return entries
                 .filter(({ board }) => normalizeSearchText(board.title).includes(normalized));
+        },
+
+        searchFolders(query) {
+            const normalized = normalizeSearchText(query);
+            if (!normalized) return [];
+            return this.projects.projects
+                .filter(folder => normalizeSearchText(folder.name).includes(normalized));
         },
 
         syncSearchInput() {
@@ -3277,11 +3497,17 @@
         },
 
         renderSearchResults(listEl, titleEl, countEl, query) {
+            const folders = this.searchFolders(query);
             const matches = this.searchBoards(query);
-            if (titleEl) titleEl.textContent = t('Поиск досок');
-            if (countEl) countEl.textContent = boardCountLabel(matches.length);
+            if (titleEl) titleEl.textContent = t('Результаты поиска');
+            if (countEl) {
+                countEl.textContent = t('Папок: {folders} · Досок: {boards}', {
+                    folders: folders.length,
+                    boards: matches.length
+                });
+            }
 
-            if (!matches.length) {
+            if (!folders.length && !matches.length) {
                 const hint = document.createElement('p');
                 hint.className = 'board-empty-hint';
                 hint.textContent = t('По названию «{query}» ничего не найдено.', { query });
@@ -3289,35 +3515,87 @@
                 return;
             }
 
-            const results = document.createElement('div');
-            results.className = 'search-results';
+            if (folders.length) {
+                const section = document.createElement('section');
+                section.className = 'search-section';
+                const heading = document.createElement('h3');
+                heading.className = 'board-section-title';
+                heading.textContent = `${t('Папки')} · ${folders.length}`;
+                const results = document.createElement('div');
+                results.className = 'search-results';
 
-            for (const { board, folder } of matches) {
-                const row = document.createElement('button');
-                row.type = 'button';
-                row.className = 'search-result';
-                row.setAttribute('aria-label', t('Открыть доску «{title}» из папки «{folder}»', { title: board.title, folder: folder.name }));
+                for (const folder of folders) {
+                    const row = document.createElement('button');
+                    row.type = 'button';
+                    row.className = 'search-result search-result--folder';
+                    row.setAttribute('aria-label', t('Открыть папку «{name}»', { name: folder.name }));
 
-                const text = document.createElement('span');
-                text.className = 'search-result-text';
-                const title = document.createElement('span');
-                title.className = 'search-result-title';
-                title.textContent = board.title;
-                const folderName = document.createElement('span');
-                folderName.className = 'search-result-folder';
-                folderName.textContent = t('Папка «{name}»', { name: folder.name });
-                text.append(title, folderName);
+                    const main = document.createElement('span');
+                    main.className = 'search-result-main';
+                    const icon = document.createElement('span');
+                    icon.className = 'search-result-icon';
+                    icon.innerHTML = FOLDER_ICON;
+                    const text = document.createElement('span');
+                    text.className = 'search-result-text';
+                    const title = document.createElement('span');
+                    title.className = 'search-result-title';
+                    title.textContent = folder.name;
+                    const meta = document.createElement('span');
+                    meta.className = 'search-result-folder';
+                    meta.textContent = t('Досок: {count}', { count: folder.boards.length });
+                    text.append(title, meta);
+                    main.append(icon, text);
 
-                const arrow = document.createElement('span');
-                arrow.className = 'search-result-arrow';
-                arrow.textContent = '→';
-                arrow.setAttribute('aria-hidden', 'true');
+                    const arrow = document.createElement('span');
+                    arrow.className = 'search-result-arrow';
+                    arrow.textContent = '→';
+                    arrow.setAttribute('aria-hidden', 'true');
 
-                row.append(text, arrow);
-                row.addEventListener('click', () => this.openBoard(board.id));
-                results.appendChild(row);
+                    row.append(main, arrow);
+                    row.addEventListener('click', () => this.openFolder(folder.id));
+                    results.appendChild(row);
+                }
+                section.append(heading, results);
+                listEl.appendChild(section);
             }
-            listEl.appendChild(results);
+
+            if (matches.length) {
+                const section = document.createElement('section');
+                section.className = 'search-section';
+                const heading = document.createElement('h3');
+                heading.className = 'board-section-title';
+                heading.textContent = `${t('Доски')} · ${matches.length}`;
+                const results = document.createElement('div');
+                results.className = 'search-results';
+
+                for (const { board, folder } of matches) {
+                    const row = document.createElement('button');
+                    row.type = 'button';
+                    row.className = 'search-result';
+                    row.setAttribute('aria-label', t('Открыть доску «{title}» из папки «{folder}»', { title: board.title, folder: folder.name }));
+
+                    const text = document.createElement('span');
+                    text.className = 'search-result-text';
+                    const title = document.createElement('span');
+                    title.className = 'search-result-title';
+                    title.textContent = board.title;
+                    const folderName = document.createElement('span');
+                    folderName.className = 'search-result-folder';
+                    folderName.textContent = t('Папка «{name}»', { name: folder.name });
+                    text.append(title, folderName);
+
+                    const arrow = document.createElement('span');
+                    arrow.className = 'search-result-arrow';
+                    arrow.textContent = '→';
+                    arrow.setAttribute('aria-hidden', 'true');
+
+                    row.append(text, arrow);
+                    row.addEventListener('click', () => this.openBoard(board.id));
+                    results.appendChild(row);
+                }
+                section.append(heading, results);
+                listEl.appendChild(section);
+            }
         },
 
         getAddBoardFolder() {
@@ -3333,7 +3611,7 @@
             if (this.activeFolderId) {
                 const folder = this.getFolder(this.activeFolderId);
                 if (!folder) return [];
-                return folder.boards.map(board => ({ board, folder }));
+                return this.getFolderBoardEntries(folder);
             }
             return this.getBoardEntries();
         },
@@ -3783,6 +4061,8 @@
         },
 
         buildFolderContextItems(folder) {
+            const folderIndex = this.projects.projects.findIndex(item => item.id === folder.id);
+            const lastIndex = this.projects.projects.length - 1;
             return [
                 {
                     label: t('Открыть папку'),
@@ -3798,6 +4078,19 @@
                     label: t('Новая доска'),
                     icon: FOLDER_ICON,
                     action: () => this.openNewBoardDialog(folder)
+                },
+                { separator: true },
+                {
+                    label: t('Переместить выше'),
+                    icon: ARROW_UP_ICON,
+                    disabled: folderIndex <= 0,
+                    action: () => this.moveFolder(folder.id, -1)
+                },
+                {
+                    label: t('Переместить ниже'),
+                    icon: ARROW_DOWN_ICON,
+                    disabled: folderIndex === -1 || folderIndex >= lastIndex,
+                    action: () => this.moveFolder(folder.id, 1)
                 },
                 { separator: true },
                 {
@@ -3833,8 +4126,10 @@
                     wrap.className = 'context-item-wrap';
                     const button = document.createElement('button');
                     button.type = 'button';
-                    button.className = `context-item${item.danger ? ' is-danger' : ''}`;
-                    button.setAttribute('role', 'menuitem');
+                    button.className = `context-item${item.danger ? ' is-danger' : ''}${item.checked ? ' is-checked' : ''}`;
+                    const isCheckable = item.checked !== undefined;
+                    button.setAttribute('role', isCheckable ? 'menuitemradio' : 'menuitem');
+                    if (isCheckable) button.setAttribute('aria-checked', String(!!item.checked));
                     button.disabled = !!item.disabled;
 
                     if (item.icon) {
@@ -3848,6 +4143,13 @@
                     label.className = 'context-label';
                     label.textContent = item.label;
                     button.appendChild(label);
+
+                    if (isCheckable) {
+                        const check = document.createElement('span');
+                        check.className = 'context-check';
+                        check.innerHTML = item.checked ? CHECK_ICON : '';
+                        button.appendChild(check);
+                    }
 
                     if (item.children) {
                         const chevron = document.createElement('span');
@@ -3964,11 +4266,32 @@
             }
             const host = document.querySelector('#context-menu-container');
             if (host) host.replaceChildren();
+            document.querySelectorAll('#folder-sort-btn, #board-sort-btn').forEach(button => {
+                button.setAttribute('aria-expanded', 'false');
+            });
         },
 
         initUI() {
             const newFolderBtn = document.querySelector('#new-folder-btn');
             if (newFolderBtn) newFolderBtn.addEventListener('click', () => this.createFolder());
+
+            const folderSortBtn = document.querySelector('#folder-sort-btn');
+            if (folderSortBtn) {
+                folderSortBtn.addEventListener('click', event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.openSortMenu('folder', folderSortBtn);
+                });
+            }
+
+            const boardSortBtn = document.querySelector('#board-sort-btn');
+            if (boardSortBtn) {
+                boardSortBtn.addEventListener('click', event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.openSortMenu('board', boardSortBtn);
+                });
+            }
 
             const newBoardDialog = document.querySelector('#new-board-dialog');
             if (newBoardDialog) {
@@ -4137,10 +4460,12 @@
             }
 
             listEl.replaceChildren();
-            for (const folder of this.projects.projects) {
+            for (const folder of this.getSortedFolders()) {
                 const item = document.createElement('div');
                 item.className = `folder-item${folder.id === this.activeFolderId ? ' active' : ''}`;
                 item.setAttribute('role', 'listitem');
+                item.dataset.folderId = folder.id;
+                item.draggable = true;
                 item.tabIndex = 0;
 
                 const main = document.createElement('span');
@@ -4184,6 +4509,12 @@
                 });
                 item.addEventListener('keydown', event => {
                     if (event.target !== item) return;
+                    if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        this.moveFolder(folder.id, event.key === 'ArrowUp' ? -1 : 1);
+                        return;
+                    }
                     if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
                         this.openFolder(folder.id);
@@ -4194,8 +4525,62 @@
                     this.renameFolderWithPrompt(folder.id);
                 });
                 item.addEventListener('contextmenu', event => this.openFolderContextMenu(event, folder.id));
+                item.addEventListener('dragstart', event => {
+                    if (event.target && event.target.closest && event.target.closest('button')) {
+                        event.preventDefault();
+                        return;
+                    }
+                    this.draggedFolderId = folder.id;
+                    this.dragFolderTarget = null;
+                    try {
+                        event.dataTransfer.effectAllowed = 'move';
+                        event.dataTransfer.setData('text/plain', folder.id);
+                    } catch (error) { /* не критично */ }
+                    item.classList.add('is-dragging');
+                    this.closeContextMenu();
+                });
+                item.addEventListener('dragend', () => {
+                    this.draggedFolderId = null;
+                    this.dragFolderTarget = null;
+                    item.classList.remove('is-dragging');
+                    this.clearFolderDropMarkers();
+                });
+                item.addEventListener('dragover', event => {
+                    const draggedId = this.draggedFolderId;
+                    if (!draggedId || draggedId === folder.id) return;
+                    event.preventDefault();
+                    try { event.dataTransfer.dropEffect = 'move'; } catch (error) { /* не критично */ }
+                    const rect = item.getBoundingClientRect();
+                    const after = event.clientY > rect.top + rect.height / 2;
+                    if (this.dragFolderTarget
+                        && this.dragFolderTarget.id === folder.id
+                        && this.dragFolderTarget.after === after) return;
+                    this.clearFolderDropMarkers();
+                    item.classList.add(after ? 'drop-after' : 'drop-before');
+                    this.dragFolderTarget = { id: folder.id, after };
+                });
+                item.addEventListener('dragleave', event => {
+                    if (item.contains(event.relatedTarget)) return;
+                    item.classList.remove('drop-before', 'drop-after');
+                    if (this.dragFolderTarget && this.dragFolderTarget.id === folder.id) {
+                        this.dragFolderTarget = null;
+                    }
+                });
+                item.addEventListener('drop', event => {
+                    event.preventDefault();
+                    const draggedId = this.draggedFolderId;
+                    if (!draggedId || draggedId === folder.id) return;
+                    const after = this.dragFolderTarget && this.dragFolderTarget.id === folder.id
+                        ? this.dragFolderTarget.after
+                        : event.clientY > item.getBoundingClientRect().top + item.offsetHeight / 2;
+                    this.reorderFolderByDrop(draggedId, folder.id, after);
+                    this.draggedFolderId = null;
+                    this.dragFolderTarget = null;
+                    this.clearFolderDropMarkers();
+                });
                 listEl.appendChild(item);
             }
+            this.updateSortButtons();
         },
 
         renderBoards() {
@@ -4207,6 +4592,7 @@
             listEl.replaceChildren();
             const activeFolder = this.activeFolderId ? this.getFolder(this.activeFolderId) : null;
             if (this.activeFolderId && !activeFolder) this.activeFolderId = null;
+            this.updateSortButtons();
 
             const query = this.searchQuery.trim();
             if (query) {
@@ -4227,7 +4613,7 @@
                 }
 
                 const grid = this.createBoardGrid();
-                activeFolder.boards.forEach(board => grid.appendChild(this.createBoardCard(board, activeFolder)));
+                this.getSortedBoards(activeFolder).forEach(board => grid.appendChild(this.createBoardCard(board, activeFolder)));
                 grid.appendChild(this.createAddBoardCard(activeFolder));
                 listEl.appendChild(grid);
                 this.updateSelectAllState();

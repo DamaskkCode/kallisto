@@ -142,12 +142,21 @@
     <aside class="folder-nav">
       <div class="nav-header">
         <span class="nav-heading"><span class="nav-icon">📁</span> <span>Папки</span></span>
-        <button class="nav-add" id="new-folder-btn" type="button" title="Новая папка" aria-label="Новая папка">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-               stroke-linecap="round" aria-hidden="true">
-            <path d="M12 5v14M5 12h14"></path>
-          </svg>
-        </button>
+        <div class="nav-actions">
+          <button class="nav-add" id="folder-sort-btn" type="button" title="Сортировка папок" aria-label="Сортировка папок" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h9M4 12h6M4 17h4"></path>
+              <path d="M17 5v14M14 16l3 3 3-3"></path>
+            </svg>
+          </button>
+          <button class="nav-add" id="new-folder-btn" type="button" title="Новая папка" aria-label="Новая папка">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                 stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"></path>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div class="item-list folder-list" role="list">
@@ -204,16 +213,25 @@
           </div>
         </div>
 
-        <div class="board-search" role="search">
-          <svg class="board-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"></circle>
-            <path d="m16.5 16.5 4 4"></path>
-          </svg>
-          <input id="board-search-input" type="search" placeholder="Поиск по названию доски"
-                 autocomplete="off" aria-label="Поиск по названию доски">
-          <button id="board-search-clear" class="board-search-clear" type="button"
-                  aria-label="Очистить поиск" hidden>×</button>
+        <div class="view-search-row">
+          <div class="board-search" role="search">
+            <svg class="board-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="m16.5 16.5 4 4"></path>
+            </svg>
+            <input id="board-search-input" type="search" placeholder="Поиск по папкам и доскам"
+                   autocomplete="off" aria-label="Поиск по папкам и доскам">
+            <button id="board-search-clear" class="board-search-clear" type="button"
+                    aria-label="Очистить поиск" hidden>×</button>
+          </div>
+          <button id="board-sort-btn" class="sort-trigger" type="button" title="Сортировка досок" aria-label="Сортировка досок" aria-haspopup="menu" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h9M4 12h6M4 17h4"></path>
+              <path d="M17 5v14M14 16l3 3 3-3"></path>
+            </svg>
+          </button>
         </div>
       </div>
       
@@ -331,6 +349,7 @@
   <script src="storage.js"></script>
   <script src="i18n-dict.js"></script>
   <script src="i18n.js"></script>
+  <script src="rail-tooltip.js?v=20261216-tooltip"></script>
   <script src="theme.js"></script>
   <script src="ui-scale.js?v=20261122-layout"></script>
   <script src="emoji.js?v=20261212-emoji1"></script>

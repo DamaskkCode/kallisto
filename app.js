@@ -1968,6 +1968,48 @@ function applyBoardThemeColors() {
     if (changed) persistToolSettings();
 }
 
+/** Інструменти з парою кольорів (перший + другий): пензель, лінії, фігури, з'єднувачі. */
+const TWO_COLOR_TOOL_KEYS = ['pen', 'line', 'shape', 'connector'];
+
+/**
+ * Вхід на дошку: перший колір інструментів із парою кольорів завжди стає
+ * кольором полотна (чорний на світлому, білий на темному), а другий —
+ * зберігається. Користувацький перший колір не втрачається: якщо він був
+ * не нейтральним, його переносимо в другий слот (міняємо місцями).
+ */
+function resetDrawingToolColorsOnBoardEntry() {
+    if (!state.toolSettings || typeof state.toolSettings !== 'object') return;
+    const ink = defaultBoardInk();
+    const secondaryDefault = defaultBoardSecondary();
+    const currentKey = getToolSettingsKey(state.tool);
+    const currentIsTwoColor = TWO_COLOR_TOOL_KEYS.includes(currentKey);
+    if (currentIsTwoColor && state.tool !== 'select' && state.tool !== 'eyedropper') {
+        state.toolSettings[currentKey] = { ...(state.toolSettings[currentKey] || {}), ...getCurrentToolSettings() };
+    }
+    let changed = false;
+    for (const key of TWO_COLOR_TOOL_KEYS) {
+        const settings = state.toolSettings[key];
+        if (!settings || typeof settings !== 'object') continue;
+        const oldStroke = typeof settings.stroke === 'string' ? settings.stroke : '';
+        const oldSecondary = typeof settings.secondaryColor === 'string' ? settings.secondaryColor : '';
+        let nextSecondary = oldSecondary && !isNeutralBoardColor(oldSecondary) ? oldSecondary : secondaryDefault;
+        if (oldStroke && !isNeutralBoardColor(oldStroke)) nextSecondary = oldStroke;
+        if (settings.stroke !== ink) { settings.stroke = ink; changed = true; }
+        if (settings.secondaryColor !== nextSecondary) { settings.secondaryColor = nextSecondary; changed = true; }
+    }
+    if (currentIsTwoColor) {
+        const settings = state.toolSettings[currentKey];
+        if (settings) {
+            if (state.stroke !== ink) { state.stroke = ink; changed = true; }
+            if (state.secondaryColor !== settings.secondaryColor) {
+                state.secondaryColor = settings.secondaryColor;
+                changed = true;
+            }
+        }
+    }
+    if (changed) persistToolSettings();
+}
+
 function persistToolSettings() {
     try {
         localStorage.setItem(TOOL_SETTINGS_STORAGE_KEY, JSON.stringify(state.toolSettings));
@@ -2886,6 +2928,7 @@ function startDraftSession() {
     syncGridButtons();
     // Цвета инструментов подстраиваем под тему полотна при входе в доску.
     applyBoardThemeColors();
+    resetDrawingToolColorsOnBoardEntry();
     applyBoardThemeVars();
     updateSurfaceUI();
     updatePanels();
@@ -3724,6 +3767,21 @@ function closeAllPopovers(except = null) {
     if (except !== $('#emoji-text-popover') && $('#text-emoji-button')) $('#text-emoji-button').classList.remove('active');
 }
 
+/** Селекторы всіх спливаючих меню/палітр, які закриває closeAllPopovers(). */
+const TOOL_POPOVER_SELECTORS = [
+    '#color-palette-popover', '#line-style-popover', '#connector-cap-popover',
+    '#thickness-popover', '#brush-menu', '#line-menu', '#shape-menu',
+    '#emoji-menu', '#graph-menu', '#emoji-text-popover', '#page-menu'
+];
+
+/** Чи відкрите хоч одне спливаюче меню/підменю інструмента. */
+function isAnyPopoverOpen() {
+    return TOOL_POPOVER_SELECTORS.some(selector => {
+        const element = $(selector);
+        return Boolean(element && !element.hidden);
+    });
+}
+
 /** Открытие/закрытие конкретного поповера */
 function toggleFlyout(id, trigger) {
     const el = $(`#${id}`);
@@ -4278,7 +4336,8 @@ function getObjectOutline(object) {
                 : Math.hypot(second.x - first.x, second.y - first.y);
             const extent = object.shape === 'circle' ? 360 : Math.max(0, Math.min(360, object.arcAngle || 0));
             if (radius <= 0 || extent <= 0) return [];
-            return ellipseOutlinePoints(first.x, first.y, radius, radius, extent);
+            const startAngle = object.shape === 'arc' ? arcStartAngle(object) : 0;
+            return ellipseOutlinePoints(first.x, first.y, radius, radius, extent, startAngle);
         }
         if (object.shape === 'ellipse') {
             if (!first || !second) return [];
@@ -7085,23 +7144,23 @@ function drawPolyline(points, closed = false, fill = false) {
 }
 
 /** Прокладывает эллиптическую дугу без отрисовки (геометрия как у ctx.ellipse). */
-function traceEllipsePath(cx, cy, radiusX, radiusY, extentDegrees = 360) {
+function traceEllipsePath(cx, cy, radiusX, radiusY, extentDegrees = 360, startRadians = 0) {
     ctx.beginPath();
     ctx.ellipse(
         cx, cy,
         Math.max(.01, radiusX), Math.max(.01, radiusY),
-        0, 0,
-        Math.max(.001, extentDegrees) * Math.PI / 180
+        0, startRadians,
+        startRadians + Math.max(.001, extentDegrees) * Math.PI / 180
     );
 }
 
 /** Точки эллиптической дуги для контурного каллиграфического штриха. */
-function ellipseOutlinePoints(cx, cy, radiusX, radiusY, extentDegrees = 360) {
+function ellipseOutlinePoints(cx, cy, radiusX, radiusY, extentDegrees = 360, startRadians = 0) {
     const extent = Math.max(.1, Number(extentDegrees) || 360);
     const steps = Math.max(24, Math.min(720, Math.ceil(extent / 2)));
     const points = [];
     for (let index = 0; index <= steps; index++) {
-        const angle = (extent * Math.PI / 180) * (index / steps);
+        const angle = startRadians + (extent * Math.PI / 180) * (index / steps);
         points.push({
             x: cx + Math.max(.01, radiusX) * Math.cos(angle),
             y: cy + Math.max(.01, radiusY) * Math.sin(angle)
@@ -12586,7 +12645,10 @@ function syncGraphContextToolbar(selectedGraph) {
     // Заливка фона графика
     const fillBtn = $('#graph-fill-color-btn');
     const isFillEnabled = selectedGraph.fillEnabled !== false && selectedGraph.fillColor !== 'transparent';
-    if (fillBtn) fillBtn.style.backgroundColor = isFillEnabled ? graphBackgroundColor(selectedGraph) : 'transparent';
+    if (fillBtn) {
+        fillBtn.style.backgroundColor = isFillEnabled ? graphBackgroundColor(selectedGraph) : 'transparent';
+        fillBtn.style.backgroundImage = isFillEnabled ? 'none' : '';
+    }
 
     // Масштаб
     const scaleVal = $('#graph-unit-val');
@@ -15350,19 +15412,21 @@ function drawObjectContent(object) {
         if (object.shape === 'circle' || object.shape === 'arc' || object.shape === 'ellipse') {
             const radiusX = Math.abs(points[1].x - points[0].x);
             const radiusY = Math.abs(points[1].y - points[0].y);
-            const extent = (object.shape === 'circle' || object.shape === 'ellipse') ? 360 : object.arcAngle;
+            const extent = (object.shape === 'circle' || object.shape === 'ellipse') ? 360 : (Number(object.arcAngle) || 0);
+            const arcStart = object.shape === 'arc' ? arcStartAngle(object) : 0;
+            const extentRadians = extent * Math.PI / 180;
             const cx = object.shape === 'ellipse' ? (points[0].x + points[1].x) / 2 : points[0].x;
             const cy = object.shape === 'ellipse' ? (points[0].y + points[1].y) / 2 : points[0].y;
             const outlineRadiusX = object.shape === 'ellipse' ? radiusX / 2 : (object.shape === 'circle' ? radiusX : Math.hypot(radiusX, radiusY));
             const outlineRadiusY = object.shape === 'ellipse' ? radiusY / 2 : outlineRadiusX;
             if (lineStyle === 'calligraphy') {
                 if (extent >= 360 && object.fill) {
-                    traceEllipsePath(cx, cy, outlineRadiusX, outlineRadiusY, extent);
+                    traceEllipsePath(cx, cy, outlineRadiusX, outlineRadiusY, extent, arcStart);
                     ctx.fill();
                 }
                 drawCalligraphyStroke(
                     ctx,
-                    ellipseOutlinePoints(cx, cy, outlineRadiusX, outlineRadiusY, extent),
+                    ellipseOutlinePoints(cx, cy, outlineRadiusX, outlineRadiusY, extent, arcStart),
                     lineWidth,
                     lineColor,
                     extent >= 360,
@@ -15375,7 +15439,7 @@ function drawObjectContent(object) {
                 } else if (object.shape === 'ellipse') {
                     ctx.ellipse(cx, cy, radiusX / 2, radiusY / 2, 0, 0, Math.PI * 2);
                 } else {
-                    ctx.arc(points[0].x, points[0].y, Math.hypot(radiusX, radiusY), 0, extent * Math.PI / 180);
+                    ctx.arc(points[0].x, points[0].y, Math.hypot(radiusX, radiusY), arcStart, arcStart + extentRadians);
                 }
                 if (extent >= 360 && object.fill) ctx.fill();
                 ctx.stroke();
@@ -16456,7 +16520,8 @@ if ($('#text-editor')) {
         }
     });
     $('#text-editor').addEventListener('keydown', event => {
-        if (event.key === 'Escape') { event.preventDefault(); finishTextEdit(true); }
+        // Esc лише виходить із редагування, не втрачаючи набраний текст.
+        if (event.key === 'Escape') { event.preventDefault(); finishTextEdit(false); }
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); finishTextEdit(false); }
     });
     // После композиции IME дооформляем эмодзи картинками Apple.
@@ -16484,7 +16549,7 @@ if ($('#connector-label-editor')) {
     $('#connector-label-editor').addEventListener('keydown', (event) => {
         if (event.key === 'Escape') {
             event.preventDefault();
-            finishConnectorLabelEdit(true);
+            finishConnectorLabelEdit(false);
         } else if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
             event.preventDefault();
             finishConnectorLabelEdit(false);
@@ -17876,6 +17941,81 @@ function moveObject(object, dx, dy) {
     if (object.type === 'text' || object.type === 'image' || object.type === 'video' || object.type === 'graph' || object.type === 'emoji') { object.x += dx; object.y += dy; }
 }
 
+/** Чи можна дзеркалити об'єкт: 2D-фігури й лінії, крім штрихів кисті. */
+function isFlippableObject(object) {
+    return Boolean(object) && (object.type === 'shape' || object.type === 'line' || object.type === 'polyline');
+}
+
+/**
+ * Дзеркалить геометрію одного об'єкта відносно центра його меж.
+ * axis === 'x' — горизонтальне (ліво/право), axis === 'y' — вертикальне (верх/низ).
+ */
+function mirrorObjectGeometry(object, axis) {
+    if (!isFlippableObject(object)) return false;
+    const bounds = objectBounds(object);
+    if (!bounds) return false;
+    const centerX = bounds.x + bounds.width / 2;
+    const centerY = bounds.y + bounds.height / 2;
+    const mirrorPoint = point => axis === 'x'
+        ? { x: 2 * centerX - point.x, y: point.y }
+        : { x: point.x, y: 2 * centerY - point.y };
+    // Локальное зеркало + смена знака поворота даёт настоящее зеркало
+    // повёрнутого объекта относительно его центра.
+    const finishMirror = () => {
+        if (object.rotation) object.rotation = -object.rotation;
+        return true;
+    };
+
+    if (object.type === 'shape' && object.shape === 'arc') {
+        const [center, edge] = object.points || [];
+        if (!center || !edge) return false;
+        const radius = Math.hypot(edge.x - center.x, edge.y - center.y);
+        const start = arcStartAngle(object);
+        const sweep = arcSweepRadians(object);
+        if (axis === 'x') {
+            const nextCenter = { x: 2 * centerX - center.x, y: center.y };
+            object.points = [nextCenter, { x: nextCenter.x + radius, y: nextCenter.y }];
+            object.arcStart = Math.PI - start - sweep;
+        } else {
+            const nextCenter = { x: center.x, y: 2 * centerY - center.y };
+            object.points = [nextCenter, { x: nextCenter.x + radius, y: nextCenter.y }];
+            object.arcStart = -start - sweep;
+        }
+        return finishMirror();
+    }
+    if (object.type === 'shape' && (object.shape === 'circle' || object.shape === 'ellipse')) {
+        if (Array.isArray(object.points)) object.points = object.points.map(mirrorPoint);
+        return finishMirror();
+    }
+    if (object.type === 'shape') {
+        object.vertices = ensureShapeVertices(object).map(mirrorPoint);
+        if (Array.isArray(object.points)) object.points = object.points.map(mirrorPoint);
+        return finishMirror();
+    }
+    if (Array.isArray(object.points)) object.points = object.points.map(mirrorPoint);
+    return finishMirror();
+}
+
+/** Дзеркалить виділені 2D-фігури та лінії (не штрихи кисті). */
+function flipSelectedObjects(axis) {
+    if (axis !== 'x' && axis !== 'y') return;
+    const targets = selectedEntries()
+        .map(entry => entry.object)
+        .filter(object => isFlippableObject(object) && !object.locked && objectBounds(object));
+    if (!targets.length) return;
+    remember();
+    for (const object of targets) {
+        mirrorObjectGeometry(object, axis);
+        invalidateObjectBounds(object);
+    }
+    invalidateSelectionCacheRects();
+    isStaticCacheValid = false;
+    cancelDeferredCacheBuild();
+    redraw();
+    updatePanels();
+    if (layersPanelOpen) scheduleLayersRefresh();
+}
+
 function allObjectEntries() {
     return state.layers.flatMap(layer => layer.objects.map(object => ({ layer, object })));
 }
@@ -17951,15 +18091,27 @@ function findSelectedObject() {
     return findObjectById(state.selected);
 }
 
-/** Габариты круговой дуги (центр + радиус, сектор 0…arcAngle) */
+/** Габариты круговой дуги (центр + радиус, сектор arcStart…arcStart+arcAngle) */
+function arcStartAngle(object) {
+    const start = Number(object && object.arcStart);
+    return Number.isFinite(start) ? start : 0;
+}
+
+function arcSweepRadians(object) {
+    const degrees = Math.max(0, Math.min(360, Number(object && object.arcAngle) || 0));
+    return degrees * Math.PI / 180;
+}
+
 function arcBounds(object) {
     const [center, edge] = object.points || [];
     if (!center || !edge) return null;
     const radius = Math.hypot(edge.x - center.x, edge.y - center.y);
     const sweep = Math.max(0, Math.min(360, object.arcAngle || 0)) * Math.PI / 180;
-    const angles = [0, sweep];
-    for (const quarter of [Math.PI / 2, Math.PI, Math.PI * 1.5]) {
-        if (quarter < sweep) angles.push(quarter);
+    const start = arcStartAngle(object);
+    const angles = [start, start + sweep];
+    for (const quarter of [Math.PI / 2, Math.PI, Math.PI * 1.5, Math.PI * 2]) {
+        const delta = ((quarter - start) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+        if (delta > 0 && delta < sweep) angles.push(quarter);
     }
     const xs = angles.map(angle => center.x + Math.cos(angle) * radius);
     const ys = angles.map(angle => center.y + Math.sin(angle) * radius);
@@ -18152,8 +18304,8 @@ function objectHit(point, object, tolerance, precise = false) {
         if (distance > tolerance + object.width) return false;
         if (object.arcAngle >= 360) return true;
         const angle = Math.atan2(point.y - center.y, point.x - center.x);
-        const startAngle = 0;
-        const endAngle = object.arcAngle * Math.PI / 180;
+        const startAngle = arcStartAngle(object);
+        const endAngle = startAngle + object.arcAngle * Math.PI / 180;
         const normalize = value => (value % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
         return normalize(angle - startAngle) <= normalize(endAngle - startAngle);
     }
@@ -19942,6 +20094,8 @@ if (typeof translateLayersPanel === 'function') translateLayersPanel();
 // Закриття панелі шарів за Escape, поки вона відкрита (не чіпає інші обгортки).
 document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && layersPanelOpen && !pendingDeleteLayerId) {
+        // Панель — це відкрите вікно: Esc закриває лише його, не змінюючи інструмент.
+        e.stopPropagation();
         closeLayersPanel();
     }
 });
@@ -20015,8 +20169,12 @@ function updatePanels() {
         } else {
             if (tools.includes('select') && tools.length === 1) {
                 isActive = false;
-            } else if (effectiveTool === 'line' || effectiveTool === 'polyline' || effectiveTool === 'pen' || effectiveTool === 'stroke' || effectiveTool === 'curve') {
+            } else if (effectiveTool === 'pen' || effectiveTool === 'stroke' || effectiveTool === 'curve') {
                 isActive = tools.includes('pen') || tools.includes('stroke') || tools.includes('curve');
+            } else if (effectiveTool === 'line' || effectiveTool === 'polyline') {
+                // Линии и полилинии имеют собственную группу контекстной панели:
+                // цвет, толщина (общий поповер, как у кисти) и стиль штриха.
+                isActive = tools.includes('line') || tools.includes('polyline');
             } else if (shapeTools.has(effectiveTool) || effectiveTool === 'shape' || solidTools.has(effectiveTool) || effectiveTool === 'solid') {
                 isActive = tools.includes('shape') || 
                            tools.includes('solid') || 
@@ -20043,14 +20201,22 @@ function updatePanels() {
 
     // 4. Синхронизация индикаторов цвета в контекстной панели
     const currentStroke = state.stroke || '#000000';
-    const currentFill = state.fillEnabled ? (state.fill || '#000000') : 'transparent';
 
     if ($('#pen-color-btn')) $('#pen-color-btn').style.backgroundColor = currentStroke;
     if ($('#laser-color-btn')) $('#laser-color-btn').style.backgroundColor = currentStroke;
     if ($('#line-color-btn')) $('#line-color-btn').style.backgroundColor = currentStroke;
     if ($('#stroke-color-btn')) $('#stroke-color-btn').style.backgroundColor = currentStroke;
     if ($('#text-color-btn')) $('#text-color-btn').style.backgroundColor = currentStroke;
-    if ($('#fill-color-btn')) $('#fill-color-btn').style.backgroundColor = currentFill;
+
+    // Индикатор заливки фигур (2D и 3D): без заливки — шахматка как в палитре,
+    // со заливкой — ровный свотч без узора (тот же паттерн, что у заливки текста).
+    const fillButton = $('#fill-color-btn');
+    if (fillButton) {
+        const fillOn = Boolean(state.fillEnabled && state.fill && state.fill !== 'transparent');
+        fillButton.style.backgroundColor = fillOn ? state.fill : 'transparent';
+        fillButton.style.backgroundImage = fillOn ? 'none' : '';
+    }
+
     $$('.toolbar-color-foreground').forEach(swatch => { swatch.style.backgroundColor = currentStroke; });
     $$('.toolbar-color-background').forEach(swatch => { swatch.style.backgroundColor = state.secondaryColor || '#ffffff'; });
 
@@ -20119,8 +20285,6 @@ function updatePanels() {
 
     if ($('#pen-width-range')) $('#pen-width-range').value = String(state.width);
     if ($('#pen-width-val')) $('#pen-width-val').value = `${state.width} px`;
-    if ($('#shape-width-range')) $('#shape-width-range').value = String(state.width);
-    if ($('#shape-width-val')) $('#shape-width-val').value = `${state.width} px`;
     if ($('#shape-size')) $('#shape-size').value = String(state.shapeSize);
     if ($('#shape-measure')) $('#shape-measure').value = state.shapeMeasure;
     if ($('#fixed-radius')) $('#fixed-radius').checked = state.fixedShapeSize;
@@ -20131,6 +20295,14 @@ function updatePanels() {
         circleCenterItem.hidden = !isCircle;
         if ($('#circle-center-divider')) $('#circle-center-divider').hidden = !isCircle;
         if ($('#circle-center-toggle')) $('#circle-center-toggle').checked = Boolean(state.showShapeCenter);
+    }
+
+    // У 3D-тіл немає стилю штриха: пункт «Штрих» лишається тільки для 2D-фігур.
+    const shapeStrokeItem = $('#shape-line-style-item');
+    if (shapeStrokeItem) {
+        const isSolidShape = effectiveTool === 'solid' || solidTools.has(effectiveTool);
+        shapeStrokeItem.hidden = isSolidShape;
+        if ($('#shape-line-style-divider')) $('#shape-line-style-divider').hidden = isSolidShape;
     }
 
     // Синхронизация эмодзи: текущий глиф, размер и подсветка выбора в каталогах.
@@ -20957,9 +21129,9 @@ function suppressTransientStylusClick(pointerId) {
 
 function swapActiveColors() {
     // Обмен цвета имеет смысл только там, где есть второй цвет (перо, линии,
-    // фигуры). У лазера, текста и эмодзи один цвет: раньше случайное нажатие
-    // горячей клавиши X меняло цвет лазера на белый.
-    if (!['pen', 'line', 'shape'].includes(getToolSettingsKey(state.tool))) return;
+    // фигуры, соединители). У лазера, текста и эмодзи один цвет: раньше
+    // случайное нажатие горячей клавиши X меняло цвет лазера на белый.
+    if (!TWO_COLOR_TOOL_KEYS.includes(getToolSettingsKey(state.tool))) return;
     [state.stroke, state.secondaryColor] = [state.secondaryColor, state.stroke];
     if (state.tool !== 'select' && state.tool !== 'eyedropper') {
         state.toolSettings[getToolSettingsKey(state.tool)] = getCurrentToolSettings();
@@ -21190,24 +21362,44 @@ window.addEventListener('keydown', event => {
         setSpacePan(true);
         return;
     }
-    if (event.key === 'Escape' && state.draft?.shape === 'arc') {
-        state.draft = null;
-        state.dragMode = null;
-        if (undoStack.length) undoStack.pop();
-        updateHistoryButtons();
-        if ($('#canvas-hint')) $('#canvas-hint').textContent = 'Колесо: масштаб · Средняя кнопка: перемещение · Выбор: обведите объекты лассо';
-        redraw();
+    if (event.key === 'Escape') {
+        // Відкрите вікно/підменю перехоплює Esc: спершу закриваємо його,
+        // інструмент при цьому не змінюємо.
+        if (document.querySelector('dialog[open]')) return;
+        if (isContextMenuOpen()) {
+            if (!contextMenuUsesPopover) hideContextMenu();
+            return;
+        }
+        if (isAnyPopoverOpen()) {
+            closeAllPopovers();
+            return;
+        }
+        if (layersPanelOpen) {
+            if (!pendingDeleteLayerId) closeLayersPanel();
+            return;
+        }
+        if (state.draft?.shape === 'arc') {
+            state.draft = null;
+            state.dragMode = null;
+            if (undoStack.length) undoStack.pop();
+            updateHistoryButtons();
+            if ($('#canvas-hint')) $('#canvas-hint').textContent = 'Колесо: масштаб · Средняя кнопка: перемещение · Выбор: обведите объекты лассо';
+            redraw();
+        } else if (state.draft?.type === 'connector') {
+            state.draft = null;
+            state.dragMode = null;
+            state.connectorHover = null;
+            state.connectorHoverKey = '';
+            if (undoStack.length) undoStack.pop();
+            updateHistoryButtons();
+            redraw();
+        }
+        if (state.polyline) { state.polyline = null; redraw(); }
+        // Esc на дошці автоматично повертає інструмент «Вибір» (виділення).
+        // Видалення лишається на Backspace/Delete.
+        if (state.tool !== 'select') setTool('select');
+        return;
     }
-    if (event.key === 'Escape' && state.draft?.type === 'connector') {
-        state.draft = null;
-        state.dragMode = null;
-        state.connectorHover = null;
-        state.connectorHoverKey = '';
-        if (undoStack.length) undoStack.pop();
-        updateHistoryButtons();
-        redraw();
-    }
-    if (event.key === 'Escape' && state.polyline) { state.polyline = null; redraw(); }
     if (event.key === 'Enter' && state.polyline) finishPolyline();
     if (event.key === 'Delete' || event.key === 'Backspace') deleteSelection();
 });
@@ -21771,6 +21963,7 @@ async function loadBoardImpl(boardId) {
     if (normalizeAllConnectorEndpoints()) scheduleBoardSave(200);
     // Цвета инструментов подстраиваем под тему при входе в доску.
     applyBoardThemeColors();
+    resetDrawingToolColorsOnBoardEntry();
     updatePanels();
     redraw();
 
@@ -21931,6 +22124,11 @@ function showContextMenu(clientX, clientY) {
     if (ungroupBtn) {
         ungroupBtn.disabled = !selectedEntries().some(({ object }) => Boolean(object.groupId));
     }
+
+    const canFlip = selectedEntries().some(({ object }) => isFlippableObject(object) && !object.locked);
+    $$('#object-context-menu button[data-action="flip-horizontal"], #object-context-menu button[data-action="flip-vertical"]').forEach(btn => {
+        btn.disabled = !canFlip;
+    });
 
     // «Вставити» доступна всегда, когда во внутреннем буфере есть объекты,
     // даже если на холсте ничего не выделено.
@@ -23394,6 +23592,8 @@ if (contextMenu) {
             case 'paste': pasteSelected(); break;
             case 'group': groupSelected(); break;
             case 'ungroup': ungroupSelected(); break;
+            case 'flip-horizontal': flipSelectedObjects('x'); break;
+            case 'flip-vertical': flipSelectedObjects('y'); break;
             case 'move-to-layer': moveSelectedToLayer(button.dataset.layerId); break;
             case 'save-snippet': exportSelected(); break;
             case 'export-selected': exportSelected(); break;
@@ -24088,6 +24288,8 @@ function applyColorSelection(color) {
 
         $$('#fill-color-btn, .fill-color-preview').forEach(btn => { 
             btn.style.backgroundColor = isTransparent ? 'transparent' : color; 
+            // Без заливки индикатор показывает шахматку, со заливкой — ровный цвет.
+            btn.style.backgroundImage = isTransparent ? '' : 'none';
         });
 
         for (const id of state.selectedIds) {
@@ -24145,7 +24347,11 @@ function applyColorSelection(color) {
             remember();
             graph.fillColor = isTransparent ? 'transparent' : color;
             graph.fillEnabled = !isTransparent;
-            if ($('#graph-fill-color-btn')) $('#graph-fill-color-btn').style.backgroundColor = isTransparent ? 'transparent' : color;
+            const graphFillBtn = $('#graph-fill-color-btn');
+            if (graphFillBtn) {
+                graphFillBtn.style.backgroundColor = isTransparent ? 'transparent' : color;
+                graphFillBtn.style.backgroundImage = isTransparent ? '' : 'none';
+            }
             redraw();
         }
     } else if (activeColorTarget === 'graph-fn') {
@@ -24276,17 +24482,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (out) out.value = `${state.width} px`;
     });
     
-    $('#shape-width-range')?.addEventListener('input', (e) => {
-        state.width = Number(e.target.value);
-        const out = $('#shape-width-val');
-        if (out) out.value = `${state.width} px`;
-        invalidateSelectionCacheRects();
-        for (const id of state.selectedIds) {
-            const entry = findObjectById(id);
-            if (entry) entry.object.width = state.width;
-        }
-        redraw();
-    });
+    // Толщина фигур и линий настраивается общим поповером толщины
+    // (см. setupThicknessTrigger + applyNewThickness) — как у кисти.
 
     $('#circle-center-toggle')?.addEventListener('change', (e) => {
         const checked = e.target.checked;
@@ -24577,6 +24774,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupThicknessTrigger($('#thickness-trigger-pen'));
     setupThicknessTrigger($('#thickness-trigger-laser'));
     setupThicknessTrigger($('#thickness-trigger-line'));
+    setupThicknessTrigger($('#thickness-trigger-shape'));
     setupThicknessTrigger($('#thickness-trigger-connector'));
 
     $$('.thickness-option').forEach(option => { option.addEventListener('click', (e) => { e.stopPropagation(); const size = Number(option.dataset.size); applyNewThickness(size); if (thicknessPopover) thicknessPopover.hidden = true; }); });
@@ -25031,6 +25229,11 @@ window.WBDebug = {
         lineSecondary: state.toolSettings && state.toolSettings.line
             ? state.toolSettings.line.secondaryColor
             : null,
+        width: state.width,
+        selectedObjectWidths: Array.from(state.selectedIds).map(id => {
+            const entry = findObjectById(id);
+            return entry ? entry.object.width : null;
+        }),
         draft: readDraftSnapshot()
     }),
     flushBoardSave: () => flushBoardSave('debug')

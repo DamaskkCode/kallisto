@@ -41,7 +41,8 @@ are rendered into the card, so folders of notes stay recognizable at a glance.
 - **Drawing tools**: pencil, marker and brush with line/shape assist, eraser,
   laser pointer, adjustable color and thickness, solid/dashed/calligraphy/wavy strokes.
 - **Shapes and objects**: rectangles, ellipses, triangles, polygons, arrows and
-  connectors with labels and smooth routing.
+  connectors with labels and smooth routing; 2D shapes, lines and polylines flip
+  horizontally and vertically.
 - **Text with a handwriting face** (Propysy or the bundled Marck Script), hyphenation,
   snapping to notebook ruling, block fill and outline.
 - **Layers**, undo/redo and version snapshots with restore.
@@ -58,13 +59,16 @@ are rendered into the card, so folders of notes stay recognizable at a glance.
 
 ### Organization
 
-- **Board manager**: live previews, folders, search, archive and folder backups.
+- **Board manager**: live previews, folders with sorting and manual drag-and-drop
+  order, board sorting, search across folders and boards, archive and folder backups.
 - **Export**: PDF (whole board, selection or pages), PNG, and printing.
 
 ### Interface
 
 - **Three UI languages** (Ukrainian, English, Russian), dark and light themes,
   interface scaling.
+- **Unified hover tooltips** on every control — localized, theme-aware and
+  edge-aware.
 - **Built-in guide** with live demos, spotlights and a guided tour.
 
 ## Data and privacy
@@ -138,7 +142,7 @@ npm test
 
 Tests need no browser and no installed dependencies: they are plain Node scripts
 that extract functions from the real source and execute them in `vm`. The default
-run covers 22 suites; `tests/` contains 41 suites in total, including the
+run covers 29 suites; `tests/` contains 46 suites in total, including the
 desktop-only paths that need Electron.
 
 ## Project structure
@@ -146,9 +150,10 @@ desktop-only paths that need Electron.
 | Path | Purpose |
 | --- | --- |
 | `index.html`, `app.js`, `app.css` | board: canvas, tools, rendering |
-| `manager.html`, `manager.js`, `manager.css` | board manager, search, previews |
+| `manager.html`, `manager.js`, `manager.css` | board manager, sorting, search, previews |
 | `storage.js`, `local-backup-core.js` | IndexedDB, snapshots, folder backups |
 | `i18n.js`, `i18n-dict.js` | uk/en/ru translations |
+| `rail-tooltip.js` | unified UI tooltips for board and manager |
 | `board-surface.js`, `surfaces/` | canvas textures and color schemes |
 | `help.js`, `help-content.js`, `help/` | built-in guide |
 | `electron/` | app shell: window, IPC, files, updates |

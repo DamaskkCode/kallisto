@@ -71,6 +71,15 @@ Status of each item before the first public push.
       129 165 489 bytes, SHA-256
       `523874cd9264b3767810008d74d41c887a3b1fb45e7ea9cbf437b9c48db9c5ec`
       (`dist/latest.yml` matches).
+- [x] Release `v1.2.1` published on 18.12.2026: connector auto-anchor,
+      brush pressure with speed fallback, group transforms, snapping and
+      alignment guides, the curve tool, the new shape catalog with text
+      inside shapes, the line-group flyout and the help rebuilt for the
+      1.2.1 interface. `Kallisto-Setup-1.2.1.exe` is
+      128 845 521 bytes, SHA-256
+      `ee63db830daf8575cb4b17cc6f5eacc41416a990e2c7dc8cbe3e5a623aef9ae1`
+      (`dist/latest.yml` matches); all three assets were attached through
+      the GitHub upload endpoint (`tools/upload-release-asset.js`).
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no

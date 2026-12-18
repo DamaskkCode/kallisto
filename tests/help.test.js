@@ -140,7 +140,7 @@ test('демонстрации: настоящие панели и геомет�
     const geometry = spotCtx.WB_HELP_SPOTS;
     assert(geometry, 'WB_HELP_SPOTS опубликован');
 
-    const panels = ['newboard', 'shapes', 'emoji', 'export', 'settings', 'shortcuts', 'layers', 'history',
+    const panels = ['newboard', 'line', 'shapes', 'emoji', 'export', 'settings', 'shortcuts', 'layers', 'history',
         'settings-mode', 'settings-format', 'settings-grid'];
     const missing = [];
     const validRect = (rect) => rect && ['x', 'y', 'w', 'h'].every((key) => Number.isFinite(rect[key]) && rect[key] >= 0);

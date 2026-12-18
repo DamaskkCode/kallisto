@@ -38,8 +38,9 @@ const BOARD_HOTSPOTS = {
   select: '[data-tool="select"]',
   pen: '[data-tool="pen"]',
   laser: '[data-tool="laser"]',
-  line: '[data-tool="line"]',
-  polyline: '[data-tool="polyline"]',
+  // З 1.2.1 кнопки linii/ polyline/ curve — у flyout «Группа линий»:
+  // на рельсе лишається лише кнопка-перемикач.
+  line: '#line-menu-toggle',
   connector: '[data-tool="connector"]',
   eraser: '[data-tool="eraser"]',
   eyedropper: '[data-tool="eyedropper"]',
@@ -73,6 +74,15 @@ const MANAGER_PANELS = [
 ];
 
 const BOARD_PANELS = [
+  {
+    // Випадаюче меню групи ліній (1.2.1): одна кнопка — три інструменти.
+    key: 'line', trigger: '#line-menu-toggle', target: '#line-menu',
+    targets: {
+      line: '.line-choice[data-tool="line"]',
+      polyline: '.line-choice[data-tool="polyline"]',
+      curve: '.line-choice[data-tool="curve"]'
+    }
+  },
   {
     key: 'shapes', trigger: '#shape-menu-toggle', target: '#shape-menu',
     targets: { catalog: '#shape-catalog', rectangle: '.shape-choice[data-shape-tool="rectangle"]' }

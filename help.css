@@ -446,7 +446,7 @@
     letter-spacing: -0.01em;
 }
 
-.help-keys { display: inline-flex; flex-wrap: wrap; gap: 0.18rem; flex: 0 0 auto; }
+.help-keys { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.18rem; flex: 0 0 auto; }
 
 .help-keys kbd {
     display: inline-grid;
@@ -723,12 +723,19 @@
 
 .help-keys--combo {
     flex-wrap: nowrap;
-    gap: 0.12rem;
+    align-items: center;
+    gap: 0.22rem;
     white-space: nowrap;
 }
 
+/* «+» стоїть рівно по середині висоти бейджів і має однакові відступи
+   з обох боків: безцентроване посилання виглядало як надбірка. */
 .help-key-join {
     flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0.7rem;
     color: var(--hp-dim);
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 0.62rem;
@@ -1259,6 +1266,16 @@
 .demo-select { fill: none; stroke: var(--hp-accent); stroke-width: 4; stroke-dasharray: 14 10; animation: demo-march 1.6s linear infinite; }
 .demo-handle { fill: var(--hp-accent); stroke: #fff; stroke-width: 2; }
 
+/* Виділення 1.2.1: рамка протягується по об'єктах, потім її замінює спільна
+   рамка з кутовими ручками та ручкою повороту — як на дошці. */
+.demo-select-marquee { animation: demo-march 1.6s linear infinite, demo-select-marquee 5.4s ease-in-out infinite; }
+.demo-select-group { opacity: 0; animation: demo-select-group 5.4s ease-in-out infinite; }
+.demo-select-group .demo-sel-rotate { animation: demo-pulse 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+
+/* Суцільний штрих змінює товщину: повільно — товще, швидко — тонше. */
+.demo-pen-stroke { fill: var(--hp-accent); stroke: none; }
+.demo-pen-reveal { transform-box: fill-box; transform-origin: left center; animation: demo-pen-reveal 5.4s ease-in-out infinite; }
+
 .demo-present-frame {
     fill: none;
     stroke: var(--hp-accent);
@@ -1288,6 +1305,24 @@
     0% { stroke-dashoffset: 1; }
     32%, 82% { stroke-dashoffset: 0; }
     100% { stroke-dashoffset: 1; }
+}
+
+@keyframes demo-select-marquee {
+    0% { opacity: 0; }
+    5%, 22% { opacity: 1; }
+    30%, 100% { opacity: 0; }
+}
+
+@keyframes demo-select-group {
+    0%, 24% { opacity: 0; }
+    34%, 88% { opacity: 1; }
+    98%, 100% { opacity: 0; }
+}
+
+@keyframes demo-pen-reveal {
+    0% { transform: scaleX(0); }
+    48%, 86% { transform: scaleX(1); }
+    100% { transform: scaleX(0); }
 }
 
 @keyframes demo-erase {
@@ -2017,6 +2052,11 @@
         transform: none;
     }
     .demo-caret { animation: none !important; opacity: 1; }
+    /* Статичний кадр 1.2.1: штрих повністю намальований, спільна рамка
+       виділення видна, рамка протягування — ні. */
+    .demo-pen-reveal { transform: none; }
+    .demo-select-marquee { opacity: 0; }
+    .demo-select-group { opacity: 1; }
     /* Статичний кадр: фігура вже на полотні й виділена, емодзі-сцени немає. */
     .demo-shape-select,
     .demo-tile-fade--shape { opacity: 1; }

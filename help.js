@@ -178,7 +178,12 @@
                 { panel: 'emoji', target: 'smiley', phase: 'emoji' }
             ]
         },
-        line: { region: 'work', ring: 'line', zoom: 1.18, kind: 'line' },
+        // З 1.2.1 лінії об’єднані в кнопку з випадаючим меню: демо показує
+        // справжній виліт і гладку кривую на полотні.
+        line: { panel: 'line', target: 'curve', ring: 'curve', zoom: 1.22, kind: 'line' },
+        // З'єднувач сам обирає точку причеплення: пульсуюче кільце на
+        // найближчій точці контуру, звідти — гладке з'єднання до фігури.
+        connector: { region: 'work', ring: 'connector', zoom: 1.18, kind: 'connector' },
         text: { region: 'work', ring: 'text', zoom: 1.18, kind: 'text' },
         laser: { region: 'work', ring: 'laser', zoom: 1.18, kind: 'laser' },
         select: { region: 'work', ring: 'select', zoom: 1.18, kind: 'select' },
@@ -250,10 +255,65 @@
         const textCaretX = 540 + typedWord.length * 38;
 
         switch (kind) {
-            case 'pen':
+            case 'pen': {
+                // Товщина суцільного штриха залежить від натиску або швидкості:
+                // повільна ділянка товща, швидка — тонша. Стрічку будуємо вздовж
+                // гладкої кривої: ширина плавно зменшується від початку до кінця.
+                const pts = [[470, 560], [640, 430], [830, 555], [1050, 375]];
+                const smoothPoints = (points, perSeg) => {
+                    const at = (i) => points[Math.max(0, Math.min(points.length - 1, i))];
+                    const out = [];
+                    for (let i = 0; i < points.length - 1; i++) {
+                        const p0 = at(i - 1);
+                        const p1 = at(i);
+                        const p2 = at(i + 1);
+                        const p3 = at(i + 2);
+                        const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+                        const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+                        for (let k = (i === 0 ? 0 : 1); k <= perSeg; k++) {
+                            const t = k / perSeg;
+                            const mt = 1 - t;
+                            out.push([
+                                mt * mt * mt * p1[0] + 3 * mt * mt * t * c1[0] + 3 * mt * t * t * c2[0] + t * t * t * p2[0],
+                                mt * mt * mt * p1[1] + 3 * mt * mt * t * c1[1] + 3 * mt * t * t * c2[1] + t * t * t * p2[1]
+                            ]);
+                        }
+                    }
+                    return out;
+                };
+                const ribbon = (points, widthAt) => {
+                    const left = [];
+                    const right = [];
+                    const last = points.length - 1;
+                    for (let i = 0; i <= last; i++) {
+                        const prev = points[Math.max(0, i - 1)];
+                        const next = points[Math.min(last, i + 1)];
+                        const tx = next[0] - prev[0];
+                        const ty = next[1] - prev[1];
+                        const len = Math.hypot(tx, ty) || 1;
+                        const nx = -ty / len;
+                        const ny = tx / len;
+                        const half = widthAt(i / last) / 2;
+                        left.push((points[i][0] + nx * half).toFixed(1) + ' ' + (points[i][1] + ny * half).toFixed(1));
+                        right.push((points[i][0] - nx * half).toFixed(1) + ' ' + (points[i][1] - ny * half).toFixed(1));
+                    }
+                    return 'M' + left.join('L') + 'L' + right.reverse().join('L') + 'Z';
+                };
+                const stroke = ribbon(smoothPoints(pts, 30), (t) => 3 + 13 * Math.pow(1 - t, 1.35));
+                const clipId = 'demo-pen-clip-' + id;
+                const speedWord = lang() === 'uk' ? 'повільно → швидко' : (lang() === 'en' ? 'slow → fast' : 'медленно → быстро');
+                const tipWidth = Math.round(speedWord.length * 9.6) + 30;
                 return ringMark +
-                    '<path class="demo-ink" pathLength="1" d="M470 540c70-150 140 30 210-70s140 60 210-40 100 40 160-80"></path>' +
-                    '<circle class="demo-ink-dot" cx="1050" cy="350" r="7"></circle>';
+                    '<defs><clipPath id="' + clipId + '" clipPathUnits="userSpaceOnUse">' +
+                        '<rect class="demo-pen-reveal" x="430" y="320" width="680" height="300"></rect>' +
+                    '</clipPath></defs>' +
+                    '<g clip-path="url(#' + clipId + ')">' +
+                        '<path class="demo-pen-stroke" d="' + stroke + '"></path>' +
+                    '</g>' +
+                    '<circle class="demo-ink-dot" cx="1050" cy="375" r="7"></circle>' +
+                    '<g class="demo-tooltip"><rect x="452" y="596" width="' + tipWidth + '" height="34" rx="8"></rect>' +
+                    '<text x="466" y="619">' + esc(speedWord) + '</text></g>';
+            }
             case 'eraser':
                 return ringMark +
                     '<defs><mask id="' + eraseMaskId + '" maskUnits="userSpaceOnUse" x="520" y="360" width="660" height="240">' +
@@ -265,12 +325,49 @@
                         '<path class="demo-object-line" d="M600 530l60-80 50 52 42-58 56 86"></path>' +
                     '</g>' +
                     '<rect class="demo-eraser" x="787" y="453" width="86" height="54" rx="12"></rect>';
-            case 'line':
+            case 'line': {
+                // Крива завжди гладка: кубічні Безьє крізь вузли (Catmull-Rom),
+                // жодної прямої ділянки. Вузли видно — криву й полілінію можна
+                // ставити кліками по точках.
+                const pts = [[480, 620], [650, 420], [830, 560], [1040, 360]];
+                const smooth = (points) => {
+                    const at = (i) => points[Math.max(0, Math.min(points.length - 1, i))];
+                    let d = 'M' + points[0][0] + ' ' + points[0][1];
+                    for (let i = 0; i < points.length - 1; i++) {
+                        const p0 = at(i - 1);
+                        const p1 = at(i);
+                        const p2 = at(i + 1);
+                        const p3 = at(i + 2);
+                        const c1x = (p1[0] + (p2[0] - p0[0]) / 6).toFixed(1);
+                        const c1y = (p1[1] + (p2[1] - p0[1]) / 6).toFixed(1);
+                        const c2x = (p2[0] - (p3[0] - p1[0]) / 6).toFixed(1);
+                        const c2y = (p2[1] - (p3[1] - p1[1]) / 6).toFixed(1);
+                        d += 'C' + c1x + ' ' + c1y + ' ' + c2x + ' ' + c2y + ' ' + p2[0] + ' ' + p2[1];
+                    }
+                    return d;
+                };
+                const anchors = pts.map((p) =>
+                    '<circle class="demo-anchor" cx="' + p[0] + '" cy="' + p[1] + '" r="8"></circle>').join('');
                 return ringMark +
-                    '<path class="demo-ink" pathLength="1" d="M500 620L980 340"></path>' +
-                    '<path class="demo-arrow" d="M948 342l34-6-6 34"></path>' +
-                    '<circle class="demo-anchor" cx="500" cy="620" r="8"></circle>' +
-                    '<circle class="demo-anchor" cx="980" cy="340" r="8"></circle>';
+                    '<g class="demo-line-smooth">' +
+                        '<path class="demo-ink" pathLength="1" d="' + smooth(pts) + '"></path>' +
+                        anchors +
+                    '</g>';
+            }
+            case 'connector': {
+                // Авто-якорь, як connectorAutoAnchorLocalPoint на дошці:
+                // пульсуюче кільце на найближчій точці контуру, звідти
+                // рисується гладке з'єднання до іншої фігури.
+                return ringMark +
+                    '<rect class="demo-object" x="520" y="392" width="210" height="140" rx="16"></rect>' +
+                    '<rect class="demo-object" x="880" y="520" width="230" height="150" rx="16"></rect>' +
+                    '<path class="demo-ink" pathLength="1" d="M730 462C812 474 806 566 880 590"></path>' +
+                    '<circle class="demo-anchor" cx="880" cy="590" r="7"></circle>' +
+                    '<g class="demo-click" transform="translate(730 462)">' +
+                        '<circle class="demo-ring" r="20"></circle>' +
+                        '<circle class="demo-dot" r="6"></circle>' +
+                    '</g>';
+            }
             case 'text':
                 return ringMark +
                     '<defs><clipPath id="' + textClipId + '" clipPathUnits="userSpaceOnUse">' +
@@ -284,16 +381,20 @@
                     '<path class="demo-laser-trail" d="M480 600c80-120 160 40 240-60s150 40 230-80"></path>' +
                     '<circle class="demo-laser-dot" cx="950" cy="460" r="10"></circle>';
             case 'select':
+                // Рамка виділення протягується по об'єктах, потім їх об'єднує
+                // спільна рамка: пунктир 4/4, квадратні ручки 12×12 і ручка
+                // повороту — як drawGroupSelection() на дошці.
                 return ringMark +
                     '<rect class="demo-object" x="560" y="400" width="180" height="120" rx="14"></rect>' +
                     '<rect class="demo-object" x="780" y="470" width="220" height="140" rx="14"></rect>' +
-                    '<rect class="demo-select" x="530" y="370" width="510" height="280" rx="16"></rect>' +
-                    '<circle class="demo-handle" cx="530" cy="370" r="7"></circle><circle class="demo-handle" cx="1040" cy="370" r="7"></circle>' +
-                    '<circle class="demo-handle" cx="530" cy="650" r="7"></circle><circle class="demo-handle" cx="1040" cy="650" r="7"></circle>';
-            case 'toolpick':
+                    '<rect class="demo-select demo-select-marquee" x="530" y="370" width="510" height="280" rx="16"></rect>' +
+                    selection({ x: 560, y: 400, w: 440, h: 210 }, 'demo-select-group');
+            case 'toolpick': {
+                const toolName = lang() === 'uk' ? 'Пензель' : (lang() === 'en' ? 'Brush' : 'Кисть');
                 return ringMark +
-                    '<g class="demo-tooltip"><rect x="62" y="188" width="120" height="34" rx="8"></rect>' +
-                    '<text x="76" y="211">B · Pen</text></g>';
+                    '<g class="demo-tooltip"><rect x="62" y="188" width="140" height="34" rx="8"></rect>' +
+                    '<text x="76" y="211">B · ' + esc(toolName) + '</text></g>';
+            }
             case 'present':
                 return ringMark +
                     '<rect class="demo-present-frame" x="70" y="155" width="1320" height="700" rx="18"></rect>' +
@@ -593,6 +694,29 @@
             'src="' + demoImage('ui-' + name, theme) + '" alt="" width="' + Math.round(rect.w) +
             '" height="' + Math.round(rect.h) + '" loading="lazy" decoding="async">'
         ).join('');
+    }
+
+    /**
+     * «Пігулка» підказки мусить бути ширшою за текст у будь-якій мові: ширина
+     * рахалась за довжиною рядка (9,6 px на символ), і жирна кирилиця в неї
+     * не вміщувалась — текст виходив за заливку. Вимірюємо реальний текст
+     * getBBox і лише розширюємо прямокутник, якщо він вузький.
+     */
+    function fitTooltipRects(root) {
+        if (!root || typeof root.querySelectorAll !== 'function') return;
+        root.querySelectorAll('.demo-tooltip').forEach((tip) => {
+            const rect = tip.querySelector('rect');
+            const text = tip.querySelector('text');
+            if (!rect || !text || typeof text.getBBox !== 'function') return;
+            let box;
+            try { box = text.getBBox(); } catch (error) { return; }
+            if (!box || !box.width) return;
+            const x = Number(rect.getAttribute('x')) || 0;
+            const width = Number(rect.getAttribute('width')) || 0;
+            const padRight = 14;
+            const needed = box.x + box.width + padRight;
+            if (needed > x + width) rect.setAttribute('width', String(Math.ceil(needed - x)));
+        });
     }
 
     function renderDemo(name, topicId, topicTitle) {
@@ -1122,6 +1246,10 @@
         if (body) {
             body.innerHTML = sectionMarkup(list[index], index);
             body.scrollTop = 0;
+            // Заливку підказок міряємо по справжньому тексту на наступному
+            // кадрі: до того моменту open() викличе showModal і діалог
+            // буде відрендерений — getBBox спрацює.
+            requestAnimationFrame(() => fitTooltipRects(body));
         }
         // Нові SVG-сцени з’являються вже всередині розділу. Якщо користувач
         // поставив анімації на паузу, нові сцени теж мають зупинитися.

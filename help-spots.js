@@ -18,12 +18,11 @@
                     pen: { x: 8, y: 150, w: 38, h: 38 },
                     laser: { x: 8, y: 190, w: 38, h: 38 },
                     line: { x: 8, y: 230, w: 38, h: 38 },
-                    polyline: { x: 8, y: 270, w: 38, h: 38 },
-                    connector: { x: 8, y: 310, w: 38, h: 38 },
-                    eraser: { x: 8, y: 350, w: 38, h: 38 },
-                    eyedropper: { x: 8, y: 390, w: 38, h: 38 },
-                    shapes: { x: 8, y: 449, w: 38, h: 38 },
-                    emoji: { x: 8, y: 489, w: 38, h: 38 },
+                    connector: { x: 8, y: 270, w: 38, h: 38 },
+                    eraser: { x: 8, y: 310, w: 38, h: 38 },
+                    eyedropper: { x: 8, y: 350, w: 38, h: 38 },
+                    shapes: { x: 8, y: 409, w: 38, h: 38 },
+                    emoji: { x: 8, y: 449, w: 38, h: 38 },
                     text: { x: 8, y: 621, w: 38, h: 38 },
                     video: { x: 8, y: 661, w: 38, h: 38 },
                     image: { x: 8, y: 701, w: 38, h: 38 },
@@ -53,12 +52,11 @@
                     pen: { x: 8, y: 150, w: 38, h: 38 },
                     laser: { x: 8, y: 190, w: 38, h: 38 },
                     line: { x: 8, y: 230, w: 38, h: 38 },
-                    polyline: { x: 8, y: 270, w: 38, h: 38 },
-                    connector: { x: 8, y: 310, w: 38, h: 38 },
-                    eraser: { x: 8, y: 350, w: 38, h: 38 },
-                    eyedropper: { x: 8, y: 390, w: 38, h: 38 },
-                    shapes: { x: 8, y: 449, w: 38, h: 38 },
-                    emoji: { x: 8, y: 489, w: 38, h: 38 },
+                    connector: { x: 8, y: 270, w: 38, h: 38 },
+                    eraser: { x: 8, y: 310, w: 38, h: 38 },
+                    eyedropper: { x: 8, y: 350, w: 38, h: 38 },
+                    shapes: { x: 8, y: 409, w: 38, h: 38 },
+                    emoji: { x: 8, y: 449, w: 38, h: 38 },
                     text: { x: 8, y: 621, w: 38, h: 38 },
                     video: { x: 8, y: 661, w: 38, h: 38 },
                     image: { x: 8, y: 701, w: 38, h: 38 },
@@ -88,12 +86,11 @@
                     pen: { x: 8, y: 150, w: 38, h: 38 },
                     laser: { x: 8, y: 190, w: 38, h: 38 },
                     line: { x: 8, y: 230, w: 38, h: 38 },
-                    polyline: { x: 8, y: 270, w: 38, h: 38 },
-                    connector: { x: 8, y: 310, w: 38, h: 38 },
-                    eraser: { x: 8, y: 350, w: 38, h: 38 },
-                    eyedropper: { x: 8, y: 390, w: 38, h: 38 },
-                    shapes: { x: 8, y: 449, w: 38, h: 38 },
-                    emoji: { x: 8, y: 489, w: 38, h: 38 },
+                    connector: { x: 8, y: 270, w: 38, h: 38 },
+                    eraser: { x: 8, y: 310, w: 38, h: 38 },
+                    eyedropper: { x: 8, y: 350, w: 38, h: 38 },
+                    shapes: { x: 8, y: 409, w: 38, h: 38 },
+                    emoji: { x: 8, y: 449, w: 38, h: 38 },
                     text: { x: 8, y: 621, w: 38, h: 38 },
                     video: { x: 8, y: 661, w: 38, h: 38 },
                     image: { x: 8, y: 701, w: 38, h: 38 },
@@ -170,32 +167,49 @@
                     create: { x: 921, y: 621, w: 132, h: 40 }
                 } }
             },
+            "line": {
+                uk: { rect: { x: 54, y: 230, w: 224, h: 166 }, targets: {
+                    line: { x: 67, y: 267, w: 198, h: 36 },
+                    polyline: { x: 67, y: 307, w: 198, h: 36 },
+                    curve: { x: 67, y: 347, w: 198, h: 36 }
+                } },
+                en: { rect: { x: 54, y: 230, w: 224, h: 166 }, targets: {
+                    line: { x: 67, y: 267, w: 198, h: 36 },
+                    polyline: { x: 67, y: 307, w: 198, h: 36 },
+                    curve: { x: 67, y: 347, w: 198, h: 36 }
+                } },
+                ru: { rect: { x: 54, y: 230, w: 224, h: 166 }, targets: {
+                    line: { x: 67, y: 267, w: 198, h: 36 },
+                    polyline: { x: 67, y: 307, w: 198, h: 36 },
+                    curve: { x: 67, y: 347, w: 198, h: 36 }
+                } }
+            },
             "shapes": {
-                uk: { rect: { x: 54, y: 98, w: 290, h: 634 }, targets: {
-                    catalog: { x: 67, y: 171, w: 264, h: 548 },
+                uk: { rect: { x: 54, y: 98, w: 290, h: 741 }, targets: {
+                    catalog: { x: 67, y: 171, w: 264, h: 655 },
                     rectangle: { x: 67, y: 202, w: 60, h: 60 }
                 } },
-                en: { rect: { x: 54, y: 98, w: 290, h: 634 }, targets: {
-                    catalog: { x: 67, y: 171, w: 264, h: 548 },
+                en: { rect: { x: 54, y: 98, w: 290, h: 741 }, targets: {
+                    catalog: { x: 67, y: 171, w: 264, h: 655 },
                     rectangle: { x: 67, y: 202, w: 60, h: 60 }
                 } },
-                ru: { rect: { x: 54, y: 98, w: 290, h: 634 }, targets: {
-                    catalog: { x: 67, y: 171, w: 264, h: 548 },
+                ru: { rect: { x: 54, y: 98, w: 290, h: 741 }, targets: {
+                    catalog: { x: 67, y: 171, w: 264, h: 655 },
                     rectangle: { x: 67, y: 202, w: 60, h: 60 }
                 } }
             },
             "emoji": {
-                uk: { rect: { x: 52, y: 489, w: 320, h: 548 }, targets: {
-                    catalog: { x: 65, y: 522, w: 294, h: 502 },
-                    smiley: { x: 65, y: 545, w: 37, h: 37 }
+                uk: { rect: { x: 52, y: 449, w: 320, h: 548 }, targets: {
+                    catalog: { x: 65, y: 482, w: 294, h: 502 },
+                    smiley: { x: 65, y: 505, w: 37, h: 37 }
                 } },
-                en: { rect: { x: 52, y: 489, w: 320, h: 548 }, targets: {
-                    catalog: { x: 65, y: 522, w: 294, h: 502 },
-                    smiley: { x: 65, y: 545, w: 37, h: 37 }
+                en: { rect: { x: 52, y: 449, w: 320, h: 548 }, targets: {
+                    catalog: { x: 65, y: 482, w: 294, h: 502 },
+                    smiley: { x: 65, y: 505, w: 37, h: 37 }
                 } },
-                ru: { rect: { x: 52, y: 489, w: 320, h: 548 }, targets: {
-                    catalog: { x: 65, y: 522, w: 294, h: 502 },
-                    smiley: { x: 65, y: 545, w: 37, h: 37 }
+                ru: { rect: { x: 52, y: 449, w: 320, h: 548 }, targets: {
+                    catalog: { x: 65, y: 482, w: 294, h: 502 },
+                    smiley: { x: 65, y: 505, w: 37, h: 37 }
                 } }
             },
             "export": {

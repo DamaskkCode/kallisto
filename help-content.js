@@ -137,9 +137,9 @@
                         demo: 'tool-pick',
                         title: L('Виберіть інструмент', 'Pick a tool', 'Выберите инструмент'),
                         text: L(
-                            'Ліва панель — усі інструменти. Наведіть курсор, щоб побачити назву й гарячу клавішу. Пензель — B, текст — T, виділення — V.',
-                            'The left rail holds every tool. Hover to see its name and hotkey. Pen — B, text — T, select — V.',
-                            'Левая панель — все инструменты. Наведите курсор, чтобы увидеть название и горячую клавишу. Кисть — B, текст — T, выделение — V.'
+                            'Ліва панель — усі інструменти. Наведіть курсор на будь-який елемент дошки чи робочого столу — за 0,6 с з’явиться підказка з назвою й гарячою клавішею. Пензель — B, текст — T, виділення — V.',
+                            'The left rail holds every tool. Hover over any board or workspace control — a tooltip with its name and hotkey appears after 0.6 s. Brush — B, text — T, select — V.',
+                            'Левая панель — все инструменты. Наведите курсор на любой элемент доски или рабочего стола — через 0,6 с появится подсказка с названием и горячей клавишей. Кисть — B, текст — T, выделение — V.'
                         ),
                         action: { type: 'tool', value: 'pen' },
                         actionLabel: GRAB_PEN
@@ -188,9 +188,9 @@
                         shortcut: 'tool:pen',
                         title: L('Перо та пензлі', 'Pen and brushes', 'Перо и кисти'),
                         text: L(
-                            'Чотири типи: мазок, олівець, маркер і м’який пензель. Колір, товщина й стиль штриха — на панелі зверху; X міняє кольори місцями, [ і ] — товщину.',
-                            'Four types: paint, pencil, marker and soft brush. Colour, width and stroke style live in the top bar; X swaps colours, [ and ] change width.',
-                            'Четыре типа: мазок, карандаш, маркер и мягкая кисть. Цвет, толщина и стиль штриха — на панели сверху; X меняет цвета местами, [ и ] — толщину.'
+                            'Чотири типи: мазок, олівець, маркер і м’який пензель; Shift+B перемикає тип. Колір, товщина й стиль штриха — на панелі зверху; X міняє кольори місцями, [ і ] — товщину; ваш другий колір зберігається в дошці, а при вході на дошку основний береться з теми. У суцільного штриха товщина залежить від натиску пера (а без пера — від швидкості руху): повільна лінія товща, швидка — тонша.',
+                            'Four types: paint, pencil, marker and soft brush; Shift+B cycles the type. Colour, width and stroke style live in the top bar; X swaps colours, [ and ] change width; your secondary colour is kept in the board — on opening a board the primary colour follows the theme. Solid strokes vary in width with pen pressure — or, without a stylus, with drawing speed: slow lines are thicker, fast ones thinner.',
+                            'Четыре типа: мазок, карандаш, маркер и мягкая кисть; Shift+B переключает тип. Цвет, толщина и стиль штриха — на панели сверху; X меняет цвета местами, [ и ] — толщину; ваш второй цвет хранится в доске: при входе на доску основной берётся из темы. У сплошного штриха толщина зависит от нажатия пера (а без пера — от скорости движения): медленная линия толще, быстрая — тоньше.'
                         ),
                         action: { type: 'tool', value: 'pen' },
                         actionLabel: TRY
@@ -214,9 +214,9 @@
                         demo: 'shapes',
                         title: L('Фігури та емодзі', 'Shapes and emoji', 'Фигуры и эмодзи'),
                         text: L(
-                            'Виберіть фігуру або емодзі, розмістіть на полотні та, утримуючи Shift, задайте фіксований розмір — об’єкт не рухатиметься за курсором. Заливку, контур, товщину й стиль лінії налаштовують у верхній панелі.',
-                            'Pick a shape or emoji, place it on the canvas and hold Shift to keep a fixed size — the object no longer follows the cursor. Fill, outline, width and line style are set in the top bar.',
-                            'Выберите фигуру или эмодзи, разместите на полотне и, удерживая Shift, задайте фиксированный размер — объект не будет двигаться за курсором. Заливку, контур, толщину и стиль линии настраивают в верхней панели.'
+                            'Виберіть фігуру або емодзі, розмістіть на полотні та, утримуючи Shift, задайте фіксований розмір — об’єкт не рухатиметься за курсором. У каталозі — нові 2D-фігури (восьмикутник, хрест, серце, стрілка) та 3D-тіла, зокрема шестикутна призма й октаедр. Заливку, контур і стиль лінії налаштовують у верхній панелі; «Штрих» доступний лише для 2D-фігур. Подвійний клік по фігурі чи 3D-тілу додає текст усередину.',
+                            'Pick a shape or emoji, place it on the canvas and hold Shift to keep a fixed size — the object no longer follows the cursor. The catalog includes new 2D shapes (octagon, cross, heart, arrow) and 3D solids such as the hexagonal prism and octahedron. Fill, outline and line style are set in the top bar; “Stroke” is available for 2D shapes only. Double-click a shape or solid to add text inside.',
+                            'Выберите фигуру или эмодзи, разместите на полотне и, удерживая Shift, задайте фиксированный размер — объект не будет двигаться за курсором. В каталоге — новые 2D-фигуры (восьмиугольник, крест, сердце, стрелка) и 3D-тела, включая шестиугольную призму и октаэдр. Заливку, контур и стиль линии настраивают в верхней панели; «Штрих» доступен только для 2D-фигур. Двойной клик по фигуре или 3D-телу добавляет текст внутрь.'
                         ),
                         action: { type: 'click', value: '#shape-menu-toggle' },
                         actionLabel: OPEN_CATALOG
@@ -224,13 +224,27 @@
                     {
                         id: 'lines',
                         demo: 'line',
-                        keys: ['L', 'P', 'C'],
-                        shortcuts: ['tool:line', 'tool:polyline', 'tool:connector'],
-                        title: L('Лінії та з’єднання', 'Lines and connectors', 'Линии и соединения'),
+                        keys: ['L', 'P', 'J'],
+                        shortcuts: ['tool:line', 'tool:polyline', 'tool:curve'],
+                        title: L('Лінії та крива', 'Lines and curves', 'Линии и кривые'),
                         text: L(
-                            'Лінію й полілінію проводять протягуванням. З’єднувач приєднується до якорів фігур, підтримує стрілки, маршрут і навіть анімований маркер для пояснень.',
-                            'Lines and polylines are drawn by dragging. A connector snaps to shape anchors and supports arrowheads, routing and an animated marker for explanations.',
-                            'Линию и ломаную проводят протяжкой. Соединитель автоматически прикрепляется к опорным точкам фигур; для него можно настроить стрелки, маршрут и анимацию для пояснений.'
+                            'Лінія, полілінія та крива — одна кнопка з випадаючим меню і пам’яттю останнього інструмента. Лінію й полілінію проводять протягуванням, полілінію й криву ставлять кліками по вузлах (Enter або подвійний клік — готово, Esc — скасувати); крива завжди гладка.',
+                            'Line, polyline and curve share one button with a flyout menu and memory of the last tool. Drag to draw a line or a polyline; place polylines and curves by clicking nodes (Enter or double-click to finish, Esc to cancel). Curves are always smooth.',
+                            'Линия, ломаная и кривая — одна кнопка с выпадающим меню и памятью последнего инструмента. Линию и ломаную проводят протяжкой, ломаную и кривую ставят кликами по узлам (Enter или двойной клик — готово, Esc — отмена); кривая всегда гладкая.'
+                        ),
+                        action: { type: 'tool', value: 'curve' },
+                        actionLabel: TRY
+                    },
+                    {
+                        id: 'connector',
+                        demo: 'connector',
+                        keys: ['C'],
+                        shortcut: 'tool:connector',
+                        title: L('З’єднання', 'Connectors', 'Соединения'),
+                        text: L(
+                            'З’єднувач автоматично приєднується до найближчої точки контуру фігури або якоря: клік по тілі фігури створює з’єднання без точних цілей.',
+                            'A connector automatically attaches to the nearest point on a shape outline or anchor: clicking a shape body creates the connection without precise targets.',
+                            'Соединитель автоматически прикрепляется к ближайшей точке контура фигуры или якорю: клик по телу фигуры создаёт соединение без точных целей.'
                         ),
                         action: { type: 'tool', value: 'connector' },
                         actionLabel: TRY
@@ -270,9 +284,9 @@
                         shortcut: 'tool:select',
                         title: L('Виділення й порядок', 'Select and arrange', 'Выделение и порядок'),
                         text: L(
-                            'Виділяйте об’єкти рамкою або ласо. Їх можна переміщати, масштабувати, повертати, групувати (Ctrl+G), закріплювати (Ctrl+L) і розміщувати по шарах.',
-                            'A box or lasso selects objects. Move, scale, rotate, group (Ctrl+G), lock (Ctrl+L) and arrange them across layers.',
-                            'Рамка или лассо выделяет объекты. Их можно перемещать, масштабировать, поворачивать, группировать (Ctrl+G), закреплять (Ctrl+L) и размещать по слоям.'
+                            'Виділяйте об’єкти рамкою або ласо. Для кількох об’єктів з’являється одна спільна рамка з кутовими ручками масштабування й ручкою повороту. Переміщення з Alt прив’язується до країв, центрів і якорів інших об’єктів, Shift обмежує рух однією віссю, Ctrl+Alt дублює об’єкт під час переміщення. Також доступні групування (Ctrl+G), закріплення (Ctrl+L) і порядок у шарах.',
+                            'A box or lasso selects objects. Two or more objects get one shared frame with corner resize handles and a rotation handle. Hold Alt while moving to snap to the edges, centres and anchors of other objects, Shift to lock movement to one axis, and Ctrl+Alt to duplicate while moving. Grouping (Ctrl+G), locking (Ctrl+L) and layer order are also available.',
+                            'Рамка или лассо выделяет объекты. Для нескольких объектов появляется одна общая рамка с угловыми ручками масштабирования и ручкой поворота. При перемещении Alt привязывает к краям, центрам и якорям других объектов, Shift ограничивает движение одной осью, Ctrl+Alt дублирует объект во время перемещения. Также доступны группировка (Ctrl+G), закрепление (Ctrl+L) и порядок в слоях.'
                         ),
                         action: { type: 'tool', value: 'select' },
                         actionLabel: TRY
@@ -428,9 +442,9 @@
                         shortcut: 'tool:graph',
                         title: L('Графіки функцій', 'Function graphs', 'Графики функций'),
                         text: L(
-                            'Введіть формулу (можна LaTeX), налаштуйте масштаб і колір — графік з’явиться на полотні. Панель символів допомагає вставляти дроби, корені та тригонометричні функції.',
-                            'Enter a formula (LaTeX works), set scale and colour — the graph appears on the canvas. The symbol bar helps with fractions, roots and trigonometry.',
-                            'Введите формулу (можно LaTeX), настройте масштаб и цвет — график появится на полотне. Панель символов помогает вставлять дроби, корни и тригонометрические функции.'
+                            'Введіть формулу (можна LaTeX), налаштуйте масштаб і колір — графік з’явиться на полотні. Панель символів допомагає вставляти дроби, корені та тригонометричні функції. Фон графіка можна залити кольором; вимкнена заливка позначається клітинкою й стоїть за замовчуванням.',
+                            'Enter a formula (LaTeX works), set scale and colour — the graph appears on the canvas. The symbol bar helps with fractions, roots and trigonometry. The graph background can be filled with a colour; a disabled fill is shown as a checkerboard and is the default.',
+                            'Введите формулу (можно LaTeX), настройте масштаб и цвет — график появится на полотне. Панель символов помогает вставлять дроби, корни и тригонометрические функции. Фон графика можно залить цветом; выключенная заливка обозначается клетчаткой и выбрана по умолчанию.'
                         ),
                         action: { type: 'click', value: '#graph-tool' },
                         actionLabel: TRY
@@ -541,9 +555,9 @@
                         demo: 'folders',
                         title: L('Папки', 'Folders', 'Папки'),
                         text: L(
-                            'Ліва колонка групує дошки за папками. «Усі дошки» показує все одразу, а лічильник — скільки дощок у папці.',
-                            'The left column groups boards into folders. “All boards” shows everything, and the counter shows how many boards a folder holds.',
-                            'Левая колонка группирует доски по папкам. «Все доски» показывает всё сразу, а счётчик — сколько досок в папке.'
+                            'Ліва колонка групує дошки за папками. «Усі дошки» показує все одразу, а лічильник — скільки дощок у папці. Папки можна сортувати кнопкою в заголовку (вручну, за назвою, кількістю дощок чи датою) або змінювати вручну перетягуванням і пунктами «Перемістити вище / нижче».',
+                            'The left column groups boards into folders. “All boards” shows everything, and the counter shows how many boards a folder holds. Sort folders from the header button (manual, by name, board count or date), or reorder them manually by dragging and with “Move up / Move down”.',
+                            'Левая колонка группирует доски по папкам. «Все доски» показывает всё сразу, а счётчик — сколько досок в папке. Папки можно сортировать кнопкой в заголовке (вручную, по названию, числу досок или дате) либо менять вручную перетаскиванием и пунктами «Переместить выше / ниже».'
                         )
                     },
                     {
@@ -551,9 +565,9 @@
                         demo: 'search',
                         title: L('Пошук і вибір', 'Search and selection', 'Поиск и выбор'),
                         text: L(
-                            'Шукайте дошку за назвою. Прапорці дозволяють виділити кілька дощок і одразу дублювати або видалити їх.',
-                            'Search boards by name. Checkboxes let you select several boards and duplicate or delete them at once.',
-                            'Найдите доску по названию. Флажки позволяют выделить несколько досок и сразу дублировать или удалить их.'
+                            'Шукайте папки й дошки за назвою — результати групуються за секціями з лічильником. Прапорці дозволяють виділити кілька дощок і одразу дублювати або видалити їх. Усередині папки дошки можна сортувати кнопкою поруч із пошуком (вручну, за назвою, датами, відкриттям чи форматом).',
+                            'Search folders and boards by name — results are grouped into sections with counters. Checkboxes let you select several boards and duplicate or delete them at once. Inside a folder, boards can be sorted with the button next to search (manual, by name, dates, last opened or format).',
+                            'Ищите папки и доски по названию — результаты группируются по секциям со счётчиками. Флажки позволяют выделить несколько досок и сразу дублировать или удалить их. Внутри папки доски можно сортировать кнопкой рядом с поиском (вручную, по названию, датам, открытию или формату).'
                         ),
                         action: { type: 'click', value: '#board-search-input' },
                         actionLabel: TRY
@@ -630,7 +644,8 @@
                     { keys: ['Shift', 'S'], action: 'setting:cycle-line-style', label: L('Стиль штриха', 'Stroke style', 'Стиль штриха') },
                     { keys: ['Shift', 'B'], action: 'setting:cycle-brush', label: L('Тип пензля', 'Brush type', 'Тип кисти') },
                     { keys: ['Shift', ']'], action: 'setting:text-size-up', label: L('Розмір тексту — більший', 'Text size — larger', 'Размер текста — больше') },
-                    { keys: ['Shift', '['], action: 'setting:text-size-down', label: L('Розмір тексту — менший', 'Text size — smaller', 'Размер текста — меньше') }
+                    { keys: ['Shift', '['], action: 'setting:text-size-down', label: L('Розмір тексту — менший', 'Text size — smaller', 'Размер текста — меньше') },
+                    { keys: [], action: 'setting:toggle-fixed-shape-size', label: L('Зафіксувати розмір фігури', 'Lock shape size', 'Зафиксировать размер фигуры') }
                 ]
             },
             {
@@ -659,7 +674,10 @@
                     { keys: ['PageUp'], label: L('Попередня сторінка', 'Previous page', 'Предыдущая страница') },
                     { keys: ['PageDown'], label: L('Наступна сторінка', 'Next page', 'Следующая страница') },
                     { keys: ['Shift', 'F'], label: L('Презентація', 'Presentation', 'Презентация') },
-                    { keys: ['Esc'], label: L('Вийти з режиму', 'Exit mode', 'Выйти из режима презентации') }
+                    { keys: ['Shift'], label: L('Обмеження руху по осі та кут 15° для ліній', 'Axis lock while moving and 15° angles for lines', 'Ограничение движения по оси и угол 15° для линий') },
+                    { keys: ['Alt'], label: L('Прив’язка до геометрії та якорів об’єктів', 'Snap to object geometry and anchors', 'Привязка к геометрии и якорям объектов') },
+                    { keys: ['Ctrl', 'Alt'], label: L('Дублювання під час переміщення', 'Duplicate while moving', 'Дублирование при перемещении') },
+                    { keys: ['Esc'], label: L('Закрити відкрите або вийти з презентації', 'Close open UI or exit presentation', 'Закрыть открытое или выйти из презентации') }
                 ]
             }
         ],
@@ -684,6 +702,16 @@
                         'Письмо, лінії, гумка й піпетка. Гарячі клавіші — у підказках.',
                         'Writing, lines, eraser and eyedropper. Hotkeys are in the tooltips.',
                         'Письмо, линии, ластик и пипетка. Горячие клавиши — в подсказках.'
+                    )
+                },
+                {
+                    target: '#line-menu-toggle',
+                    placement: 'right',
+                    title: L('Група ліній', 'Line group', 'Группа линий'),
+                    text: L(
+                        'Пряма, полілінія та гладка крива — в одному меню; кнопка показує останній інструмент.',
+                        'A straight line, polyline and smooth curve live in one menu; the button shows the last tool used.',
+                        'Прямая, ломаная и гладкая кривая — в одном меню; кнопка показывает последний инструмент.'
                     )
                 },
                 {
@@ -815,9 +843,9 @@
                     placement: 'right',
                     title: L('Папки', 'Folders', 'Папки'),
                     text: L(
-                        'Групуйте дошки за папками.',
-                        'Group boards into folders.',
-                        'Группируйте доски по папкам.'
+                        'Групуйте дошки за папками та сортуйте їх у заголовку.',
+                        'Group boards into folders and sort them from the header.',
+                        'Группируйте доски по папкам и сортируйте их в заголовке.'
                     )
                 },
                 {
@@ -825,9 +853,9 @@
                     placement: 'bottom',
                     title: L('Пошук', 'Search', 'Поиск'),
                     text: L(
-                        'Знайдіть дошку за назвою.',
-                        'Find a board by name.',
-                        'Найдите доску по названию.'
+                        'Знайдіть папку або дошку за назвою.',
+                        'Find a folder or board by name.',
+                        'Найдите папку или доску по названию.'
                     )
                 },
                 {

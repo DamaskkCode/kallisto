@@ -291,6 +291,7 @@ let strokeSimplifyMemo = new WeakMap(); // object -> { points, toleranceKey, sim
 // перебудова кеша й панорамування заново роздували 8× тисячі точок і
 // створювали мільйони проміжних об'єктів — саме це давало мікрофризи.
 let taperedStrokePathMemo = new WeakMap(); // points[] -> { length, width, first, last, path }
+let brushStrokePathMemo = new WeakMap(); // points[] -> { length, width, brush, path, softPath, samples }
 let textLayoutMemo = new WeakMap(); // object -> { key, lines, lineWidths, ... }
 // Ревизия содержимого доски: любое изменение (правка, undo, стирання) делает
 // старые кэши предпросмотра и маршрутов коннекторов недействительными.
@@ -1223,6 +1224,10 @@ const ZOOM_PREVIEW_TOLERANCE_PX = 0.3; // пристроєвих пікселі�
 const STATIC_CACHE_SIMPLIFY_BELOW_ZOOM = 0.5;
 
 function previewRenderObject(object, tolerance) {
+    // Крива за вузлами не проходить субпіксельне спрощення: вузли — це дані
+    // користувача, а не шум кисті. (Перевірка дублює isNodeCurve, щоб функція
+    // лишалася самодостатньою — її витягують у тести.)
+    if (object.type === 'curve' && !object.brush) return object;
     if ((object.type !== 'stroke' && object.type !== 'curve')
         || !Array.isArray(object.points) || object.points.length <= 2) return object;
     const toleranceKey = Math.ceil(Math.log2(Math.max(1e-9, tolerance)) * 2) / 2;
@@ -1852,6 +1857,9 @@ function inferBoardInkTheme(layers) {
 const state = {
     camera: { x: 0, y: 0, zoom: 1 },
     tool: 'select',
+    // Последний выбранный инструмент группы линий (line / polyline / curve).
+    // Хранит кнопка #line-menu-toggle: по нему выбираются её иконка и подпись.
+    lastLineTool: 'line',
     selectMode: 'box', // 'box' (рамка) или 'lasso' (лассо)
     grid: 'cell',
     // Поверхность доски: обычный фон (белый/чёрный по теме полотна),
@@ -1871,6 +1879,11 @@ const state = {
     width: 3,
     toolSettings: {},
     brushType: 'paint',
+    // Угол поворота группы во время жеста: рамка выделения поворачивается
+    // вместе с объектами. После отпускания кнопки — снова 0.
+    groupViewRotation: 0,
+    // Направляющие привязки (Alt): тонкие линии между выровненными объектами.
+    alignGuides: [],
     penAssist: 'none',
     textSize: 32,
     textHandwriting: false,
@@ -1911,6 +1924,7 @@ const state = {
     laserStroke: null,
     polyline: null,
     polylineClickAt: 0,
+    polylineUndoDepth: 0,
     panning: false,
     panOrigin: null,
     dragMode: null,
@@ -1931,6 +1945,10 @@ try {
     const savedToolSettings = JSON.parse(localStorage.getItem(TOOL_SETTINGS_STORAGE_KEY) || 'null');
     if (savedToolSettings && typeof savedToolSettings === 'object') state.toolSettings = savedToolSettings;
 } catch (error) { /* битый localStorage не должен ломать запуск */ }
+// Последний инструмент группы линий переживает перезагрузку.
+state.lastLineTool = normalizeLineTool(state.toolSettings && state.toolSettings.line
+    ? state.toolSettings.line.lastTool
+    : state.lastLineTool);
 
 /**
  * Приводит «нейтральные» цвета (чёрный/белый) к дефолту темы полотна.
@@ -1970,44 +1988,78 @@ function applyBoardThemeColors() {
 
 /** Інструменти з парою кольорів (перший + другий): пензель, лінії, фігури, з'єднувачі. */
 const TWO_COLOR_TOOL_KEYS = ['pen', 'line', 'shape', 'connector'];
+/** Другий колір за замовчуванням, якщо користувач ще не обрав свій. */
+const DEFAULT_SECONDARY_TOOL_COLOR = '#d83200';
+/** Ключі налаштувань усіх інструментів, які скидаються при вході на дошку. */
+const TOOL_SETTINGS_KEYS = ['pen', 'line', 'shape', 'connector', 'laser', 'text', 'emoji'];
 
 /**
- * Вхід на дошку: перший колір інструментів із парою кольорів завжди стає
- * кольором полотна (чорний на світлому, білий на темному), а другий —
- * зберігається. Користувацький перший колір не втрачається: якщо він був
- * не нейтральним, його переносимо в другий слот (міняємо місцями).
+ * Вхід на дошку: опції всіх інструментів (товщина, штрих, заливка, шрифт,
+ * наконечники тощо) повертаються до дефолтних значень дошки. Переноситься між
+ * дошками лише другий колір, який користувач обрав сам (або червоний, якщо
+ * вибору ще не було); перший колір завжди відповідає темі полотна.
  */
-function resetDrawingToolColorsOnBoardEntry() {
-    if (!state.toolSettings || typeof state.toolSettings !== 'object') return;
+function resetToolSettingsOnBoardEntry() {
+    if (!state.toolSettings || typeof state.toolSettings !== 'object') state.toolSettings = {};
     const ink = defaultBoardInk();
     const secondaryDefault = defaultBoardSecondary();
     const currentKey = getToolSettingsKey(state.tool);
     const currentIsTwoColor = TWO_COLOR_TOOL_KEYS.includes(currentKey);
+    // Запам'ятовуємо актуальні налаштування поточного інструмента, щоб не
+    // втратити другий колір, змінений перед самим виходом із дошки.
     if (currentIsTwoColor && state.tool !== 'select' && state.tool !== 'eyedropper') {
         state.toolSettings[currentKey] = { ...(state.toolSettings[currentKey] || {}), ...getCurrentToolSettings() };
     }
-    let changed = false;
-    for (const key of TWO_COLOR_TOOL_KEYS) {
-        const settings = state.toolSettings[key];
-        if (!settings || typeof settings !== 'object') continue;
-        const oldStroke = typeof settings.stroke === 'string' ? settings.stroke : '';
-        const oldSecondary = typeof settings.secondaryColor === 'string' ? settings.secondaryColor : '';
-        let nextSecondary = oldSecondary && !isNeutralBoardColor(oldSecondary) ? oldSecondary : secondaryDefault;
-        if (oldStroke && !isNeutralBoardColor(oldStroke)) nextSecondary = oldStroke;
-        if (settings.stroke !== ink) { settings.stroke = ink; changed = true; }
-        if (settings.secondaryColor !== nextSecondary) { settings.secondaryColor = nextSecondary; changed = true; }
-    }
-    if (currentIsTwoColor) {
-        const settings = state.toolSettings[currentKey];
-        if (settings) {
-            if (state.stroke !== ink) { state.stroke = ink; changed = true; }
-            if (state.secondaryColor !== settings.secondaryColor) {
-                state.secondaryColor = settings.secondaryColor;
-                changed = true;
-            }
+    const nextSettings = {};
+    const lastLineTool = normalizeLineTool(state.lastLineTool);
+    for (const key of TOOL_SETTINGS_KEYS) {
+        const old = state.toolSettings[key] && typeof state.toolSettings[key] === 'object'
+            ? state.toolSettings[key]
+            : null;
+        const defaults = getDefaultToolSettings();
+        defaults.stroke = ink;
+        defaults.fill = ink;
+        defaults.fillEnabled = false;
+        if (key === 'line') {
+            // Выбранный в группе линий инструмент не сбрасывается при входе на доску.
+            defaults.lastTool = lastLineTool;
         }
+        if (TWO_COLOR_TOOL_KEYS.includes(key)) {
+            const oldStroke = old && typeof old.stroke === 'string' ? old.stroke : '';
+            const oldSecondary = old && typeof old.secondaryColor === 'string' ? old.secondaryColor : '';
+            const customSecondary = oldSecondary && !isNeutralBoardColor(oldSecondary) ? oldSecondary : '';
+            const customStroke = oldStroke && !isNeutralBoardColor(oldStroke) ? oldStroke : '';
+            // Другий колір користувача важливіший за перший: якщо його обрано,
+            // зберігаємо саме його. Користувацький перший колір переносимо в
+            // другий слот лише тоді, коли власного другого кольору немає.
+            let secondary = DEFAULT_SECONDARY_TOOL_COLOR;
+            if (customSecondary) secondary = customSecondary;
+            else if (customStroke) secondary = customStroke;
+            else if (oldSecondary) secondary = secondaryDefault;
+            defaults.secondaryColor = secondary;
+        }
+        if (key === 'laser') {
+            defaults.stroke = '#FF2D55';
+            defaults.width = 7;
+        }
+        nextSettings[key] = defaults;
     }
-    if (changed) persistToolSettings();
+    state.toolSettings = nextSettings;
+
+    const penAssist = state.penAssist;
+    Object.assign(state, getDefaultToolSettings(), { stroke: ink, fill: ink, fillEnabled: false });
+    state.penAssist = penAssist;
+    if (state.tool === 'laser') {
+        state.stroke = '#FF2D55';
+        state.width = 7;
+    }
+    const activeKey = currentIsTwoColor ? currentKey : 'line';
+    state.secondaryColor = state.toolSettings[activeKey]?.secondaryColor
+        || state.toolSettings.line?.secondaryColor
+        || DEFAULT_SECONDARY_TOOL_COLOR;
+    state.lastLineTool = lastLineTool;
+    persistToolSettings();
+    updateLineToolButton();
 }
 
 function persistToolSettings() {
@@ -2164,13 +2216,14 @@ const shapeTools = new Set([
     'rectangle', 'square', 'parallelogram', 'trapezoid', 'right-trapezoid', 'rightTrapezoid',
     'rhombus', 'kite', 'triangle', 'equilateral-triangle', 'equilateralTriangle',
     'isosceles-triangle', 'isoscelesTriangle', 'right-triangle', 'rightTriangle',
-    'obtuse-triangle', 'circle', 'ellipse', 'pentagon', 'hexagon', 'star', 'arc'
+    'obtuse-triangle', 'circle', 'ellipse', 'pentagon', 'hexagon', 'octagon', 'star',
+    'cross', 'heart', 'arrow', 'arc'
 ]);
 
 const solidTools = new Set([
-    'cube', 'cuboid', 'triangular_prism', 'regular_triangular_prism',
+    'cube', 'cuboid', 'triangular_prism', 'regular_triangular_prism', 'hexagonal_prism',
     'pyramid', 'triangular_pyramid', 'truncated_pyramid',
-    'cylinder', 'cone', 'sphere', 'truncated_cone'
+    'cylinder', 'cone', 'sphere', 'truncated_cone', 'octahedron'
 ]);
 
 let objectClipboard = [];
@@ -2220,7 +2273,16 @@ const shapeCatalog = {
             items: [
                 ['pentagon', 'Пятиугольник'],
                 ['hexagon', 'Шестиугольник'],
+                ['octagon', 'Восьмиугольник'],
                 ['star', 'Звезда']
+            ]
+        },
+        {
+            heading: 'Символы и указатели',
+            items: [
+                ['cross', 'Крест'],
+                ['heart', 'Сердце'],
+                ['arrow', 'Стрелка']
             ]
         }
     ],
@@ -2231,7 +2293,8 @@ const shapeCatalog = {
                 ['cube', 'Куб'],
                 ['cuboid', 'Параллелепипед'],
                 ['triangular_prism', 'Треугольная призма'],
-                ['regular_triangular_prism', 'Правильная треугольная призма']
+                ['regular_triangular_prism', 'Правильная треугольная призма'],
+                ['hexagonal_prism', 'Шестиугольная призма']
             ]
         },
         {
@@ -2249,6 +2312,12 @@ const shapeCatalog = {
                 ['cone', 'Конус'],
                 ['sphere', 'Сфера'],
                 ['truncated_cone', 'Усеченный конус']
+            ]
+        },
+        {
+            heading: 'Правильные многогранники',
+            items: [
+                ['octahedron', 'Октаэдр']
             ]
         }
     ]
@@ -2655,6 +2724,8 @@ function thinStrokePointsPass(limit = Infinity) {
     for (const layer of state.layers) {
         for (const object of layer.objects) {
             if (simplifiedStrokeObjects.has(object)) continue;
+            // Вузли кривої — дані користувача, прореживання їх не чіпає.
+            if (object.type === 'curve' && !object.brush) continue;
             if (object.type !== 'stroke' && object.type !== 'curve') continue;
             if (!Array.isArray(object.points)) continue;
             const beforePoints = object.points;
@@ -2928,7 +2999,7 @@ function startDraftSession() {
     syncGridButtons();
     // Цвета инструментов подстраиваем под тему полотна при входе в доску.
     applyBoardThemeColors();
-    resetDrawingToolColorsOnBoardEntry();
+    resetToolSettingsOnBoardEntry();
     applyBoardThemeVars();
     updateSurfaceUI();
     updatePanels();
@@ -3619,6 +3690,11 @@ function setTool(tool, preserveColor = false) {
     if (previousSettingsKey !== nextSettingsKey) {
         if (state.tool !== 'select' && state.tool !== 'eyedropper') {
             state.toolSettings[previousSettingsKey] = getCurrentToolSettings();
+            // Последний инструмент группы линий хранится рядом с их настройками
+            // и не должен теряться при переходе на другой инструмент.
+            if (previousSettingsKey === 'line') {
+                state.toolSettings.line.lastTool = state.lastLineTool;
+            }
         }
 
         const savedSettings = state.toolSettings[nextSettingsKey];
@@ -3634,6 +3710,8 @@ function setTool(tool, preserveColor = false) {
         if (preserveColor) state.toolSettings[nextSettingsKey] = getCurrentToolSettings();
     }
 
+    if (isLineTool(tool)) rememberLineTool(tool);
+
     state.tool = tool;
     state.connectorHover = null;
     state.connectorHoverKey = '';
@@ -3647,6 +3725,7 @@ function setTool(tool, preserveColor = false) {
     $$('.tool-button[data-tool]').forEach(button => {
         button.classList.toggle('active', button.dataset.tool === tool);
     });
+    updateLineToolButton();
 
     if (typeof stage !== 'undefined' && stage) stage.dataset.tool = tool;
     const workArea = $('.work-area');
@@ -3660,7 +3739,11 @@ function setTool(tool, preserveColor = false) {
                 ? t('Соединение: потяните от якоря к якорю · Esc — отмена')
                 : tool === 'emoji'
                     ? t('Эмодзи: кликните по холсту или растяните рамку нужного размера')
-                    : t('Колесо: масштаб · Средняя кнопка: перемещение · Выбор: обведите объекты лассо');
+                    : tool === 'curve'
+                        ? t('Кривая: кликните узлы · двойной клик / Enter — готово · Esc — отмена')
+                        : tool === 'polyline'
+                            ? t('Полилиния: кликните узлы · двойной клик / Enter — готово · Esc — отмена')
+                            : t('Колесо: масштаб · Средняя кнопка: перемещение · Выбор: обведите объекты лассо');
     }
 
     persistToolSettings();
@@ -3668,13 +3751,138 @@ function setTool(tool, preserveColor = false) {
     redraw();
 }
 
+/**
+ * Короткая подсказка в строке состояния (нижняя панель).
+ * Через 1.6 с возвращается обычное название активного инструмента.
+ */
+let cursorStatusTimer = null;
+function flashStatusText(text, revertMs = 1600) {
+    const status = $('#cursor-status');
+    if (!status) return;
+    status.textContent = text;
+    clearTimeout(cursorStatusTimer);
+    cursorStatusTimer = setTimeout(() => {
+        status.textContent = toolNames[state.tool] ? t(toolNames[state.tool]) : t('Готово');
+    }, revertMs);
+}
+
 function getToolSettingsKey(tool) {
-    if (tool === 'pen' || tool === 'curve') return 'pen';
-    if (tool === 'line' || tool === 'polyline') return 'line';
+    if (tool === 'pen') return 'pen';
+    if (tool === 'line' || tool === 'polyline' || tool === 'curve') return 'line';
     if (shapeTools.has(tool) || solidTools.has(tool) || tool === 'solid') return 'shape';
     if (tool === 'text') return 'text';
     if (tool === 'emoji') return 'emoji';
     return tool;
+}
+
+// --- Группа «Линия / Полилиния / Кривая»: одна кнопка с выпадающим меню ---
+const LINE_TOOL_IDS = ['line', 'polyline', 'curve'];
+const LINE_TOOL_LABELS = { line: 'Линия', polyline: 'Полилиния', curve: 'Кривая' };
+const LINE_TOOL_ICONS = {
+    line: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 19.2 19.2 4.8"/><circle cx="4.8" cy="19.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="19.2" cy="4.8" r="1.5" fill="currentColor" stroke="none"/></svg>',
+    polyline: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18.5 8.5 7.5 14 15 20.5 5.5"/><circle cx="3.5" cy="18.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="8.5" cy="7.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="14" cy="15" r="1.3" fill="currentColor" stroke="none"/><circle cx="20.5" cy="5.5" r="1.3" fill="currentColor" stroke="none"/></svg>',
+    curve: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19C4 9 20 15 20 5"/><circle cx="4" cy="19" r="1.5" fill="currentColor" stroke="none"/><circle cx="20" cy="5" r="1.5" fill="currentColor" stroke="none"/></svg>'
+};
+
+function isLineTool(tool) {
+    return tool === 'line' || tool === 'polyline' || tool === 'curve';
+}
+
+function normalizeLineTool(tool) {
+    return isLineTool(tool) ? tool : 'line';
+}
+
+/** Запоминает выбранный инструмент группы линий и кладёт его в toolSettings.line. */
+function rememberLineTool(tool) {
+    if (!isLineTool(tool)) return state.lastLineTool;
+    state.lastLineTool = tool;
+    if (!state.toolSettings || typeof state.toolSettings !== 'object') state.toolSettings = {};
+    const current = state.toolSettings.line && typeof state.toolSettings.line === 'object'
+        ? state.toolSettings.line
+        : {};
+    state.toolSettings.line = Object.assign({}, current, { lastTool: tool });
+    return tool;
+}
+
+/** Подпись кнопки с горячей клавишей: «Линия (L)»; без клавиши — просто «Линия». */
+function shortcutTitleForAction(label, actionId) {
+    const text = typeof t === 'function' ? t(label) : label;
+    if (!actionId) return text;
+    const slots = (shortcutBindings && shortcutBindings[actionId]) || [];
+    const binding = slots.find(Boolean) || '';
+    return binding ? `${text} (${binding})` : text;
+}
+
+/** Список кнопок рельса: подпись для accessibility/tooltip и действие клавиши. */
+const RAIL_TOOL_TITLES = [
+    ['.tool-button[data-tool="select"]', 'Выбор', 'tool:select'],
+    ['.tool-button[data-tool="pen"]', 'Кисть', 'tool:pen'],
+    ['.tool-button[data-tool="laser"]', 'Лазер', 'tool:laser'],
+    ['.tool-button[data-tool="connector"]', 'Соединение', 'tool:connector'],
+    ['.tool-button[data-tool="eraser"]', 'Ластик', 'tool:eraser'],
+    ['.tool-button[data-tool="eyedropper"]', 'Пипетка', 'tool:eyedropper'],
+    ['#shape-menu-toggle', 'Фигуры', null],
+    ['#emoji-menu-toggle', 'Эмодзи', 'tool:emoji'],
+    ['#text-tool', 'Текст', 'tool:text'],
+    ['#video-tool', 'Видео', null],
+    ['#image-tool', 'Изображение', null],
+    ['#graph-tool', 'График', 'tool:graph'],
+    ['#shortcut-settings-button', 'Клавиши', null]
+];
+
+/** Обновляет title/aria-label кнопок рельса и пунктов меню линий с горячими клавишами. */
+function updateToolTitles() {
+    for (const [selector, label, actionId] of RAIL_TOOL_TITLES) {
+        const button = $(selector);
+        if (!button) continue;
+        button.setAttribute('aria-label', t(label));
+        button.title = shortcutTitleForAction(label, actionId);
+    }
+    const lastLineTool = normalizeLineTool(state.lastLineTool);
+    const toggle = $('#line-menu-toggle');
+    if (toggle) {
+        const label = LINE_TOOL_LABELS[lastLineTool] || 'Линия';
+        toggle.setAttribute('aria-label', t(label));
+        toggle.title = shortcutTitleForAction(label, `tool:${lastLineTool}`);
+    }
+    $$('#line-menu [data-tool]').forEach(button => {
+        const tool = normalizeLineTool(button.dataset.tool);
+        const label = LINE_TOOL_LABELS[tool] || 'Линия';
+        const title = shortcutTitleForAction(label, `tool:${tool}`);
+        button.title = title;
+        button.setAttribute('aria-label', t(label));
+        const key = button.querySelector('[data-line-tool-key]');
+        if (key) {
+            const slots = (shortcutBindings && shortcutBindings[`tool:${tool}`]) || [];
+            const binding = slots.find(Boolean) || '';
+            key.textContent = binding;
+            key.hidden = !binding;
+        }
+    });
+}
+
+/** Синхронизирует кнопку группы линий: иконка/подпись последнего инструмента и активность. */
+function updateLineToolButton() {
+    const tool = normalizeLineTool(state.lastLineTool);
+    state.lastLineTool = tool;
+    const toggle = $('#line-menu-toggle');
+    if (toggle) {
+        toggle.dataset.lineTool = tool;
+        const glyph = toggle.querySelector('.tool-glyph');
+        if (glyph && LINE_TOOL_ICONS[tool] && glyph.dataset.lineIcon !== tool) {
+            glyph.innerHTML = LINE_TOOL_ICONS[tool];
+            glyph.dataset.lineIcon = tool;
+        }
+        toggle.classList.toggle('active', isLineTool(state.tool));
+    }
+    const menu = $('#line-menu');
+    if (menu) {
+        menu.querySelectorAll('[data-tool]').forEach(button => {
+            const choice = normalizeLineTool(button.dataset.tool);
+            button.classList.toggle('active', isLineTool(button.dataset.tool) && choice === tool);
+        });
+    }
+    updateToolTitles();
 }
 
 function getDefaultToolSettings() {
@@ -3735,7 +3943,6 @@ function closeAllPopovers(except = null) {
         $('#line-style-popover'),
         $('#connector-cap-popover'),
         $('#thickness-popover'),
-        $('#brush-menu'),
         $('#line-menu'),
         $('#shape-menu'),
         $('#emoji-menu'),
@@ -3751,7 +3958,10 @@ function closeAllPopovers(except = null) {
     if (except !== $('#page-menu') && $('#page-indicator')) {
         $('#page-indicator').setAttribute('aria-expanded', 'false');
     }
-    if (except !== $('#line-menu') && $('#line-menu-toggle')) $('#line-menu-toggle').classList.remove('active');
+    if (except !== $('#line-menu') && $('#line-menu-toggle')) {
+        $('#line-menu-toggle').classList.toggle('active', isLineTool(state.tool));
+        $('#line-menu-toggle').setAttribute('aria-expanded', 'false');
+    }
     if (except !== $('#shape-menu') && $('#shape-menu-toggle')) {
         $('#shape-menu-toggle').classList.remove('active');
         $('#shape-menu-toggle').setAttribute('aria-expanded', 'false');
@@ -3770,7 +3980,7 @@ function closeAllPopovers(except = null) {
 /** Селекторы всіх спливаючих меню/палітр, які закриває closeAllPopovers(). */
 const TOOL_POPOVER_SELECTORS = [
     '#color-palette-popover', '#line-style-popover', '#connector-cap-popover',
-    '#thickness-popover', '#brush-menu', '#line-menu', '#shape-menu',
+    '#thickness-popover', '#line-menu', '#shape-menu',
     '#emoji-menu', '#graph-menu', '#emoji-text-popover', '#page-menu'
 ];
 
@@ -3846,31 +4056,6 @@ if (document.fonts && document.fonts.load) {
 }
 
 
-function getBrushStrokeIcon(brushType) {
-    const strokeSvg = {
-        'paint': '<path d="M2 14 C8 6, 14 16, 22 8 C26 4, 28 10, 30 7" stroke="#6366F1" stroke-width="3" stroke-linecap="round" fill="none"/>',
-        'brush': '<path d="M2 14 C8 6, 14 16, 22 8 C26 4, 28 10, 30 7" stroke="#6366F1" stroke-width="3" stroke-linecap="round" fill="none"/>',
-        'pencil': '<path d="M2 10 L30 10" stroke="#CBD5E1" stroke-width="1.5" stroke-linecap="round" fill="none"/>',
-        'marker': '<path d="M2 10 L30 10" stroke="#818CF8" stroke-width="5" stroke-linecap="round" opacity="0.6" fill="none"/>',
-        'soft': '<path d="M2 10 C10 6, 20 14, 30 10" stroke="#A5B4FC" stroke-width="4" stroke-linecap="round" opacity="0.4" fill="none"/>'
-    };
-    return `<svg viewBox="0 0 32 20">${strokeSvg[brushType] || strokeSvg['paint']}</svg>`;
-}
-
-/** Инициализация UI фигур и кистей (вызываются при загрузке) */
-function initBrushIcons() {
-    $$('.brush-choice').forEach(btn => {
-        const brushType = btn.dataset.brush;
-        if (brushType && !btn.querySelector('.brush-stroke-preview')) {
-            const preview = document.createElement('span');
-            preview.className = 'brush-stroke-preview';
-            preview.innerHTML = getBrushStrokeIcon(brushType);
-            btn.prepend(preview);
-        }
-    });
-}
-
-
 function renderShapeCatalog(category = '2d') {
     const catalog = $('#shape-catalog');
     if (!catalog) return;
@@ -3881,7 +4066,7 @@ function renderShapeCatalog(category = '2d') {
     for (const section of shapeCatalog[category]) {
         const heading = document.createElement('div');
         heading.className = 'shape-category-header';
-        heading.textContent = section.heading;
+        heading.textContent = t(section.heading);
         catalog.append(heading);
 
         if (!section.items || !Array.isArray(section.items)) continue;
@@ -3891,7 +4076,8 @@ function renderShapeCatalog(category = '2d') {
             button.className = 'shape-choice';
             button.type = 'button';
             button.dataset.shapeTool = tool;
-            button.title = label;
+            button.title = t(label);
+            button.setAttribute('aria-label', t(label));
 
             const glyph = document.createElement('span');
             glyph.className = 'shape-symbol';
@@ -3922,18 +4108,24 @@ function shapePreviewSvg(shapeType) {
         'arc': '<path d="M4 18 A9 9 0 0 1 18 4"/>',
         'pentagon': '<polygon points="12,3 21,9 18,19 6,19 3,9"/>',
         'hexagon': '<polygon points="7,3 17,3 22,12 17,21 7,21 2,12"/>',
+        'octagon': '<polygon points="8,3 16,3 21,8 21,16 16,21 8,21 3,16 3,8"/>',
         'star': '<polygon points="12,2 15,9 22,9 17,14 19,21 12,17 5,21 7,14 2,9 9,9"/>',
+        'cross': '<polygon points="9,3 15,3 15,9 21,9 21,15 15,15 15,21 9,21 9,15 3,15 3,9 9,9"/>',
+        'heart': '<path d="M12 20 C7 16 3 12.5 3 8.5 C3 6 5 4 7.5 4 C9.5 4 11 5.2 12 7 C13 5.2 14.5 4 16.5 4 C19 4 21 6 21 8.5 C21 12.5 17 16 12 20 Z"/>',
+        'arrow': '<polygon points="3,9 13,9 13,4 21,12 13,20 13,15 3,15"/>',
         'cube': `<path d="M4 8 L16 8 L16 20 L4 20 Z"/><path d="M4 8 L9 3 L21 3 L16 8"/><path d="M21 3 L21 15 L16 20"/><path class="hidden-edge" d="M4 20 L9 15 L21 15" stroke-dasharray="2 2"/><path class="hidden-edge" d="M9 3 L9 15" stroke-dasharray="2 2"/>`,
         'cuboid': `<path d="M3 9 L15 9 L15 19 L3 19 Z"/><path d="M3 9 L8 4 L20 4 L15 9"/><path d="M20 4 L20 14 L15 19"/><path class="hidden-edge" d="M3 19 L8 14 L20 14" stroke-dasharray="2 2"/><path class="hidden-edge" d="M8 4 L8 14" stroke-dasharray="2 2"/>`,
         'triangular_prism': `<path d="M3 7 L12 11 L21 7"/><path d="M3 17 L12 21 L21 17"/><path d="M3 7 L3 17"/><path d="M12 11 L12 21"/><path d="M21 7 L21 17"/><path d="M3 7 L21 7"/><path class="hidden-edge" d="M3 17 L21 17" stroke-dasharray="2 2"/>`,
         'regular_triangular_prism': `<path d="M3 8 L21 8 L12 3 Z"/><path d="M3 20 L21 20"/><path d="M3 8 L3 20"/><path d="M21 8 L21 20"/><path class="hidden-edge" d="M12 3 L12 15" stroke-dasharray="2 2"/><path class="hidden-edge" d="M3 20 L12 15 L21 20" stroke-dasharray="2 2"/>`,
+        'hexagonal_prism': `<path d="M19.2 5.81 L17.78 3 L10.58 3 L4.8 5.81 L6.22 8.61 L13.42 8.61 Z"/><path d="M4.8 5.81 L6.22 8.61 L13.42 8.61 L19.2 5.81 M4.8 5.81 L4.8 17.81 M19.2 5.81 L19.2 17.81 M6.22 8.61 L6.22 20.61 M13.42 8.61 L13.42 20.61 M4.8 17.81 L6.22 20.61 L13.42 20.61 L19.2 17.81"/><path class="hidden-edge" d="M17.78 3 L17.78 15 M10.58 3 L10.58 15 M19.2 17.81 L17.78 15 L10.58 15 L4.8 17.81" stroke-dasharray="2 2"/>`,
         'pyramid': `<path d="M3 17 L13 20 L21 15 L12 3 Z"/><path d="M12 3 L13 20"/><path class="hidden-edge" d="M3 17 L11 12 L21 15" stroke-dasharray="2 2"/><path class="hidden-edge" d="M12 3 L11 12" stroke-dasharray="2 2"/>`,
         'triangular_pyramid': `<path d="M3 18 L13 20 L21 14 L12 4 Z"/><path d="M12 4 L13 20"/><path class="hidden-edge" d="M3 18 L21 14" stroke-dasharray="2 2"/>`,
         'truncated_pyramid': `<path d="M3 18 L13 20 L21 16 M8 7 L14 8 L17 6 L12 5 Z"/><path d="M3 18 L8 7 M13 20 L14 8 M21 16 L17 6"/><path class="hidden-edge" d="M3 18 L11 14 L21 16 M11 14 L12 5" stroke-dasharray="2 2"/>`,
         'cylinder': `<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6 L4 18"/><path d="M20 6 L20 18"/><path d="M4 18 A8 3 0 0 0 20 18"/><path class="hidden-edge" d="M4 18 A8 3 0 0 1 20 18" stroke-dasharray="2 2"/>`,
         'cone': `<path d="M4 17 L12 4 L20 17"/><path d="M4 17 A8 3 0 0 0 20 17"/><path class="hidden-edge" d="M4 17 A8 3 0 0 1 20 17" stroke-dasharray="2 2"/>`,
         'sphere': `<circle cx="12" cy="12" r="9"/><path d="M3 12 A9 3 0 0 0 21 12"/><path class="hidden-edge" d="M3 12 A9 3 0 0 1 21 12" stroke-dasharray="2 2"/>`,
-        'truncated_cone': `<ellipse cx="12" cy="6" rx="5" ry="2"/><path d="M7 6 L3 18"/><path d="M17 6 L21 18"/><path d="M3 18 A9 3 0 0 0 21 18"/><path class="hidden-edge" d="M3 18 A9 3 0 0 1 21 18" stroke-dasharray="2 2"/>`
+        'truncated_cone': `<ellipse cx="12" cy="6" rx="5" ry="2"/><path d="M7 6 L3 18"/><path d="M17 6 L21 18"/><path d="M3 18 A9 3 0 0 0 21 18"/><path class="hidden-edge" d="M3 18 A9 3 0 0 1 21 18" stroke-dasharray="2 2"/>`,
+        'octahedron': `<path class="hidden-edge" d="M12 3 L12 8 M4 10 L12 8 L20 10 M12 8 L12 21" stroke-dasharray="2 2"/><path d="M12 3 L4 10 L12 21 L20 10 Z"/><path d="M4 10 L12 13 L20 10 M12 3 L12 21"/>`
     };
 
     const innerContent = svgs[shapeType] || '<rect x="4" y="4" width="16" height="16"/>';
@@ -4076,7 +4268,6 @@ function renderEmojiCatalog(container) {
 renderShapeCatalog();
 renderEmojiCatalog($('#emoji-catalog'));
 renderEmojiCatalog($('#emoji-text-catalog'));
-initBrushIcons();
 
 /** Позиционирует каталог эмодзи рядом с кнопкой в левой панели. */
 function positionEmojiFlyout(panel, trigger) {
@@ -4274,6 +4465,56 @@ function geometryVertices(object) {
         }
         return pts;
     }
+    if (shape === 'octagon' || shape === 'polygon8') {
+        const rx = (right - left) / 2, ry = (bottom - top) / 2;
+        return Array.from({ length: 8 }, (_, i) => {
+            const angle = -Math.PI / 2 + Math.PI / 8 + i * Math.PI * 2 / 8;
+            return { x: middleX + Math.cos(angle) * rx, y: middleY + Math.sin(angle) * ry };
+        });
+    }
+    // Крест: горизонтальная и вертикальная полосы шириной 36% bbox,
+    // 12 вершин по часовой стрелке (вписывается в заданную рамку).
+    if (shape === 'cross') {
+        const barW = (right - left) * .36, barH = (bottom - top) * .36;
+        const cxL = middleX - barW / 2, cxR = middleX + barW / 2;
+        const cyT = middleY - barH / 2, cyB = middleY + barH / 2;
+        return [
+            { x: cxL, y: top }, { x: cxR, y: top }, { x: cxR, y: cyT },
+            { x: right, y: cyT }, { x: right, y: cyB }, { x: cxR, y: cyB },
+            { x: cxR, y: bottom }, { x: cxL, y: bottom }, { x: cxL, y: cyB },
+            { x: left, y: cyB }, { x: left, y: cyT }, { x: cxL, y: cyT }
+        ];
+    }
+    // Сердце: параметрическая кривая x = 16 sin³t,
+    // y = 13 cos t − 5 cos 2t − 2 cos 3t − cos 4t, 48 семплов,
+    // нормализуется в bbox (min/max по обеим осям).
+    if (shape === 'heart') {
+        const samples = [];
+        for (let i = 0; i < 48; i++) {
+            const t = i * Math.PI * 2 / 48;
+            samples.push({
+                x: 16 * Math.pow(Math.sin(t), 3),
+                y: -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))
+            });
+        }
+        const minX = Math.min(...samples.map(p => p.x)), maxX = Math.max(...samples.map(p => p.x));
+        const minY = Math.min(...samples.map(p => p.y)), maxY = Math.max(...samples.map(p => p.y));
+        return samples.map(p => ({
+            x: left + (p.x - minX) / (maxX - minX) * (right - left),
+            y: top + (p.y - minY) / (maxY - minY) * (bottom - top)
+        }));
+    }
+    // Стрелка вправо: древко 36% высоты до 62% ширины, остриё на всю высоту.
+    if (shape === 'arrow') {
+        const shaftH = (bottom - top) * .36;
+        const shaftTop = middleY - shaftH / 2, shaftBottom = middleY + shaftH / 2;
+        const headX = left + (right - left) * .62;
+        return [
+            { x: left, y: shaftTop }, { x: headX, y: shaftTop }, { x: headX, y: top },
+            { x: right, y: middleY }, { x: headX, y: bottom },
+            { x: headX, y: shaftBottom }, { x: left, y: shaftBottom }
+        ];
+    }
     return [];
 }
 
@@ -4308,6 +4549,15 @@ function edgeAnchorFractions(screenLength) {
     return fractions;
 }
 
+/**
+ * Крива, намальована інструментом «Крива»: вузли, а не кисть.
+ * Старі штрихи типу `curve` завжди мають `brush` (кисть) — вони лишаються
+ * звичайними штрихами зі своїм рендером і не редагуються по вузлах.
+ */
+function isNodeCurve(object) {
+    return Boolean(object && object.type === 'curve' && !object.brush);
+}
+
 /** Чи замкнений контур об'єкта (фігури, closed-полілінії, повне коло). */
 function isObjectOutlineClosed(object) {
     if (!object) return false;
@@ -4315,6 +4565,8 @@ function isObjectOutlineClosed(object) {
         if (object.shape === 'arc') return (object.arcAngle || 0) >= 360;
         return true;
     }
+    // Крива за вузлами — ламана з вершин, як полілінія: замкненість задає closed.
+    if (isNodeCurve(object)) return Boolean(object.closed);
     // Боксові об'єкти (текст, картинка, відео, 3D, графік, емодзі) мають
     // прямокутний контур — він замкнений, інакше губилася б одна сторона.
     if (['solid', 'text', 'image', 'video', 'graph', 'emoji', 'stroke', 'curve'].includes(object.type)) return true;
@@ -4357,6 +4609,9 @@ function getObjectOutline(object) {
     }
     if (object.type === 'line') return (object.points || []).slice(0, 2);
     if (object.type === 'polyline') return (object.points || []).slice();
+    // Крива за вузлами: контур — самі вузли (як у полілінії). Тоді конектори
+    // чіпляються до кривої, а не до прямокутника навколо неї.
+    if (isNodeCurve(object)) return (object.points || []).slice();
     // Боксові об'єкти (текст, зображення, відео, 3D, графік, емодзі) дають
     // прямокутний контур — до нього чіплятимуться конектори.
     if (['solid', 'text', 'image', 'video', 'graph', 'emoji', 'stroke', 'curve'].includes(object.type)) {
@@ -4539,7 +4794,9 @@ function worldPointToObject(object, point, center) {
    ============================================================ */
 
 const CONNECTOR_SNAP_SCREEN = 15;
-const CONNECTOR_ANCHOR_SNAP_SCREEN = 14;
+// Точный якір (вершина/ребро/сокет) ловимо з запасом — 20 px на екрані.
+// Більший допуск потрібен для дрібних фигур, де маркер аніора й досяжний.
+const CONNECTOR_ANCHOR_SNAP_SCREEN = 20;
 const CONNECTOR_CURVE_STEPS = 24;
 // Трохи менше за 1: плавна крива не «перелітає» кути обходу й не ріже фігури.
 const CONNECTOR_CURVE_TENSION = 0.82;
@@ -4638,6 +4895,9 @@ function solidLegacyBoxPoint(host, anchor) {
 
 function connectorAnchorWorldPoint(host, anchor) {
     if (!anchor) return null;
+    // Авто-якір не зберігає координату: його точка рахується динамічно
+    // (див. connectorResolveEndpoints), щоб рух фігури тягнув кінець за собою.
+    if (anchor.kind === 'auto') return null;
     let local = null;
     if (anchor.kind === 'solid-vertex' && Number.isInteger(anchor.index)) {
         const mesh = getSolidMesh(host);
@@ -4698,6 +4958,9 @@ function connectorEdgeDescriptorForT(object, t) {
 /** Дескриптор для конкретної якірної точки (вершина/ребро/гладкий t). */
 function connectorAnchorDescriptor(object, anchor, fallbackT = 0) {
     if (!anchor) return { kind: 't', t: fallbackT };
+    // Авто-якір лишається авто-якорем: перетворювати його на edge/vertex не
+    // можна, бо тоді кінець перестає самостійно followsти контур фігури.
+    if (anchor.kind === 'auto') return { kind: 'auto' };
     if (object?.type === 'solid') {
         const mesh = getSolidMesh(object);
         if (mesh?.faces?.length) {
@@ -4733,11 +4996,12 @@ function connectorAnchorDescriptor(object, anchor, fallbackT = 0) {
 }
 
 /** Світова точка кінця конектора. Якщо об'єкт-хазяїн зник — запасні x/y. */
-function connectorEndpointResolved(endpoint) {
+function connectorRawEndpointResolved(endpoint) {
     if (!endpoint || typeof endpoint !== 'object') return null;
     if (endpoint.objectId) {
         const host = findObjectById(endpoint.objectId)?.object;
         if (host) {
+            if (endpoint.anchor?.kind === 'auto') return null;
             const anchored = connectorAnchorWorldPoint(host, endpoint.anchor);
             if (anchored) return anchored;
             const local = getObjectPointAtT(host, Number(endpoint.t) || 0);
@@ -4748,6 +5012,112 @@ function connectorEndpointResolved(endpoint) {
         return { x: endpoint.x, y: endpoint.y };
     }
     return null;
+}
+
+/**
+ * Найближча до цілі точка контуру фігури (у системі координат об'єкта).
+ * Це «живий» авто-якір: він не зберігається, а щоразу рахується з боку
+ * протилежного кінця конектора.
+ */
+function connectorAutoAnchorLocalPoint(host, towardLocal) {
+    if (!host || !towardLocal) return null;
+    const nearest = getNearestObjectT(host, towardLocal);
+    if (!nearest) return null;
+    return { x: nearest.x, y: nearest.y, t: nearest.t };
+}
+
+/** Те саме, але у світових координатах. */
+function connectorAutoAnchorWorldPoint(host, towardWorld) {
+    if (!host || !towardWorld) return null;
+    const local = connectorAutoAnchorLocalPoint(host, worldPointToObject(host, towardWorld));
+    if (!local) return null;
+    const world = objectPointToWorld(host, local);
+    return { x: world.x, y: world.y, t: local.t };
+}
+
+/**
+ * Зовнішній зазор між наконечником і контуром фігури.
+ * Зазор враховує товщину самого конектора й обводки хазяїна, щоб стрілка
+ * не тонула в фігурі й не відривалася від неї.
+ */
+function connectorEndpointGap(connector, host) {
+    const connectorWidth = Math.max(1, Number(connector?.width) || Number(state?.width) || 1);
+    const hostWidth = Math.max(0, Number(host?.width) || 0);
+    return Math.max(6, Math.min(24, connectorWidth / 2 + hostWidth / 2 + 5));
+}
+
+/** Запасна точка кінця (координати кліку) — орієнтир для авто-якоря. */
+function connectorEndpointFallbackPoint(endpoint) {
+    if (!endpoint) return null;
+    if (Number.isFinite(endpoint.x) && Number.isFinite(endpoint.y)) return { x: endpoint.x, y: endpoint.y };
+    return null;
+}
+
+/**
+ * Розв'язує обидва кінці конектора разом: авто-якір знає, у який бік
+ * дивиматися, тобто знає позицію протилежного кінця.
+ */
+function connectorResolveEndpoints(connector) {
+    const rawFrom = connectorRawEndpointResolved(connector?.from);
+    const rawTo = connectorRawEndpointResolved(connector?.to);
+    const fromAuto = connector?.from?.anchor?.kind === 'auto';
+    const toAuto = connector?.to?.anchor?.kind === 'auto';
+    if (!fromAuto && !toAuto) return { from: rawFrom, to: rawTo };
+
+    const fromHost = connector?.from?.objectId ? findObjectById(connector.from.objectId)?.object : null;
+    const toHost = connector?.to?.objectId ? findObjectById(connector.to.objectId)?.object : null;
+
+    const fromTarget = rawTo
+        || connectorEndpointFallbackPoint(connector?.to)
+        || (toHost ? objectCenter(toHost) : null);
+    const toTarget = rawFrom
+        || connectorEndpointFallbackPoint(connector?.from)
+        || (fromHost ? objectCenter(fromHost) : null);
+
+    let fromLocal = fromAuto && fromHost
+        ? connectorAutoAnchorLocalPoint(fromHost, worldPointToObject(fromHost, fromTarget || objectCenter(fromHost)))
+        : null;
+    let toLocal = toAuto && toHost
+        ? connectorAutoAnchorLocalPoint(toHost, worldPointToObject(toHost, toTarget || objectCenter(toHost)))
+        : null;
+
+    // Два авто-кінці на одній фігурі не можуть сісти в ту саму точку:
+    // тоді стрілка «з’їдала б» саму себе. Розводимо їх по контуру.
+    if (fromLocal && toLocal && fromHost && toHost && fromHost.id === toHost.id
+        && Math.hypot(fromLocal.x - toLocal.x, fromLocal.y - toLocal.y) < 1e-3) {
+        const first = getObjectPointAtT(fromHost, 0.25);
+        const second = getObjectPointAtT(fromHost, 0.75);
+        if (first) fromLocal = { x: first.x, y: first.y, t: 0.25 };
+        if (second) toLocal = { x: second.x, y: second.y, t: 0.75 };
+    }
+
+    const offsetPoint = (host, local) => {
+        if (!host || !local) return null;
+        const world = objectPointToWorld(host, local);
+        const normal = connectorOutwardNormal(host, world, { kind: 't', t: local.t });
+        if (!normal || !Number.isFinite(normal.x) || !Number.isFinite(normal.y)) return world;
+        const gap = connectorEndpointGap(connector, host);
+        return { x: world.x + normal.x * gap, y: world.y + normal.y * gap };
+    };
+
+    const from = fromAuto && fromLocal ? offsetPoint(fromHost, fromLocal) : rawFrom;
+    const to = toAuto && toLocal ? offsetPoint(toHost, toLocal) : rawTo;
+    return { from: from || rawFrom, to: to || rawTo };
+}
+
+/**
+ * Світова точка кінця конектора. Якщо об'єкт-хазяїн зник — запасні x/y.
+ * Для авто-якорів потрібен конектор: точка залежить від протилежного кінця.
+ */
+function connectorEndpointResolved(endpoint, connector = null, key = '') {
+    if (!endpoint || typeof endpoint !== 'object') return null;
+    if (connector && endpoint.anchor?.kind === 'auto') {
+        const resolved = connectorResolveEndpoints(connector);
+        if (key === 'from') return resolved.from;
+        if (key === 'to') return resolved.to;
+        return connectorRawEndpointResolved(endpoint);
+    }
+    return connectorRawEndpointResolved(endpoint);
 }
 
 function connectorUnitVector(from, to) {
@@ -5549,8 +5919,10 @@ function bindFreeConnectorEndpoint(connector, key) {
     if (!nearest) return false;
     const anchored = objectPointToWorld(host, { x: nearest.x, y: nearest.y });
     endpoint.objectId = host.id;
-    endpoint.t = nearest.t;
-    endpoint.anchor = connectorAnchorDescriptor(host, { t: nearest.t }, nearest.t);
+    // Вільний кінець, що опинився всередині фігури, стає авто-якорем:
+    // він «прилипає» до контура й сам переобчислюється при русі фігури.
+    endpoint.t = 0;
+    endpoint.anchor = { kind: 'auto' };
     endpoint.x = anchored.x;
     endpoint.y = anchored.y;
     return true;
@@ -5581,8 +5953,7 @@ function normalizeAllConnectorEndpoints() {
 
 /** Світова точка → локальні координати вейпоінта (центр + кут хорди). */
 function connectorWorldToWaypoint(connector, point) {
-    const from = connectorEndpointResolved(connector.from);
-    const to = connectorEndpointResolved(connector.to);
+    const { from, to } = connectorResolveEndpoints(connector);
     if (!from || !to) return null;
     const center = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
     const angle = Math.atan2(to.y - from.y, to.x - from.x);
@@ -5592,8 +5963,7 @@ function connectorWorldToWaypoint(connector, point) {
 
 /** Керуючі точки збереженого маршруту: A → waypoints → B. */
 function connectorControlPointsWorld(connector) {
-    const from = connectorEndpointResolved(connector.from);
-    const to = connectorEndpointResolved(connector.to);
+    const { from, to } = connectorResolveEndpoints(connector);
     if (!from || !to) return [];
     return [from, ...connectorWaypointsWorld(connector, from, to), to];
 }
@@ -5620,8 +5990,7 @@ function connectorNearestControlSegment(connector, point) {
 }
 
 function connectorStoredWaypointsWorld(connector) {
-    const from = connectorEndpointResolved(connector.from);
-    const to = connectorEndpointResolved(connector.to);
+    const { from, to } = connectorResolveEndpoints(connector);
     if (!from || !to) return [];
     return connectorWaypointsWorld(connector, from, to);
 }
@@ -5873,8 +6242,7 @@ function connectorRouteFrameKey(connector, from, to) {
  * короткі напрямні відрізки для коректного виходу/входу біля фігур.
  */
 function connectorRouteGeometry(connector) {
-    const from = connectorEndpointResolved(connector.from);
-    const to = connectorEndpointResolved(connector.to);
+    const { from, to } = connectorResolveEndpoints(connector);
     if (!from || !to) return null;
     const frameKey = connectorRouteFrameKey(connector, from, to);
     const cached = connectorRouteFrameCache.get(connector);
@@ -6574,9 +6942,10 @@ function drawConnector(object) {
 /** Ручки кінців виділеного конектора. */
 function connectorEndpointHandles(connector) {
     if (!isConnector(connector)) return [];
+    const { from, to } = connectorResolveEndpoints(connector);
     return [
-        { end: 'from', point: connectorEndpointResolved(connector.from), bound: Boolean(connector.from?.objectId) },
-        { end: 'to', point: connectorEndpointResolved(connector.to), bound: Boolean(connector.to?.objectId) }
+        { end: 'from', point: from, bound: Boolean(connector.from?.objectId) },
+        { end: 'to', point: to, bound: Boolean(connector.to?.objectId) }
     ].filter(handle => handle.point);
 }
 
@@ -6595,9 +6964,10 @@ function findConnectorEndpointHandle(point) {
 
 /** Ручки виділеного конектора: кінці (прив'язані — кільцем, вільні — точкою). */
 function drawConnectorSelection(object) {
+    const { from, to } = connectorResolveEndpoints(object);
     const points = [
-        { point: connectorEndpointResolved(object.from), bound: Boolean(object.from?.objectId) },
-        { point: connectorEndpointResolved(object.to), bound: Boolean(object.to?.objectId) }
+        { point: from, bound: Boolean(object.from?.objectId) },
+        { point: to, bound: Boolean(object.to?.objectId) }
     ];
     const zoom = state.camera.zoom;
     ctx.save();
@@ -6680,12 +7050,15 @@ function connectorSnapTarget(world) {
             if (!objectHit(world, object, hitTolerance)) continue;
             const nearest = getNearestObjectT(object, local);
             if (!nearest) continue;
+            // Попадание в тело фигуры (а не в маркер якоря) даёт «живой» авто-якорь:
+            // коннектор сам выберет точку контура со стороны другого конца и
+            // будет следовать за фигурой при её движении/изменении размера.
             return {
                 objectId: object.id,
-                t: nearest.t,
+                t: 0,
                 point: objectPointToWorld(object, { x: nearest.x, y: nearest.y }),
                 anchor: false,
-                anchorData: connectorAnchorDescriptor(object, { t: nearest.t }, nearest.t)
+                anchorData: { kind: 'auto' }
             };
         }
     }
@@ -6708,9 +7081,10 @@ function materializeSolidEndpointHost(endpoint) {
 
 function connectorEndpointForTarget(target, world) {
     if (target) {
+        const isAuto = target.anchorData?.kind === 'auto';
         return {
             objectId: target.objectId,
-            t: target.t,
+            t: isAuto ? 0 : target.t,
             anchor: target.anchorData || { kind: 't', t: target.t },
             x: target.point.x,
             y: target.point.y
@@ -7140,6 +7514,99 @@ function tracePolylinePath(points, closed = false) {
 function drawPolyline(points, closed = false, fill = false) {
     if (!tracePolylinePath(points, closed)) return;
     if (fill) ctx.fill();
+    ctx.stroke();
+}
+
+/**
+ * Крива за вузлами (інструмент «Крива»).
+ *
+ * Завжди гладка крива через усі вузли: кожен сегмент — кубічний Bezier за
+ * Catmull-Rom (ті самі контрольні точки, що й у сплайна штриха). Прямих
+ * відрізків немає навіть на гострих зламах — якщо потрібна ламана, для цього
+ * є інструмент «Полілінія». Кистеві пресети не діють — товщина рівна, як у лінії.
+ */
+function nodeCurveBezierSegments(points, closed = false) {
+    const count = points.length;
+    if (count < 2) return [];
+    const at = index => {
+        if (closed) return points[((index % count) + count) % count];
+        return points[Math.max(0, Math.min(count - 1, index))];
+    };
+    const segments = [];
+    const limit = closed ? count : count - 1;
+    for (let index = 0; index < limit; index++) {
+        const from = points[index];
+        const to = points[(index + 1) % count];
+        const previous = at(index - 1);
+        const next = at(index + 2);
+        segments.push({
+            kind: 'bezier',
+            from,
+            control1: {
+                x: from.x + (to.x - previous.x) / 6,
+                y: from.y + (to.y - previous.y) / 6
+            },
+            control2: {
+                x: to.x - (next.x - from.x) / 6,
+                y: to.y - (next.y - from.y) / 6
+            },
+            to
+        });
+    }
+    return segments;
+}
+
+/**
+ * Точки намальованої кривої за вузлами (семпли Bezier).
+ * Потрібні для хіт-тесту й точних меж: безье вигинається за межі вузлів,
+ * тому по самих вузлах клік по видимій лінії не ловився, а рамка й
+ * дірті-рек не покривали вигин (звідси «важко схопити» й залишковий слід
+ * після переміщення).
+ */
+function nodeCurveSamplePoints(object, steps = 12) {
+    const points = (object?.points || []).filter(point => point && Number.isFinite(point.x) && Number.isFinite(point.y));
+    if (points.length < 2) return points;
+    const segments = nodeCurveBezierSegments(points, Boolean(object.closed));
+    if (!segments.length) return points;
+    const samples = [{ x: segments[0].from.x, y: segments[0].from.y }];
+    for (const segment of segments) {
+        const from = segment.from;
+        const to = segment.to;
+        if (segment.kind === 'line' || !segment.control1 || !segment.control2) {
+            samples.push({ x: to.x, y: to.y });
+            continue;
+        }
+        for (let step = 1; step <= steps; step++) {
+            const t = step / steps;
+            const mt = 1 - t;
+            const a = mt * mt * mt;
+            const b = 3 * mt * mt * t;
+            const c = 3 * mt * t * t;
+            const d = t * t * t;
+            samples.push({
+                x: a * from.x + b * segment.control1.x + c * segment.control2.x + d * to.x,
+                y: a * from.y + b * segment.control1.y + c * segment.control2.y + d * to.y
+            });
+        }
+    }
+    return samples;
+}
+
+function drawNodeCurve(object) {
+    const points = (object.points || []).filter(point => point && Number.isFinite(point.x) && Number.isFinite(point.y));
+    if (points.length < 2) return;
+    const closed = Boolean(object.closed);
+    const segments = nodeCurveBezierSegments(points, closed);
+    if (!segments.length) return;
+    ctx.beginPath();
+    ctx.moveTo(segments[0].from.x, segments[0].from.y);
+    for (const segment of segments) {
+        if (segment.kind === 'line') ctx.lineTo(segment.to.x, segment.to.y);
+        else ctx.bezierCurveTo(segment.control1.x, segment.control1.y, segment.control2.x, segment.control2.y, segment.to.x, segment.to.y);
+    }
+    if (closed) ctx.closePath();
+    if (closed && object.fill) ctx.fill();
+    applyLineStyle(object.style || state.lineStyle, object.width || state.width);
     ctx.stroke();
 }
 
@@ -8530,6 +8997,85 @@ function drawSolid(object) {
         drawEdge(a, c, true);
         return;
     }
+
+    if (type === 'hexagonal_prism') {
+        // Правильная шестиугольная призма стоит вертикально: верхнее и нижнее
+        // шестиугольные основания в косой проекции, шесть боковых рёбер
+        // вертикальны. Передние рёбра сплошные, задние (скрытые) — пунктир.
+        const radius = Math.min(width * 0.48, height * 0.62);
+        const heightR = radius * 0.8660254;
+        const depthX = 0.35, depthY = 0.45;
+        const topCenter = { x: x + width / 2, y: y + heightR * depthY };
+        const bodyHeight = height - heightR * depthY * 2;
+        const base = [
+            { x: radius, y: 0 },
+            { x: radius / 2, y: heightR },
+            { x: -radius / 2, y: heightR },
+            { x: -radius, y: 0 },
+            { x: -radius / 2, y: -heightR },
+            { x: radius / 2, y: -heightR }
+        ];
+        const project = (p, dy = 0) => ({
+            x: topCenter.x + p.x + p.y * depthX,
+            y: topCenter.y - p.y * depthY + dy
+        });
+        const top = base.map(p => project(p));
+        const bottom = base.map(p => project(p, bodyHeight));
+        // Боковая грань i—i+1 видна, если её середина на передней половине
+        // основания (Y < 0); задние грани и нижние задние рёбра — скрытые.
+        const sideVisible = base.map((p, i) => {
+            const q = base[(i + 1) % 6];
+            return (p.y + q.y) < 0;
+        });
+        sideVisible.forEach((visible, i) => {
+            if (!visible) return;
+            const j = (i + 1) % 6;
+            fillPoly([top[i], top[j], bottom[j], bottom[i]]);
+        });
+        fillPoly(top);
+        // Сначала скрытые рёбра, затем видимые поверх них.
+        base.forEach((p, i) => {
+            const j = (i + 1) % 6;
+            if (!sideVisible[i]) drawEdge(bottom[i], bottom[j], true);
+        });
+        top.forEach((p, i) => {
+            const back = base[i].y > 0;
+            if (back) drawEdge(top[i], bottom[i], true);
+            else drawEdge(top[i], bottom[i], false);
+        });
+        top.forEach((p, i) => drawEdge(top[i], top[(i + 1) % 6], false));
+        base.forEach((p, i) => {
+            const j = (i + 1) % 6;
+            if (sideVisible[i]) drawEdge(bottom[i], bottom[j], false);
+        });
+        return;
+    }
+
+    if (type === 'octahedron') {
+        const cx = x + width / 2;
+        const midY = y + height * 0.5;
+        const apexTop = { x: cx, y };
+        const apexBottom = { x: cx, y: y + height };
+        const leftP = { x, y: midY - height * 0.02 };
+        const rightP = { x: x + width, y: midY - height * 0.02 };
+        const frontP = { x: cx, y: midY + height * 0.15 };
+        const backP = { x: cx, y: midY - height * 0.18 };
+        fillPoly([apexTop, leftP, frontP]);
+        fillPoly([apexTop, frontP, rightP]);
+        fillPoly([apexBottom, leftP, frontP]);
+        fillPoly([apexBottom, frontP, rightP]);
+        fillPoly([apexTop, leftP, backP]);
+        fillPoly([apexTop, backP, rightP]);
+        fillPoly([apexBottom, leftP, backP]);
+        fillPoly([apexBottom, backP, rightP]);
+        // Скрытые рёбра дальнего пояса — под видимыми центральными.
+        drawEdge(apexTop, backP, true); drawEdge(apexBottom, backP, true);
+        drawEdge(leftP, backP, true); drawEdge(rightP, backP, true);
+        drawEdge(apexTop, leftP); drawEdge(apexTop, frontP); drawEdge(apexTop, rightP);
+        drawEdge(apexBottom, leftP); drawEdge(apexBottom, frontP); drawEdge(apexBottom, rightP);
+        drawEdge(leftP, frontP); drawEdge(frontP, rightP);
+        return;
+    }
 }
 
 /* ============================================================
@@ -8774,6 +9320,69 @@ function solidMeshForObject(object) {
         addEdge(a, b); addEdge(b, c);
         addEdge(a1, a); addEdge(b1, b); addEdge(c1, c);
         addEdge(a, c, true);
+        vertices.forEach((_, index) => controls.push(index));
+        return { variant, vertices, edges, faces, curves, fills, controls };
+    }
+
+    if (variant === 'hexagonal_prism') {
+        const radius = Math.min(width * 0.48, height * 0.62);
+        const heightR = radius * 0.8660254;
+        const depthX = 0.35, depthY = 0.45;
+        const topCenter = { x: x + width / 2, y: y + heightR * depthY };
+        const bodyHeight = height - heightR * depthY * 2;
+        const base = [
+            { x: radius, y: 0 },
+            { x: radius / 2, y: heightR },
+            { x: -radius / 2, y: heightR },
+            { x: -radius, y: 0 },
+            { x: -radius / 2, y: -heightR },
+            { x: radius / 2, y: -heightR }
+        ];
+        const project = (p, dy = 0) => ({
+            x: topCenter.x + p.x + p.y * depthX,
+            y: topCenter.y - p.y * depthY + dy
+        });
+        const top = base.map(p => project(p));
+        const bottom = base.map(p => project(p, bodyHeight));
+        const sideVisible = base.map((p, i) => {
+            const q = base[(i + 1) % 6];
+            return (p.y + q.y) < 0;
+        });
+        addFace(top);
+        addFace(bottom.slice().reverse());
+        base.forEach((p, i) => {
+            const j = (i + 1) % 6;
+            addFace([top[i], top[j], bottom[j], bottom[i]]);
+            addEdge(top[i], top[j], false);
+            addEdge(bottom[i], bottom[j], !sideVisible[i]);
+            addEdge(top[i], bottom[i], p.y > 0);
+        });
+        vertices.forEach((_, index) => controls.push(index));
+        return { variant, vertices, edges, faces, curves, fills, controls };
+    }
+
+    if (variant === 'octahedron') {
+        const cx = x + width / 2;
+        const midY = y + height * 0.5;
+        const apexTop = { x: cx, y };
+        const apexBottom = { x: cx, y: y + height };
+        const leftP = { x, y: midY - height * 0.02 };
+        const rightP = { x: x + width, y: midY - height * 0.02 };
+        const frontP = { x: cx, y: midY + height * 0.15 };
+        const backP = { x: cx, y: midY - height * 0.18 };
+        addFace([apexTop, leftP, frontP]);
+        addFace([apexTop, frontP, rightP]);
+        addFace([apexBottom, leftP, frontP]);
+        addFace([apexBottom, frontP, rightP]);
+        addFace([apexTop, leftP, backP]);
+        addFace([apexTop, backP, rightP]);
+        addFace([apexBottom, leftP, backP]);
+        addFace([apexBottom, backP, rightP]);
+        addEdge(apexTop, leftP); addEdge(apexTop, frontP); addEdge(apexTop, rightP);
+        addEdge(apexBottom, leftP); addEdge(apexBottom, frontP); addEdge(apexBottom, rightP);
+        addEdge(leftP, frontP); addEdge(frontP, rightP);
+        addEdge(apexTop, backP, true); addEdge(apexBottom, backP, true);
+        addEdge(leftP, backP, true); addEdge(rightP, backP, true);
         vertices.forEach((_, index) => controls.push(index));
         return { variant, vertices, edges, faces, curves, fills, controls };
     }
@@ -11312,7 +11921,17 @@ function triggerFormulaChange() {
 
 /** Отрисовка объекта с учетом его поворота */
 
-if ($('#line-menu-toggle')) $('#line-menu-toggle').addEventListener('click', event => toggleFlyout('line-menu', event.currentTarget));
+if ($('#line-menu-toggle')) $('#line-menu-toggle').addEventListener('click', event => {
+    toggleFlyout('line-menu', event.currentTarget);
+    const menu = $('#line-menu');
+    if (menu && !menu.hidden) {
+        // Меню группы линий раскрывается напротив кнопки, а не от верха оболочки.
+        const rect = event.currentTarget.getBoundingClientRect();
+        const shell = $('.app-shell')?.getBoundingClientRect();
+        const top = rect.top - (shell ? shell.top : 0);
+        menu.style.top = `${Math.max(8, Math.round(top))}px`;
+    }
+});
 if ($('#shape-menu-toggle')) $('#shape-menu-toggle').addEventListener('click', event => toggleFlyout('shape-menu', event.currentTarget));
 
 const brushBtn = document.querySelector('.brush-glyph')?.closest('button');
@@ -11321,13 +11940,6 @@ if (brushBtn) {
         setTool('pen');
     });
 }
-
-$$('.brush-choice').forEach(button => button.addEventListener('click', () => {
-    state.brushType = button.dataset.brush;
-    state.toolSettings.pen = { ...(state.toolSettings.pen || getDefaultToolSettings()), brushType: state.brushType };
-    $$('.brush-choice').forEach(choice => choice.classList.toggle('active', choice === button));
-    setTool('pen');
-}));
 
 if ($('#line-menu')) {
     $('#line-menu').addEventListener('click', event => {
@@ -11451,10 +12063,10 @@ if ($('#toggle-inspector')) {
 
 document.addEventListener('pointerdown', event => {
     const isPopoverClick = event.target.closest(
-        '#color-palette-popover, #line-style-popover, #connector-cap-popover, #thickness-popover, #brush-menu, #line-menu, #shape-menu, #emoji-menu, #emoji-text-popover, #page-menu, .tool-flyout'
+        '#color-palette-popover, #line-style-popover, #connector-cap-popover, #thickness-popover, #line-menu, #shape-menu, #emoji-menu, #emoji-text-popover, #page-menu, .tool-flyout'
     );
     const isTriggerClick = event.target.closest(
-        '#line-menu-toggle, #shape-menu-toggle, #emoji-menu-toggle, #text-emoji-button, #page-indicator, .brush-glyph, #pen-color-btn, #stroke-color-btn, #fill-color-btn, #text-color-btn, #object-text-color, [data-color-target], .color-dropdown-trigger, [id*="color-btn"], [id*="line-style-trigger"], [id*="thickness-trigger"], #connector-start-cap, #connector-end-cap, #brush-type-trigger'
+        '#line-menu-toggle, #shape-menu-toggle, #emoji-menu-toggle, #text-emoji-button, #page-indicator, .brush-glyph, #pen-color-btn, #stroke-color-btn, #fill-color-btn, #text-color-btn, #object-text-color, [data-color-target], .color-dropdown-trigger, [id*="color-btn"], [id*="line-style-trigger"], [id*="thickness-trigger"], #connector-start-cap, #connector-end-cap'
     );
 
     if (!isPopoverClick && !isTriggerClick) {
@@ -13763,8 +14375,8 @@ function createGraphObject(mode = 'plane') {
         unit,
         rotation: 0,
         strokeWidth: 1,
-        fillColor: null,
-        fillEnabled: true,
+        fillColor: 'transparent',
+        fillEnabled: false,
         showExpression: !unitCircle
     };
     if (unitCircle) {
@@ -14019,13 +14631,416 @@ function applyLineStyle(style, width) {
     }
 }
 
+/**
+ * Пресеты кистей.
+ *
+ * Пресет — это набор чисел рендера: множитель толщины, прозрачность,
+ * диапазон reacts на давление, длина сужения на концах, зернистость и
+ * мягкость края. Пресет сохраняется в самом штрихе (object.brush), поэтому
+ * старый штрих выглядит одинаково на любой доске и после перезагрузки.
+ */
+const BRUSH_PRESETS = {
+    paint: {
+        widthScale: 1,
+        opacity: 1,
+        pressureMin: 0.35,
+        pressureMax: 1,
+        pressureGamma: 0.8,
+        taper: 0.12,
+        grain: 0,
+        softness: 0,
+        smoothing: 1
+    },
+    pencil: {
+        widthScale: 0.7,
+        opacity: 0.9,
+        pressureMin: 0.2,
+        pressureMax: 1,
+        pressureGamma: 1.1,
+        taper: 0.08,
+        grain: 0.35,
+        softness: 0,
+        smoothing: 0.7
+    },
+    marker: {
+        widthScale: 1.35,
+        opacity: 0.8,
+        pressureMin: 0.75,
+        pressureMax: 1,
+        pressureGamma: 1,
+        taper: 0,
+        grain: 0,
+        softness: 0,
+        smoothing: 0.4
+    },
+    soft: {
+        widthScale: 1.5,
+        opacity: 0.45,
+        pressureMin: 0.3,
+        pressureMax: 1,
+        pressureGamma: 0.7,
+        taper: 0.15,
+        grain: 0,
+        softness: 0.55,
+        smoothing: 1.6
+    }
+};
+
+/** Копия пресета (чтобы вызывающий код не менял общую таблицу). */
+function brushPresetSettings(brushType) {
+    const preset = BRUSH_PRESETS[brushType] || BRUSH_PRESETS.paint;
+    return { ...preset };
+}
+
+/**
+ * Локализованное название типа кисти.
+ * Отдельного элемента управления в интерфейсе нет (решение этапа 2.6):
+ * тип переключается горячей клавишей Shift+B, поэтому название нужно
+ * для подсказки в строке состояния.
+ */
+function brushTypeName(brushType) {
+    const names = {
+        paint: t('Мазок кистью'),
+        pencil: t('Карандаш'),
+        marker: t('Маркер'),
+        soft: t('Мягкая кисть')
+    };
+    return names[brushType] || names.paint;
+}
+
+/**
+ * Давление в текущей точке штриха.
+ *
+ * Стилус/палец — реальное давление устройства. Мышь — обратная зависимость
+ * от скорости: чем быстрее ведём, тем тоньше мазок. Диапазон берётся из
+ * пресета кисти, поэтому у маркера линия почти не худеет.
+ */
 function brushPressure(event, world) {
-    if (event.pointerType !== 'mouse' && event.pressure > 0) return Math.max(.16, Math.min(1, event.pressure));
+    const preset = brushPresetSettings(state.brushType);
     const previous = state.lastBrushSample;
     const elapsed = previous ? Math.max(1, event.timeStamp - previous.time) : 16;
-    const speed = previous ? Math.hypot(world.x - previous.point.x, world.y - previous.point.y) * state.camera.zoom / elapsed : 0;
+    // Скорость считаем в пикселях в секунду: иначе диапазон зависел бы от
+    // частоты кадров (при 16 мс на кадр 300 px/с уже считывались за «предел»).
+    const speed = previous
+        ? Math.hypot(world.x - previous.point.x, world.y - previous.point.y) * state.camera.zoom / elapsed * 1000
+        : 0;
     state.lastBrushSample = { point: world, time: event.timeStamp };
-    return Math.max(.2, Math.min(.96, .96 - speed * .19));
+    if (event.pointerType !== 'mouse' && event.pressure > 0) {
+        return Math.max(.16, Math.min(1, event.pressure));
+    }
+    // 1200 px/с — «очень быстрый» мазок; на нём толщина доходит до минимума
+    // пресета, а медленное рисование остаётся полной толщины.
+    const value = 1 - Math.max(0, Math.min(1, speed / 1200)) * .65;
+    return Math.max(preset.pressureMin, Math.min(preset.pressureMax, value));
+}
+
+/** Давление точки штриха; у старых точек без поля p считаем полный нажим. */
+function brushPointPressure(point) {
+    const value = Number(point?.p);
+    if (!Number.isFinite(value)) return 1;
+    return Math.max(.05, Math.min(1, value));
+}
+
+/** Среднее давление штриха — переносится на результат распознавания фигуры. */
+function strokeAveragePressure(points) {
+    const list = points || [];
+    if (!list.length) return 1;
+    let sum = 0;
+    for (const point of list) sum += brushPointPressure(point);
+    return Math.round((sum / list.length) * 100) / 100;
+}
+
+/**
+ * Угол поворота в вершине (0…π).
+ * 0 — прямая линия, π/2 — резкий поворот на 90°.
+ * Считается как отклонение от прямой: угол между лучами «назад» и «вперёд»
+ * у прямой равен π, поэтому из него вычитаем π.
+ */
+function strokeCornerAngle(previous, current, next) {
+    const ax = previous.x - current.x;
+    const ay = previous.y - current.y;
+    const bx = next.x - current.x;
+    const by = next.y - current.y;
+    const a = Math.hypot(ax, ay);
+    const b = Math.hypot(bx, by);
+    if (a < 1e-6 || b < 1e-6) return 0;
+    const cosine = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (a * b)));
+    return Math.PI - Math.acos(cosine);
+}
+
+/**
+ * Адаптивное упрощение штриха: обычный RDP + возврат острых углов.
+ * RDP alone «съедает» изгибы, а здесь точки с поворотом > 35° остаются
+ * обязательными — иначе острый угол превращался бы в плавную дугу.
+ */
+function simplifyStrokePointsAdaptive(points, tolerance) {
+    const items = (points || []).map((point, index) => ({
+        index,
+        x: point.x,
+        y: point.y,
+        p: point.p
+    }));
+    if (items.length < 3) return items;
+    const corners = new Set();
+    for (let index = 1; index < items.length - 1; index++) {
+        const angle = strokeCornerAngle(items[index - 1], items[index], items[index + 1]);
+        if (angle >= .61) corners.add(index);
+    }
+    const simplified = simplifyPolylineRdp(items, Math.max(.05, Number(tolerance) || 1.2));
+    const kept = new Set(simplified.map(item => item.index));
+    corners.forEach(index => kept.add(index));
+    return items.filter(item => kept.has(item.index));
+}
+
+/**
+ * Аппроксимация штриха кубическими Bezier.
+ *
+ * На гладких участках — Catmull-Rom → Bezier (плавная линия), на острых
+ * углах — прямой сегмент (угол не замыливается). Функция чистая и
+ * детерминированная: одинаковый вход → одинаковый выход.
+ */
+function fitStrokeBezierSegments(points, tolerance = 1.2) {
+    if (!points || points.length < 2) return [];
+    const simplified = simplifyStrokePointsAdaptive(points, tolerance);
+    if (simplified.length < 2) return [];
+    const route = simplified.map(point => ({
+        x: point.x,
+        y: point.y,
+        p: brushPointPressure(point)
+    }));
+    const segments = [];
+    for (let index = 0; index < route.length - 1; index++) {
+        const from = route[index];
+        const to = route[index + 1];
+        const previous = route[index - 1] || from;
+        const next = route[index + 2] || to;
+        const corner = index > 0 ? strokeCornerAngle(previous, from, next) : 0;
+        const nextCorner = index + 2 < route.length ? strokeCornerAngle(from, to, next) : 0;
+        if (corner >= .61 || nextCorner >= .61) {
+            segments.push({ kind: 'line', from, to });
+            continue;
+        }
+        segments.push({
+            kind: 'bezier',
+            from,
+            control1: {
+                x: from.x + (to.x - previous.x) / 6,
+                y: from.y + (to.y - previous.y) / 6
+            },
+            control2: {
+                x: to.x - (next.x - from.x) / 6,
+                y: to.y - (next.y - from.y) / 6
+            },
+            to
+        });
+    }
+    return segments;
+}
+
+/** То же, но с допуском, зависящим от пресета кисти. */
+function strokeBezierSegments(points, tolerance = null) {
+    const preset = brushPresetSettings(state?.brushType);
+    const value = Number.isFinite(tolerance) ? tolerance : 1.2 * (preset.smoothing || 1);
+    return fitStrokeBezierSegments(points, value);
+}
+
+/** Семплы сегментов Bezier с интерполяцией давления. */
+function brushSegmentSamples(segments, steps = 8) {
+    const samples = [];
+    for (const segment of segments || []) {
+        if (!segment?.from || !segment?.to) continue;
+        if (segment.kind === 'line') {
+            samples.push({ x: segment.from.x, y: segment.from.y, p: segment.from.p });
+            samples.push({ x: segment.to.x, y: segment.to.y, p: segment.to.p });
+            continue;
+        }
+        for (let step = 0; step <= steps; step++) {
+            const t = step / steps;
+            const mt = 1 - t;
+            const a = mt * mt * mt;
+            const b = 3 * mt * mt * t;
+            const c = 3 * mt * t * t;
+            const d = t * t * t;
+            samples.push({
+                x: a * segment.from.x + b * segment.control1.x + c * segment.control2.x + d * segment.to.x,
+                y: a * segment.from.y + b * segment.control1.y + c * segment.control2.y + d * segment.to.y,
+                p: segment.from.p + (segment.to.p - segment.from.p) * t
+            });
+        }
+    }
+    return samples;
+}
+
+/** Множитель толщины от давления для конкретного пресета. */
+function brushPressureFactor(point, preset) {
+    const pressure = brushPointPressure(point);
+    const gamma = Math.max(.1, Number(preset.pressureGamma) || 1);
+    const shaped = Math.pow(pressure, gamma);
+    const min = Math.max(0, Math.min(1, Number(preset.pressureMin) || 0));
+    const max = Math.max(min, Math.min(1, Number(preset.pressureMax) || 1));
+    return min + (max - min) * shaped;
+}
+
+/** Есть ли в штрихе сохранённое давление (новые штрихи) —old-штрихи без него рисуем как раньше. */
+function strokeHasPressure(points) {
+    for (const point of points || []) {
+        if (Number.isFinite(Number(point?.p))) return true;
+    }
+    return false;
+}
+
+/**
+ * Контур штриха с переменной толщиной (по давлению) и сужением на концах.
+ * Возвращает Path2D — результат кэшируется по массиву точек.
+ */
+function buildBrushStrokePath(samples, maxWidth, preset) {
+    if (!samples || samples.length < 2) return null;
+    let totalLength = 0;
+    const lengths = new Float64Array(samples.length);
+    for (let index = 1; index < samples.length; index++) {
+        totalLength += Math.hypot(
+            samples[index].x - samples[index - 1].x,
+            samples[index].y - samples[index - 1].y
+        );
+        lengths[index] = totalLength;
+    }
+    if (totalLength <= 1e-6) return null;
+
+    const taperFraction = Math.max(0, Math.min(.5, Number(preset.taper) || 0));
+    const taperLength = taperFraction > 0 ? taperFraction * totalLength : 0;
+    const baseWidth = Math.max(.5, Number(maxWidth) || 1);
+    const coords = new Float32Array(samples.length * 4);
+    const radii = new Float32Array(samples.length);
+    for (let index = 0; index < samples.length; index++) {
+        const current = samples[index];
+        let factor = brushPressureFactor(current, preset);
+        if (taperLength > 0) {
+            const fromStart = lengths[index];
+            const fromEnd = totalLength - fromStart;
+            let edge = 1;
+            if (fromStart < taperLength) edge = Math.min(edge, fromStart / taperLength);
+            else if (fromEnd < taperLength) edge = Math.min(edge, fromEnd / taperLength);
+            factor *= Math.sin(Math.max(0, Math.min(1, edge)) * Math.PI / 2) * .65 + .35;
+        }
+        const radius = Math.max(.25, (baseWidth * factor) / 2);
+        radii[index] = radius;
+        const previous = samples[Math.max(0, index - 1)];
+        const next = samples[Math.min(samples.length - 1, index + 1)];
+        let dx = next.x - previous.x;
+        let dy = next.y - previous.y;
+        const length = Math.hypot(dx, dy) || 1;
+        dx /= length;
+        dy /= length;
+        coords[index * 4] = current.x - dy * radius;
+        coords[index * 4 + 1] = current.y + dx * radius;
+        coords[index * 4 + 2] = current.x + dy * radius;
+        coords[index * 4 + 3] = current.y - dx * radius;
+    }
+    const path = new Path2D();
+    path.moveTo(coords[0], coords[1]);
+    for (let index = 1; index < samples.length; index++) path.lineTo(coords[index * 4], coords[index * 4 + 1]);
+    for (let index = samples.length - 1; index >= 0; index--) path.lineTo(coords[index * 4 + 2], coords[index * 4 + 3]);
+    path.closePath();
+    // Круглые «кисти» на концах: сплошной штрих с давлением выглядит мягче,
+    // ровно как старый штрих с круглыми наконечниками.
+    const firstRadius = radii[0];
+    const lastRadius = radii[radii.length - 1];
+    if (firstRadius > .6) {
+        path.moveTo(samples[0].x + firstRadius, samples[0].y);
+        path.arc(samples[0].x, samples[0].y, firstRadius, 0, Math.PI * 2);
+    }
+    if (lastRadius > .6) {
+        const last = samples[samples.length - 1];
+        path.moveTo(last.x + lastRadius, last.y);
+        path.arc(last.x, last.y, lastRadius, 0, Math.PI * 2);
+    }
+    return path;
+}
+
+/** Кэш путей кисти: points[] → { path, softPath, samples }. */
+function brushStrokePaths(points, maxWidth, brushType) {
+    if (!points || points.length < 2) return null;
+    const first = points[0];
+    const last = points[points.length - 1];
+    const cached = brushStrokePathMemo.get(points);
+    if (cached
+        && cached.length === points.length
+        && cached.width === maxWidth
+        && cached.brush === brushType
+        && cached.firstX === first.x && cached.firstY === first.y
+        && cached.lastX === last.x && cached.lastY === last.y) {
+        return cached;
+    }
+    const preset = brushPresetSettings(brushType);
+    const segments = strokeBezierSegments(points);
+    const samples = brushSegmentSamples(segments);
+    const path = buildBrushStrokePath(samples, maxWidth, preset);
+    let softPath = null;
+    if (preset.softness > 0 && path) {
+        softPath = buildBrushStrokePath(samples, maxWidth * (1 + preset.softness), {
+            ...preset,
+            pressureMin: preset.pressureMin * .8,
+            pressureMax: preset.pressureMax,
+            taper: preset.taper
+        });
+    }
+    const entry = { length: points.length, width: maxWidth, brush: brushType, firstX: first.x, firstY: first.y, lastX: last.x, lastY: last.y, path, softPath, samples };
+    brushStrokePathMemo.set(points, entry);
+    return entry;
+}
+
+/** Детерминированное «зерно» карандаша: без Math.random, чтобы кэш и экспорт совпадали. */
+function brushGrainOffset(index) {
+    const value = Math.sin(index * 12.9898 + 78.233) * 43758.5453;
+    return (value - Math.floor(value)) * 2 - 1;
+}
+
+/**
+ * Отрисовка штриха кистью: переменная толщина по давлению, реальные
+ * пресеты (мазок/карандаш/маркер/мягкая кисть).
+ */
+function drawVariableBrushStroke(ctx, object) {
+    const points = object?.points || [];
+    if (!points.length) return;
+    const color = object.color || state.stroke || '#000000';
+    const width = Math.max(.5, Number(object.width) || Number(state.width) || 3);
+    const preset = brushPresetSettings(object.brush);
+    if (points.length === 1) {
+        ctx.save();
+        ctx.globalAlpha = preset.opacity;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(points[0].x, points[0].y, Math.max(.5, width * preset.widthScale / 2), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return;
+    }
+    const entry = brushStrokePaths(points, width, object.brush);
+    if (!entry?.path) return;
+    ctx.save();
+    ctx.globalAlpha = preset.opacity;
+    ctx.fillStyle = color;
+    if (entry.softPath) {
+        ctx.globalAlpha = preset.opacity * .45;
+        ctx.fill(entry.softPath);
+        ctx.globalAlpha = preset.opacity;
+    }
+    ctx.fill(entry.path);
+    // Зерно карандаша: редкие светлые точки поверх мазка.
+    if (preset.grain > 0 && entry.samples?.length) {
+        const radius = Math.max(.4, width * preset.widthScale * .12);
+        ctx.fillStyle = '#FFFFFF';
+        const stride = Math.max(1, Math.round(entry.samples.length / 120));
+        for (let index = 0; index < entry.samples.length; index += stride) {
+            const sample = entry.samples[index];
+            const offset = brushGrainOffset(index) * radius * 1.6;
+            ctx.globalAlpha = preset.opacity * preset.grain * .5;
+            ctx.beginPath();
+            ctx.arc(sample.x + offset, sample.y - offset, radius, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+    ctx.restore();
 }
 
 
@@ -15284,6 +16299,80 @@ function drawTextBackground(object, bounds) {
     ctx.restore();
 }
 
+const INNER_TEXT_FONT = 'Arial';
+const INNER_TEXT_DEFAULT_SIZE = 20;
+
+/** Чи може фігура містити текст усередині (2D-фігура або 3D-тіло). */
+function isInnerTextObject(object) {
+    return Boolean(object && (object.type === 'shape' || object.type === 'solid'));
+}
+
+/** Кегль внутрішнього тексту фігури у світових пікселях. */
+function innerTextSize(object) {
+    const raw = Number(object && object.innerTextSize);
+    return Number.isFinite(raw) && raw > 0 ? Math.max(6, Math.min(400, raw)) : INNER_TEXT_DEFAULT_SIZE;
+}
+
+/**
+ * Розбиває внутрішній текст фігури на рядки за шириною її рамки.
+ * Довгі слова ріжуться по літерах, щоб текст не вилазив за контур.
+ */
+function wrapInnerTextLines(text, maxWidth, measure) {
+    const widthOf = typeof measure === 'function' ? measure : line => ctx.measureText(line).width;
+    const limit = Math.max(1, Number(maxWidth) || 1);
+    const result = [];
+    for (const paragraph of String(text || '').split('\n')) {
+        if (!paragraph) { result.push(''); continue; }
+        let line = '';
+        for (const rawWord of paragraph.split(' ')) {
+            let word = rawWord;
+            const candidate = line ? `${line} ${word}` : word;
+            if (widthOf(candidate) <= limit) { line = candidate; continue; }
+            if (line) { result.push(line); line = ''; }
+            while (word && widthOf(word) > limit) {
+                let head = '';
+                for (const ch of word) {
+                    if (head && widthOf(head + ch) > limit) break;
+                    head += ch;
+                }
+                if (!head) head = word[0];
+                result.push(head);
+                word = word.slice(head.length);
+            }
+            line = word;
+        }
+        if (line) result.push(line);
+    }
+    return result;
+}
+
+/** Текст усередині фігури: після заливки/обводки, по центру її рамки. */
+function drawInnerText(object) {
+    if (!isInnerTextObject(object)) return;
+    const text = String(object.innerText || '');
+    if (!text.trim()) return;
+    if (state.textEdit && state.textEdit.id === object.id) return; // під час правки тексту його показує overlay-редактор
+    const bounds = objectBounds(object);
+    if (!bounds || !(bounds.width > 0) || !(bounds.height > 0)) return;
+    const size = innerTextSize(object);
+    const maxWidth = Math.max(1, bounds.width * 0.82);
+    const cx = bounds.x + bounds.width / 2;
+    const cy = bounds.y + bounds.height / 2;
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.fillStyle = object.color || state.stroke || '#000000';
+    ctx.font = `${size}px ${cssFontFamily(INNER_TEXT_FONT)}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lines = wrapInnerTextLines(text, maxWidth, line => ctx.measureText(line).width);
+    const step = size * 1.25;
+    const firstY = cy - step * (lines.length - 1) / 2;
+    lines.forEach((line, index) => {
+        if (line) ctx.fillText(line, cx, firstY + index * step);
+    });
+    ctx.restore();
+}
+
 function drawObjectContent(object) {
     if (object.type === 'connector') {
         drawConnector(object);
@@ -15343,7 +16432,9 @@ function drawObjectContent(object) {
         return;
     }
     if (object.type === 'solid') {
-        ctx.save(); drawSolid(object); ctx.restore(); return;
+        ctx.save(); drawSolid(object); ctx.restore();
+        drawInnerText(object);
+        return;
     }
 
     ctx.save();
@@ -15353,11 +16444,19 @@ function drawObjectContent(object) {
     const lineWidth = object.width || state.width;
     const lineColor = object.color || state.stroke;
 
-    if (object.type === 'stroke' || object.type === 'curve') {
+    if (isNodeCurve(object)) {
+        drawNodeCurve(object);
+    } else if (object.type === 'stroke' || object.type === 'curve') {
         if (lineStyle === 'calligraphy') {
             drawCalligraphyStroke(ctx, points, lineWidth, lineColor);
         } else if (lineStyle === 'wavy') {
             drawTaperedStroke(ctx, points, lineWidth, lineColor);
+        } else if (object.type === 'stroke' && object.brush && lineStyle === 'solid' && strokeHasPressure(points)) {
+            // Настоящая кисть: переменная толщина по давлению + пресет.
+            // Только для сплошного штриха: волна, каллиграфия и пунктирные
+            // стили рисуются ровно как раньше. Штрихи без данных о давлении
+            // (старые доски) тоже остаются на старом рендере.
+            drawVariableBrushStroke(ctx, object);
         } else {
             if (points.length === 1) {
                 ctx.beginPath();
@@ -15463,6 +16562,7 @@ function drawObjectContent(object) {
         }
     }
     ctx.restore();
+    if (object.type === 'shape' && object.innerText) drawInnerText(object);
 }
 
 function drawObjectSelection(object) {
@@ -15471,10 +16571,11 @@ function drawObjectSelection(object) {
         return;
     }
     ctx.save();
+    const lightCanvas = boardThemeName() === 'light';
     ctx.setLineDash([4 / state.camera.zoom, 4 / state.camera.zoom]);
-    ctx.strokeStyle = '#6366F1';
-    ctx.fillStyle = '#1E2030';
-    ctx.lineWidth = 1.3 / state.camera.zoom;
+    ctx.strokeStyle = lightCanvas ? '#4F46E5' : '#6366F1';
+    ctx.fillStyle = lightCanvas ? '#FFFFFF' : '#1E2030';
+    ctx.lineWidth = (lightCanvas ? 1.6 : 1.3) / state.camera.zoom;
     const bounds = objectBounds(object);
     if (bounds) {
         const center = objectCenter(object);
@@ -15531,11 +16632,66 @@ function drawObjectSelection(object) {
     ctx.restore();
 }
 
+/**
+ * Рамка вибору группы: одна рамка на все выделенные объекты + ручки
+ * ресайза (углы) и поворота (сверху). Во время поворота группы рамка
+ * поворачивается вместе с объектами (state.groupViewRotation).
+ */
+function drawGroupSelection() {
+    const frame = groupSelectionFrame();
+    if (!frame) return;
+    const zoom = state.camera.zoom || 1;
+    const center = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+    const angle = state.groupViewRotation || 0;
+    ctx.save();
+    const lightCanvas = boardThemeName() === 'light';
+    ctx.setLineDash([4 / zoom, 4 / zoom]);
+    ctx.strokeStyle = lightCanvas ? '#4F46E5' : '#6366F1';
+    ctx.fillStyle = lightCanvas ? '#FFFFFF' : '#1E2030';
+    ctx.lineWidth = (lightCanvas ? 1.6 : 1.3) / zoom;
+    const pad = 10 / zoom;
+    const corners = [
+        { x: frame.x - pad, y: frame.y - pad },
+        { x: frame.x + frame.width + pad, y: frame.y - pad },
+        { x: frame.x + frame.width + pad, y: frame.y + frame.height + pad },
+        { x: frame.x - pad, y: frame.y + frame.height + pad }
+    ].map(corner => rotatePoint(corner, center, angle));
+    ctx.beginPath();
+    ctx.moveTo(corners[0].x, corners[0].y);
+    for (let index = 1; index < corners.length; index++) ctx.lineTo(corners[index].x, corners[index].y);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const handleRadius = 6 / zoom;
+    corners.forEach(point => {
+        ctx.beginPath();
+        ctx.rect(point.x - handleRadius, point.y - handleRadius, handleRadius * 2, handleRadius * 2);
+        ctx.fill();
+        ctx.stroke();
+    });
+    // Ручка повороту є в усіх типів об'єктів — так менше шансів «схопити» не той елемент.
+    const rotationHandle = rotatePoint({ x: center.x, y: frame.y - 28 / zoom }, center, angle);
+    const topHandle = rotatePoint({ x: center.x, y: frame.y - pad }, center, angle);
+    ctx.beginPath();
+    ctx.moveTo(topHandle.x, topHandle.y);
+    ctx.lineTo(rotationHandle.x, rotationHandle.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(rotationHandle.x, rotationHandle.y, 8 / zoom, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+}
+
 function drawSelection() {
     // Точки деформації видно лише у виділеного об'єкта (drawObjectSelection).
     // У режимі «З'єднання» додатково показуємо всі якорі об'єкта під курсором.
     drawConnectorHover();
-    if (state.selectedIds.size) {
+    if (state.selectedIds.size > 1) {
+        // Один вибір — одна рамка на всю групу: рамки кожного об'єкта
+        // перекривали б одна одну й не давали тягнути групу цілком.
+        drawGroupSelection();
+    } else if (state.selectedIds.size) {
         // Рамка й ручки стоять трохи назовні від об'єкта — беремо запас.
         const view = currentViewWorldRect();
         const selectionPadding = 64 / (state.camera.zoom || 1);
@@ -15551,9 +16707,10 @@ function drawSelection() {
     }
     if (state.boxSelect) {
         ctx.save();
-        ctx.strokeStyle = '#6366F1';
-        ctx.fillStyle = 'rgba(99, 102, 241, 0.12)';
-        ctx.lineWidth = 1 / state.camera.zoom;
+        const lightCanvas = boardThemeName() === 'light';
+        ctx.strokeStyle = lightCanvas ? '#4F46E5' : '#6366F1';
+        ctx.fillStyle = lightCanvas ? 'rgba(67, 81, 199, 0.10)' : 'rgba(99, 102, 241, 0.12)';
+        ctx.lineWidth = (lightCanvas ? 1.4 : 1) / state.camera.zoom;
         ctx.setLineDash([5 / state.camera.zoom, 4 / state.camera.zoom]);
 
         const x = Math.min(state.boxSelect.start.x, state.boxSelect.current.x);
@@ -15567,9 +16724,10 @@ function drawSelection() {
     }
     if (state.lasso?.points.length > 1) {
         ctx.save();
-        ctx.strokeStyle = '#6366F1';
-        ctx.fillStyle = 'rgba(99, 102, 241, 0.15)';
-        ctx.lineWidth = 1 / state.camera.zoom;
+        const lightCanvas = boardThemeName() === 'light';
+        ctx.strokeStyle = lightCanvas ? '#4F46E5' : '#6366F1';
+        ctx.fillStyle = lightCanvas ? 'rgba(67, 81, 199, 0.12)' : 'rgba(99, 102, 241, 0.15)';
+        ctx.lineWidth = (lightCanvas ? 1.4 : 1) / state.camera.zoom;
         ctx.setLineDash([5 / state.camera.zoom, 4 / state.camera.zoom]);
         ctx.beginPath();
         ctx.moveTo(state.lasso.points[0].x, state.lasso.points[0].y);
@@ -15579,6 +16737,9 @@ function drawSelection() {
         ctx.stroke();
         ctx.restore();
     }
+    // Напрямні прив'язки — поверх рамок вибору: їх видно одразу, що до чого
+    // прилип об'єкт.
+    drawAlignmentGuides();
 }
 
 function drawArcGuide() {
@@ -16103,6 +17264,33 @@ function updateInlineTextEditor() {
     const object = findObjectById(state.textEdit.id)?.object;
     if (!object) { state.textEdit = null; editor.hidden = true; return; }
     const zoom = state.camera.zoom;
+    if (isInnerTextObject(object)) {
+        const bounds = objectBounds(object);
+        if (!bounds) { editor.hidden = true; return; }
+        const size = innerTextSize(object);
+        const step = size * 1.25;
+        const cx = bounds.x + bounds.width / 2;
+        const cy = bounds.y + bounds.height / 2;
+        editor.hidden = false;
+        editor.classList.add('canvas-inner-text-editor');
+        editor.style.left = `${cx * zoom + state.camera.x}px`;
+        editor.style.top = `${cy * zoom + state.camera.y}px`;
+        editor.style.width = `${Math.max(40, bounds.width * 0.82) * zoom}px`;
+        editor.style.minWidth = '0px';
+        editor.style.whiteSpace = 'pre-wrap';
+        editor.style.minHeight = `${step * zoom}px`;
+        editor.style.font = `${size * zoom}px ${cssFontFamily(INNER_TEXT_FONT)}`;
+        editor.style.color = object.color || state.stroke || '#000000';
+        editor.style.textAlign = 'center';
+        editor.style.lineHeight = `${step * zoom}px`;
+        editor.style.boxShadow = 'none';
+        editor.style.borderRadius = '0';
+        editor.style.paddingTop = '0';
+        editor.style.transform = `translate(-50%, -50%) rotate(${object.rotation || 0}rad)`;
+        editor.style.transformOrigin = 'center center';
+        return;
+    }
+    editor.classList.remove('canvas-inner-text-editor');
     const step = textLineStep(object) * zoom;
     const fontSize = textRenderSize(object) * zoom;
     const fontFamily = textFontFamily(object);
@@ -16361,17 +17549,25 @@ function syncTextEditorEmoji() {
 
 function beginTextEdit(object, isNew = false) {
     if (connectorLabelEdit) finishConnectorLabelEdit(false);
-    state.textEdit = { id: object.id, isNew, originalText: object.text || '', originalWidth: Math.max(1, Number(object.width) || 240) };
+    const inner = isInnerTextObject(object);
+    if (inner && !(Number(object.innerTextSize) > 0)) object.innerTextSize = INNER_TEXT_DEFAULT_SIZE;
+    const sourceText = inner ? (object.innerText || '') : (object.text || '');
+    state.textEdit = {
+        id: object.id, isNew, inner,
+        originalText: sourceText,
+        originalWidth: Math.max(1, Number(object.width) || 240),
+        originalInnerSize: inner ? object.innerTextSize : undefined
+    };
     state.selected = object.id;
     state.selectedIds = new Set([object.id]);
     state.inspectorMode = 'Свойства';
     $('.app-shell').classList.add('inspector-open');
     if ($('#layers-view')) $('#layers-view').hidden = true;
     if ($('#properties-view')) $('#properties-view').hidden = false;
-    if ($('#text-properties')) $('#text-properties').hidden = false;
+    if ($('#text-properties')) $('#text-properties').hidden = inner;
     if ($('#graph-editor')) $('#graph-editor').hidden = true;
     if ($('#text-editor')) {
-        $('#text-editor').textContent = object.text || '';
+        $('#text-editor').textContent = sourceText;
         $('#text-editor').dataset.placeholder = t('Введите текст');
         // Эмодзи в редакторе — те же картинки Apple, что и на холсте: иначе при
         // входе в правку смайлик «менял вид» на системный глиф.
@@ -16471,9 +17667,15 @@ function finishTextEdit(cancel = false) {
     if (entry) {
         if (cancel && editing.isNew) {
             entry.layer.objects = entry.layer.objects.filter(object => object.id !== editing.id);
+        } else if (cancel && editing.inner) {
+            entry.object.innerText = editing.originalText;
+            if (editing.originalInnerSize === undefined) delete entry.object.innerTextSize;
+            else entry.object.innerTextSize = editing.originalInnerSize;
         } else if (cancel) {
             entry.object.text = editing.originalText;
             entry.object.width = editing.originalWidth;
+        } else if (editing.inner && $('#text-editor')) {
+            entry.object.innerText = textEditorPlainText().replace(/\n$/, '');
         } else if ($('#text-editor')) {
             // Текст вместе с символами за картинками-эмодзи: innerText
             // содержимое <img> не видит.
@@ -16502,6 +17704,14 @@ if ($('#text-editor')) {
         const entry = findObjectById(state.textEdit?.id);
         if (entry) {
             const object = entry.object;
+            if (state.textEdit?.inner) {
+                object.innerText = textEditorPlainText();
+                invalidateObjectBounds(object);
+                updateInlineTextEditor();
+                redraw();
+                if (keepTextCaretInView()) redraw();
+                return;
+            }
             // Картинки-эмодзи не видны в innerText — читаем текст вместе
             // с символами за картинками.
             object.text = textEditorPlainText();
@@ -16521,7 +17731,15 @@ if ($('#text-editor')) {
     });
     $('#text-editor').addEventListener('keydown', event => {
         // Esc лише виходить із редагування, не втрачаючи набраний текст.
-        if (event.key === 'Escape') { event.preventDefault(); finishTextEdit(false); }
+        if (event.key === 'Escape') { event.preventDefault(); finishTextEdit(false); return; }
+        if (state.textEdit?.inner) {
+            // Текст усередині фігури: Enter зберігає, Shift+Enter — новий рядок.
+            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                finishTextEdit(false);
+            }
+            return;
+        }
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); finishTextEdit(false); }
     });
     // После композиции IME дооформляем эмодзи картинками Apple.
@@ -16683,10 +17901,19 @@ function pointerDown(event) {
         beginTextEdit(object, true);
         return;
     }
-    if (state.tool === 'polyline') {
+    if (state.tool === 'polyline' || state.tool === 'curve') {
         if (!state.polyline) {
             remember();
-            state.polyline = { id: makeId(), type: 'polyline', points: [world], closed: false, ...styleOptions() };
+            // Запам'ятовуємо глибину історії: Esc має прибрати саме свій запис,
+            // а не чужий, якщо під час малювання встигла статися інша правка.
+            state.polylineUndoDepth = undoStack.length;
+            state.polyline = {
+                id: makeId(),
+                type: state.tool === 'curve' ? 'curve' : 'polyline',
+                points: [world],
+                closed: false,
+                ...styleOptions()
+            };
         } else {
             const lastPoint = state.polyline.points.at(-1);
             const repeated = performance.now() - state.polylineClickAt < 450 && Math.hypot(world.x - lastPoint.x, world.y - lastPoint.y) <= 2 / state.camera.zoom;
@@ -16766,13 +17993,16 @@ function pointerDown(event) {
     if (state.tool === 'select') {
         if (event.detail >= 2) {
             const doubleClickHit = findObjectAt(world);
-            if (doubleClickHit?.object.type === 'text') { event.preventDefault(); beginTextEdit(doubleClickHit.object); return; }
+            if (doubleClickHit?.object.type === 'text' || isInnerTextObject(doubleClickHit?.object)) { event.preventDefault(); beginTextEdit(doubleClickHit.object); return; }
             if (doubleClickHit?.object.type === 'video') { event.preventDefault(); toggleInlineVideo(doubleClickHit.object); return; }
         }
         const primarySelected = state.selectedIds.size === 1 && state.selected === [...state.selectedIds][0];
         const connectorHandle = primarySelected ? findConnectorEndpointHandle(world) : null;
         const deformHandle = primarySelected ? findDeformHandle(world) : null;
         const transformHandle = primarySelected ? getTransformHandle(world) : null;
+        // Групова рамка: перевіряється раніше за попадання по об'єкту, інакше
+        // кут групи не вдалося б схопити — під рамкою лежать самі об'єкти.
+        const groupHandle = state.selectedIds.size > 1 ? getGroupTransformHandle(world) : null;
         if (connectorHandle) {
             remember();
             state.connectorHover = null;
@@ -16803,6 +18033,19 @@ function pointerDown(event) {
             const target = findObjectById(deformHandle.objectId);
             const object = target?.object;
             if (object && !object.locked) {
+                // Alt+клик по вузлу кривої/полілінії — видалити вузол.
+                // Мінімум два вузли лишаються, інакше крива зникла б зовсім.
+                if (event.altKey && !event.ctrlKey
+                    && deformHandle.kind === 'vertex'
+                    && (object.type === 'polyline' || isNodeCurve(object))
+                    && (object.points || []).length > 2) {
+                    remember();
+                    state.dragMode = null;
+                    removeDeformVertex(object, deformHandle.index);
+                    updatePanels();
+                    redraw();
+                    return;
+                }
                 remember();
                 // Ручка 3D-вершини до першої правки приходить із тимчасового
                 // mesh. Фіксуємо mesh (і запікаємо поворот), поки індекс
@@ -16822,7 +18065,7 @@ function pointerDown(event) {
                 const attachedConnectors = connectorsAttachedTo(object.id);
                 if (deformHandle.curved) {
                     if (deformHandle.role === 'center') {
-                        state.dragMode = { kind: 'move', objectId: object.id, object, last: world, connectors: attachedConnectors };
+                        state.dragMode = { kind: 'move', objectId: object.id, object, last: world, origin: { x: world.x, y: world.y }, applied: { x: 0, y: 0 }, connectors: attachedConnectors };
                     } else {
                         state.dragMode = {
                             kind: 'curved-solid',
@@ -16837,7 +18080,7 @@ function pointerDown(event) {
                 } else if (deformHandle.kind === 'center') {
                     // Центр кола/еліпса/дуги — це ручка переміщення: геометрія
                     // (радіус/півосі) не змінюється, об'єкт їде за курсором.
-                    state.dragMode = { kind: 'move', objectId: object.id, object, last: world, connectors: attachedConnectors };
+                    state.dragMode = { kind: 'move', objectId: object.id, object, last: world, origin: { x: world.x, y: world.y }, applied: { x: 0, y: 0 }, connectors: attachedConnectors };
                 } else if (deformHandle.kind === 'vertex') {
                     state.dragMode = { kind: 'vertex', objectId: object.id, object, index: deformHandle.index, center, connectors: attachedConnectors };
                 } else if (deformHandle.kind === 'axis' || deformHandle.kind === 'radius') {
@@ -16855,9 +18098,43 @@ function pointerDown(event) {
                     ? { kind: 'rotate', objectId: selected.id, object: selected, original: structuredClone(selected), startAngle: Math.atan2(world.y - objectCenter(selected).y, world.x - objectCenter(selected).x) }
                     : { kind: 'resize', objectId: selected.id, object: selected, original: structuredClone(selected), corner: transformHandle.corner, edge: transformHandle.edge };
             }
+        } else if (groupHandle) {
+            const entries = selectedEntries().filter(entry => !entry.object.locked);
+            const frame = selectionFrameBounds();
+            if (entries.length > 1 && frame) {
+                remember();
+                const objects = entries.map(entry => entry.object);
+                const originals = objects.map(object => structuredClone(object));
+                if (groupHandle.kind === 'rotate') {
+                    const center = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+                    state.dragMode = {
+                        kind: 'group-rotate',
+                        objects,
+                        originals,
+                        frame,
+                        viewFrame: frame,
+                        center,
+                        startAngle: Math.atan2(world.y - center.y, world.x - center.x)
+                    };
+                } else {
+                    state.dragMode = {
+                        kind: 'group-resize',
+                        objects,
+                        originals,
+                        frame,
+                        viewFrame: frame,
+                        corner: groupHandle.corner
+                    };
+                }
+                state.groupViewRotation = 0;
+                try { canvas.setPointerCapture(event.pointerId); } catch (error) { /* noop */ }
+                updatePanels();
+                redraw();
+                return;
+            }
         } else {
             const hit = findObjectAt(world);
-            if (hit?.object.type === 'text' && event.detail >= 2) {
+            if (hit?.object && (hit.object.type === 'text' || isInnerTextObject(hit.object)) && event.detail >= 2) {
                 beginTextEdit(hit.object);
                 return;
             }
@@ -16891,13 +18168,22 @@ function pointerDown(event) {
             const groupObjects = hit ? groupIdsFor(hit.object) : [];
             const groupSelected = hit && groupObjects.every(id => state.selectedIds.has(id));
 
-            // Shift+клик по вже вибраному об'єкту/групі прибирає його з вибору
+            // Shift+клик по вже вибраному об'єкту/групі прибирає його з вибору.
+            // Але Shift+перетягування має рухати об'єкт, тому зняття вибору
+            // відкладаємо до pointerUp: якщо указатель зрушився — це drag,
+            // а не клік (вибір лишається, об'єкт їде).
             if (hit && event.shiftKey && groupSelected) {
-                groupObjects.forEach(id => state.selectedIds.delete(id));
-                if (state.selected && !state.selectedIds.has(state.selected)) {
-                    state.selected = [...state.selectedIds].at(-1) || null;
-                }
-                state.dragMode = null;
+                const entries = entriesByIds(groupObjects);
+                state.dragMode = {
+                    kind: 'deselect-pending',
+                    ids: groupObjects,
+                    objects: entries.map(entry => entry.object),
+                    entries,
+                    last: world,
+                    origin: { x: world.x, y: world.y },
+                    applied: { x: 0, y: 0 },
+                    duplicateOnMove: event.altKey && event.ctrlKey && entries.some(entry => !entry.object.locked)
+                };
                 updatePanels();
                 redraw();
                 return;
@@ -16912,7 +18198,9 @@ function pointerDown(event) {
                     objects: entries.map(entry => entry.object),
                     entries,
                     last: world,
-                    duplicateOnMove: event.altKey && entries.some(entry => !entry.object.locked)
+                    origin: { x: world.x, y: world.y },
+                    applied: { x: 0, y: 0 },
+                    duplicateOnMove: event.altKey && event.ctrlKey && entries.some(entry => !entry.object.locked)
                 };
             } else if (hit) {
                 if (!event.shiftKey) state.selectedIds.clear();
@@ -16935,7 +18223,9 @@ function pointerDown(event) {
                     objects: entries.map(entry => entry.object),
                     entries,
                     last: world,
-                    duplicateOnMove: event.altKey && entries.some(entry => !entry.object.locked)
+                    origin: { x: world.x, y: world.y },
+                    applied: { x: 0, y: 0 },
+                    duplicateOnMove: event.altKey && event.ctrlKey && entries.some(entry => !entry.object.locked)
                 };
             } else {
                 if (!event.shiftKey) { state.selectedIds.clear(); state.selected = null; }
@@ -16956,13 +18246,13 @@ function pointerDown(event) {
     }
 
     remember();
-    if (state.tool === 'pen' || state.tool === 'curve') {
+    if (state.tool === 'pen') {
         state.lastBrushSample = null;
         state.draft = {
             id: makeId(),
-            type: state.tool === 'pen' ? 'stroke' : 'curve',
+            type: 'stroke',
             brush: state.brushType,
-            points: [{ x: Math.round(world.x * 100) / 100, y: Math.round(world.y * 100) / 100 }],
+            points: [{ x: Math.round(world.x * 100) / 100, y: Math.round(world.y * 100) / 100, p: 1 }],
             ...styleOptions()
         };
     } else if (state.tool === 'line') {
@@ -16982,16 +18272,19 @@ function pointerDown(event) {
     }
 }
 
-function appendStrokePoint(world) {
+function appendStrokePoint(world, pressure = null) {
     const points = state.draft?.points;
     if (!points?.length) return;
     const lastPoint = points[points.length - 1];
     // Порог 0.8 px + округление до 0.01 — визуально не отличить,
-    // JSON в 2–3 раза меньше. pressure не сохраняем (в рендере не используется).
+    // JSON в 2–3 раза меньше. Давление (p) сохраняем: по нему считается
+    // переменная толщина мазка, поэтому оно должно пережить сохранение доски.
     if (Math.hypot(world.x - lastPoint.x, world.y - lastPoint.y) >= 0.8 / state.camera.zoom) {
+        const value = Number.isFinite(pressure) ? Math.max(.05, Math.min(1, pressure)) : 1;
         points.push({
             x: Math.round(world.x * 100) / 100,
-            y: Math.round(world.y * 100) / 100
+            y: Math.round(world.y * 100) / 100,
+            p: Math.round(value * 100) / 100
         });
     }
 }
@@ -17010,11 +18303,13 @@ function appendPointerStrokeSamples(event, fallbackWorld) {
         for (const sample of coalesced) {
             const screen = eventScreenPoint(sample, bounds);
             const world = screenToWorld(screen.x, screen.y);
-            appendStrokePoint(world);
+            // Давление считаем по каждому coalesced-сэмплу: у стилуса оно
+            // реальное, у мыши — обратная зависимость от скорости.
+            appendStrokePoint(world, brushPressure(sample, world));
         }
         return;
     }
-    appendStrokePoint(fallbackWorld);
+    appendStrokePoint(fallbackWorld, brushPressure(event, fallbackWorld));
 }
 
 function pointerMove(event) {
@@ -17092,7 +18387,7 @@ function pointerMove(event) {
     else if (state.dragMode?.kind === 'draw' && state.draft) {
         if (state.draft.type === 'stroke' || state.draft.type === 'curve') {
             appendPointerStrokeSamples(event, world);
-        } else updateDraft(world, event.shiftKey);
+        } else updateDraft(world, event.shiftKey, event.altKey && !event.ctrlKey);
     }
     else if (state.dragMode?.kind === 'vertex' || state.dragMode?.kind === 'curved-solid') {
         const object = state.dragMode.object || findObjectById(state.dragMode.objectId)?.object;
@@ -17140,9 +18435,9 @@ function pointerMove(event) {
             }
             const previousConnectorBounds = state.dragMode.connectorBounds;
             const before = getExportObjectBounds(object, dirtyPad);
-            const dx = world.x - state.dragMode.last.x;
-            const dy = world.y - state.dragMode.last.y;
-            moveObject(object, dx, dy);
+            const { x: dx, y: dy } = moveConstraintOffset(state.dragMode, world, event);
+            const aligned = applyMoveAlignment(state.dragMode, dx, dy, event);
+            moveObject(object, aligned.dx, aligned.dy);
             state.dragMode.last = world;
             const after = getExportObjectBounds(object, dirtyPad);
             if (before && after) dirtyRect = unionWorldRects(before, after);
@@ -17158,14 +18453,29 @@ function pointerMove(event) {
                 clearObjectIndex();
             }
         }
-    } else if (state.dragMode?.kind === 'move-group') {
-        const dx = world.x - state.dragMode.last.x;
-        const dy = world.y - state.dragMode.last.y;
+    } else if (state.dragMode?.kind === 'move-group' || state.dragMode?.kind === 'deselect-pending') {
+        const rawDx = world.x - state.dragMode.last.x;
+        const rawDy = world.y - state.dragMode.last.y;
+        if (state.dragMode.kind === 'deselect-pending') {
+            // Поки указатель не сдвинулся — это ещё клик (снятие выбора).
+            // Сдвинулся — значит перетаскивание: переводим жест в перемещение.
+            const travel = Math.hypot(rawDx, rawDy) * (state.camera.zoom || 1);
+            if (travel <= 3) {
+                state.dragMode.last = world;
+                return;
+            }
+            state.dragMode.kind = 'move-group';
+            const entries = selectedEntries();
+            state.dragMode.ids = [...state.selectedIds];
+            state.dragMode.objects = entries.map(entry => entry.object);
+            state.dragMode.entries = entries;
+        }
         if (!state.dragMode.objects) {
             state.dragMode.objects = entriesByIds(state.dragMode.ids || [...state.selectedIds]).map(entry => entry.object);
         }
-        // Alt+drag: копія створюється в момент першого зсуву і далі тягнеться вже вона
-        if (state.dragMode.duplicateOnMove && (dx || dy)) {
+        // Ctrl+Alt+drag: копія створюється в момент першого зсуву і далі тягнеться вже вона
+        // (простий Alt тепер — привязка до геометрії, см. applyMoveAlignment).
+        if (state.dragMode.duplicateOnMove && (rawDx || rawDy)) {
             const sourceEntries = state.dragMode.entries?.length
                 ? state.dragMode.entries
                 : entriesByIds(state.dragMode.ids || [...state.selectedIds]);
@@ -17176,8 +18486,10 @@ function pointerMove(event) {
             state.selected = [...state.selectedIds].at(-1) || null;
             updatePanels();
         }
+        const { x: dx, y: dy } = moveConstraintOffset(state.dragMode, world, event);
+        const aligned = applyMoveAlignment(state.dragMode, dx, dy, event);
         for (const object of state.dragMode.objects) {
-            if (object && !object.locked) moveObject(object, dx, dy);
+            if (object && !object.locked) moveObject(object, aligned.dx, aligned.dy);
         }
         state.dragMode.last = world;
     } else if (state.dragMode?.kind === 'unitCircleAngle') {
@@ -17195,6 +18507,18 @@ function pointerMove(event) {
     } else if (state.dragMode?.kind === 'resize') {
         const object = state.dragMode.object || findObjectById(state.dragMode.objectId)?.object;
         if (object && !object.locked) resizeObjectFromHandle(object, state.dragMode.original, world, state.dragMode.corner, event.shiftKey, state.dragMode.edge);
+    } else if (state.dragMode?.kind === 'group-resize') {
+        const drag = state.dragMode;
+        // Масштаб всегда считается от исходной рамки (drag.frame), иначе
+        // коэффициент накапливался бы от кадра к кадру.
+        const nextFrame = applyGroupResize(drag.objects, drag.originals, drag.frame, drag.corner, world, event.shiftKey);
+        if (nextFrame) drag.viewFrame = nextFrame;
+    } else if (state.dragMode?.kind === 'group-rotate') {
+        const drag = state.dragMode;
+        const angle = Math.atan2(world.y - drag.center.y, world.x - drag.center.x) - drag.startAngle;
+        // Рамка группы поворачивается вместе с объектами, пока идёт жест.
+        state.groupViewRotation = angle;
+        applyGroupRotate(drag.objects, drag.originals, drag.center, angle);
     } else if (state.dragMode?.kind === 'rotate') {
         const object = state.dragMode.object || findObjectById(state.dragMode.objectId)?.object;
         if (object && !object.locked) {
@@ -17274,8 +18598,7 @@ function pointerUp(event) {
             const target = connectorSnapTarget(world);
             connector.to = connectorEndpointForTarget(target, world);
         }
-        const from = connectorEndpointResolved(connector.from);
-        const to = connectorEndpointResolved(connector.to);
+        const { from, to } = connectorResolveEndpoints(connector);
         const distance = from && to ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
         if (distance >= 6 / state.camera.zoom && from && to) {
             normalizeConnectorEndpoints(connector);
@@ -17323,6 +18646,17 @@ function pointerUp(event) {
         state.boxSelect = null;
         updatePanels();
     }
+    if (state.dragMode?.kind === 'deselect-pending') {
+        // Shift+клик (без перемещения) по уже выбранному объекту/группе —
+        // снимает выделение. Если указатель двигался, жест уже стал
+        // перемещением и сюда не доходит.
+        (state.dragMode.ids || []).forEach(id => state.selectedIds.delete(id));
+        if (state.selected && !state.selectedIds.has(state.selected)) {
+            state.selected = [...state.selectedIds].at(-1) || null;
+        }
+        updatePanels();
+        redraw();
+    }
     // Після перетягування рукописний текст «прилипає» до найближчої лінійки зошита
     if (state.dragMode?.kind === 'move' || state.dragMode?.kind === 'move-group') {
         const moved = state.dragMode.kind === 'move'
@@ -17336,10 +18670,16 @@ function pointerUp(event) {
         state.connectorHover = null;
         state.connectorHoverKey = '';
     }
-    if (state.dragMode?.kind === 'erase' || state.dragMode?.kind === 'move' || state.dragMode?.kind === 'move-group' || state.dragMode?.kind === 'vertex' || state.dragMode?.kind === 'curved-solid' || state.dragMode?.kind === 'resize' || state.dragMode?.kind === 'rotate' || state.dragMode?.kind === 'connector-end' || state.dragMode?.kind === 'connector-waypoint' || state.dragMode?.kind === 'unitCircleAngle') {
+    if (state.dragMode?.kind === 'erase' || state.dragMode?.kind === 'move' || state.dragMode?.kind === 'move-group' || state.dragMode?.kind === 'vertex' || state.dragMode?.kind === 'curved-solid' || state.dragMode?.kind === 'resize' || state.dragMode?.kind === 'rotate' || state.dragMode?.kind === 'group-resize' || state.dragMode?.kind === 'group-rotate' || state.dragMode?.kind === 'connector-end' || state.dragMode?.kind === 'connector-waypoint' || state.dragMode?.kind === 'unitCircleAngle') {
         updatePanels();
         shouldSave = true;
     }
+    // Поворот группы закончен: рамка снова считается по новым границам.
+    if (state.dragMode?.kind === 'group-resize' || state.dragMode?.kind === 'group-rotate') {
+        state.groupViewRotation = 0;
+    }
+    // Направляющие привязки живут только во время перетаскивания.
+    state.alignGuides = [];
     state.dragMode = null;
     if (event && canvas && canvas.hasPointerCapture && canvas.hasPointerCapture(event.pointerId)) {
         try { canvas.releasePointerCapture(event.pointerId); } catch (e) {}
@@ -17756,7 +19096,8 @@ function recognizePenShape(draft, points, zoom) {
         type: 'polyline',
         points: vertices.map(point => ({
             x: Math.round(point.x * 10) / 10,
-            y: Math.round(point.y * 10) / 10
+            y: Math.round(point.y * 10) / 10,
+            p: strokeAveragePressure(points)
         })),
         closed: true,
         color: draft.color,
@@ -17791,7 +19132,7 @@ function syncPenAssistControls() {
     if ($('#pen-assist-divider')) $('#pen-assist-divider').hidden = !visible;
 }
 
-function updateDraft(world, shiftKey) {
+function updateDraft(world, shiftKey, altKey) {
     const object = state.draft;
 
     // Эмодзи всегда квадратный: рамка растёт от точки нажатия по большей стороне.
@@ -17811,6 +19152,13 @@ function updateDraft(world, shiftKey) {
     let end = world;
 
     if (object.type === 'line' && shiftKey) end = snapEndpoint(start, end);
+
+    // Alt: кінець лінії притягується до найближчого якоря об'єкта.
+    // Якір важливіший за кут 15°: спершу кут (Shift), потім якорь (Alt).
+    if (object.type === 'line' && altKey) {
+        const anchor = snapPointToObjectAnchor(end, SNAP_ANCHOR_SCREEN_PX / (state.camera.zoom || 1), new Set());
+        if (anchor) end = { x: anchor.x, y: anchor.y };
+    }
 
     if (object.type === 'solid' && shiftKey) {
         const dx = world.x - start.x;
@@ -17909,20 +19257,303 @@ function finishArc() {
     redraw();
 }
 
+/** Шаг привязки направления линии, градусы. */
+const SNAP_ANGLE_STEP_DEG = 15;
+
 function snapEndpoint(start, end) {
     const dx = end.x - start.x;
     const dy = end.y - start.y;
     const angle = Math.atan2(dy, dx);
     const length = Math.hypot(dx, dy);
-    const degrees = [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
-    let closest = 0;
-    let smallest = Infinity;
-    for (const degree of degrees) {
-        const candidate = degree * Math.PI / 180;
-        const difference = Math.abs(Math.atan2(Math.sin(angle - candidate), Math.cos(angle - candidate)));
-        if (difference < smallest) { smallest = difference; closest = candidate; }
-    }
+    // Кратные 15°: 0, 15, 30, …, 345. Шаг мельче, чем у старого списка
+    // (30/45/60…), поэтому линия ложится почти куда угодно.
+    // Константа продублирована числом здесь намеренно: функцию достают из
+    // файла поимённо (тесты, отладка) — она должна работать сама по себе.
+    const steps = Math.round(360 / 15);
+    const index = Math.round(angle / (Math.PI * 2) * steps);
+    const closest = (index / steps) * Math.PI * 2;
     return { x: start.x + Math.cos(closest) * length, y: start.y + Math.sin(closest) * length };
+}
+
+/** Допуск привязки к краям/центрам других объектов, px на экране. */
+const SNAP_ALIGN_SCREEN_PX = 7;
+/** Допуск привязки к якорю объекта, px на экране. */
+const SNAP_ANCHOR_SCREEN_PX = 10;
+
+/**
+ * Привязка рамки перемещаемых объектов к геометрии других объектов.
+ *
+ * movingBounds — рамка ПОСЛЕ текущего смещения (куда объект встал).
+ * excludeIds — id самих перемещаемых объектов (их не цепляем).
+ * tolerance — допуск в мировых единицах (обычно 7 / zoom).
+ *
+ * Возвращает коррекцию { dx, dy } и список направляющих. Выравниваются края
+ * (левый/правый, верхний/нижний) и центры. null — если целей рядом нет.
+ */
+function snapSelectionToObjects(movingBounds, excludeIds, tolerance) {
+    if (!movingBounds) return null;
+    const excluded = excludeIds instanceof Set ? excludeIds : new Set(excludeIds || []);
+    const limit = Number(tolerance);
+    if (!Number.isFinite(limit) || limit <= 0) return null;
+
+    const targets = [];
+    for (const layer of state.layers || []) {
+        if (!layer.visible) continue;
+        for (const object of layer.objects || []) {
+            if (!object || excluded.has(object.id)) continue;
+            const bounds = objectBounds(object);
+            if (!bounds) continue;
+            // Объект с испорченными координатами (NaN) не может быть целью:
+            // иначе смещение привязки тоже станет NaN и испортит перемещаемый объект.
+            if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) continue;
+            targets.push(bounds);
+        }
+    }
+    if (!targets.length) return null;
+
+    const moving = {
+        left: movingBounds.x,
+        centerX: movingBounds.x + movingBounds.width / 2,
+        right: movingBounds.x + movingBounds.width,
+        top: movingBounds.y,
+        centerY: movingBounds.y + movingBounds.height / 2,
+        bottom: movingBounds.y + movingBounds.height
+    };
+    // Пары краёв: [край перемещаемого, край цели, это центр?]
+    const xPairs = [
+        ['left', 'left', false], ['left', 'right', false],
+        ['right', 'right', false], ['right', 'left', false],
+        ['centerX', 'centerX', true]
+    ];
+    const yPairs = [
+        ['top', 'top', false], ['top', 'bottom', false],
+        ['bottom', 'bottom', false], ['bottom', 'top', false],
+        ['centerY', 'centerY', true]
+    ];
+
+    let bestX = null;
+    let bestY = null;
+    for (const box of targets) {
+        const other = {
+            left: box.x,
+            centerX: box.x + box.width / 2,
+            right: box.x + box.width,
+            top: box.y,
+            centerY: box.y + box.height / 2,
+            bottom: box.y + box.height
+        };
+        for (const [movingKey, targetKey, isCenter] of xPairs) {
+            const delta = other[targetKey] - moving[movingKey];
+            if (Math.abs(delta) > limit) continue;
+            // При равных отступах важнее совпадение краёв: когда объекты
+            // совпали и по краям, и по центру, пользователь выравнивал именно
+            // края — направляющая по центру сбивала бы с толку.
+            if (!bestX
+                || Math.abs(delta) < Math.abs(bestX.delta) - 1e-9
+                || (Math.abs(delta) <= Math.abs(bestX.delta) + 1e-9 && !isCenter && bestX.isCenter)) {
+                bestX = { delta, position: other[targetKey], isCenter, box };
+            }
+        }
+        for (const [movingKey, targetKey, isCenter] of yPairs) {
+            const delta = other[targetKey] - moving[movingKey];
+            if (Math.abs(delta) > limit) continue;
+            if (!bestY
+                || Math.abs(delta) < Math.abs(bestY.delta) - 1e-9
+                || (Math.abs(delta) <= Math.abs(bestY.delta) + 1e-9 && !isCenter && bestY.isCenter)) {
+                bestY = { delta, position: other[targetKey], isCenter, box };
+            }
+        }
+    }
+    if (!bestX && !bestY) return null;
+
+    const guides = [];
+    if (bestX) {
+        guides.push({
+            kind: 'v',
+            position: bestX.position,
+            from: Math.min(moving.top, bestX.box.y),
+            to: Math.max(moving.bottom, bestX.box.y + bestX.box.height),
+            center: bestX.isCenter
+        });
+    }
+    if (bestY) {
+        guides.push({
+            kind: 'h',
+            position: bestY.position,
+            from: Math.min(moving.left, bestY.box.x),
+            to: Math.max(moving.right, bestY.box.x + bestY.box.width),
+            center: bestY.isCenter
+        });
+    }
+    return { dx: bestX ? bestX.delta : 0, dy: bestY ? bestY.delta : 0, guides };
+}
+
+/**
+ * Ближайший якорь объекта к точке (в мировых координатах).
+ *
+ * Якоря берутся из getObjectAnchorPoints (локальные координаты объекта) и
+ * переводятся в мир через objectPointToWorld — так же, как работают якоря
+ * коннекторов.
+ */
+function snapPointToObjectAnchor(point, tolerance, excludeIds) {
+    if (!point) return null;
+    const excluded = excludeIds instanceof Set ? excludeIds : new Set(excludeIds || []);
+    const limit = Number(tolerance);
+    if (!Number.isFinite(limit) || limit <= 0) return null;
+    const zoom = state.camera.zoom || 1;
+    let best = null;
+    for (const layer of state.layers || []) {
+        if (!layer.visible) continue;
+        for (const object of layer.objects || []) {
+            if (!object || excluded.has(object.id)) continue;
+            // Грубая отсечка по рамке: не считаем якоря совсем далёких объектов.
+            const bounds = objectBounds(object);
+            if (bounds && (
+                point.x < bounds.x - limit || point.x > bounds.x + bounds.width + limit
+                || point.y < bounds.y - limit || point.y > bounds.y + bounds.height + limit
+            )) continue;
+            const anchors = getObjectAnchorPoints(object, zoom);
+            if (!anchors?.length) continue;
+            const center = objectCenter(object);
+            for (const anchor of anchors) {
+                const world = objectPointToWorld(object, anchor, center);
+                if (!world) continue;
+                const distance = Math.hypot(world.x - point.x, world.y - point.y);
+                if (distance > limit) continue;
+                if (!best || distance < best.distance) {
+                    best = { x: world.x, y: world.y, objectId: object.id, t: anchor.t, distance };
+                }
+            }
+        }
+    }
+    if (!best) return null;
+    return { x: best.x, y: best.y, objectId: best.objectId, t: best.t };
+}
+
+/**
+ * Привязка перемещения к геометрии других объектов (Alt без Ctrl).
+ *
+ * Возвращает итоговое смещение и обновляет state.alignGuides.
+ * Без Alt смещение не меняется, направляющие очищаются.
+ */
+function applyMoveAlignment(drag, dx, dy, event) {
+    const useSnap = Boolean(event?.altKey) && !event?.ctrlKey;
+    if (!useSnap || !drag) {
+        state.alignGuides = [];
+        return { dx, dy };
+    }
+    const source = drag.objects?.length ? drag.objects : (drag.object ? [drag.object] : []);
+    const objects = source.filter(object => object && !object.locked);
+    const bounds = objectsBounds(objects);
+    const safeDx = Number.isFinite(dx) ? dx : 0;
+    const safeDy = Number.isFinite(dy) ? dy : 0;
+    if (!bounds || !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) {
+        state.alignGuides = [];
+        return { dx: safeDx, dy: safeDy };
+    }
+    const target = { x: bounds.x + safeDx, y: bounds.y + safeDy, width: bounds.width, height: bounds.height };
+    const excluded = new Set(objects.map(object => object.id));
+    const snap = snapSelectionToObjects(target, excluded, SNAP_ALIGN_SCREEN_PX / (state.camera.zoom || 1));
+    if (!snap) {
+        state.alignGuides = [];
+        return { dx: safeDx, dy: safeDy };
+    }
+    const finalDx = Number.isFinite(snap.dx) ? safeDx + snap.dx : safeDx;
+    const finalDy = Number.isFinite(snap.dy) ? safeDy + snap.dy : safeDy;
+    state.alignGuides = Array.isArray(snap.guides) ? snap.guides : [];
+    return { dx: finalDx, dy: finalDy };
+}
+
+/**
+ * Ограничение перемещения по осям (Shift) и привязка к геометрии (Alt).
+ *
+ * drag.origin — точка, с которой начался жест; drag.applied — уже
+ * применённое суммарное смещение. Функция возвращает ИНКРЕМЕНТАЛЬНОЕ
+ * смещение для текущего кадра.
+ *
+ * Shift: движение ограничивается одной осью (по доминирующей компоненте).
+ * Вторая ось замирает на значении, которое было в момент нажатия Shift, —
+ * объект по ней не прыгает. Отпускание Shift не вызывает скачка: начало
+ * жеста переносится в текущую точку курсора.
+ */
+function moveConstraintOffset(drag, world, event) {
+    if (!drag) return { x: 0, y: 0 };
+    if (!drag.origin) {
+        drag.origin = { x: world.x, y: world.y };
+        drag.applied = { x: 0, y: 0 };
+    }
+    const raw = { x: world.x - drag.origin.x, y: world.y - drag.origin.y };
+
+    if (!event?.shiftKey) {
+        if (drag.shiftActive) {
+            // Shift отпущен — переносим начало, чтобы объект не «прыгнул»
+            // на всю накопленную по второй оси величину.
+            drag.origin = { x: world.x, y: world.y };
+            drag.applied = { x: 0, y: 0 };
+            drag.shiftActive = false;
+            drag.axisLock = null;
+            return { x: 0, y: 0 };
+        }
+        const delta = { x: raw.x - drag.applied.x, y: raw.y - drag.applied.y };
+        drag.applied = raw;
+        return {
+            x: Number.isFinite(delta.x) ? delta.x : 0,
+            y: Number.isFinite(delta.y) ? delta.y : 0
+        };
+    }
+
+    if (!drag.shiftActive) {
+        drag.shiftActive = true;
+        drag.shiftStart = { x: world.x, y: world.y };
+        drag.shiftBase = { x: drag.applied.x, y: drag.applied.y };
+        drag.axisLock = null;
+    }
+    const shiftDx = world.x - drag.shiftStart.x;
+    const shiftDy = world.y - drag.shiftStart.y;
+    if (!drag.axisLock) {
+        if (!shiftDx && !shiftDy) return { x: 0, y: 0 };
+        drag.axisLock = Math.abs(shiftDx) > Math.abs(shiftDy) ? 'x' : 'y';
+    }
+    const desired = drag.axisLock === 'x'
+        ? { x: drag.shiftBase.x + shiftDx, y: drag.shiftBase.y }
+        : { x: drag.shiftBase.x, y: drag.shiftBase.y + shiftDy };
+    const delta = { x: desired.x - drag.applied.x, y: desired.y - drag.applied.y };
+    drag.applied = desired;
+    return {
+        x: Number.isFinite(delta.x) ? delta.x : 0,
+        y: Number.isFinite(delta.y) ? delta.y : 0
+    };
+}
+
+/**
+ * Направляющие привязки: тонкие линии между выровненными объектами.
+ * Центр — розовым (#FF3B6B), край — зелёным (#22C55E).
+ */
+function drawAlignmentGuides() {
+    const guides = state.alignGuides || [];
+    if (!guides.length) return;
+    const zoom = state.camera.zoom || 1;
+    // На светлом полотне яркие розовый и зелёный выцветают почти до фона —
+    // берём более тёмные оттенки; на тёмном оставляем прежние цвета.
+    const lightCanvas = boardThemeName() === 'light';
+    ctx.save();
+    ctx.lineWidth = (lightCanvas ? 1.6 : 1) / zoom;
+    ctx.setLineDash([5 / zoom, 4 / zoom]);
+    for (const guide of guides) {
+        ctx.strokeStyle = guide.center
+            ? (lightCanvas ? '#E11D48' : '#FF3B6B')
+            : (lightCanvas ? '#15803D' : '#22C55E');
+        ctx.beginPath();
+        if (guide.kind === 'v') {
+            ctx.moveTo(guide.position, guide.from);
+            ctx.lineTo(guide.position, guide.to);
+        } else {
+            ctx.moveTo(guide.from, guide.position);
+            ctx.lineTo(guide.to, guide.position);
+        }
+        ctx.stroke();
+    }
+    ctx.restore();
 }
 
 function moveObject(object, dx, dy) {
@@ -18182,7 +19813,10 @@ function objectBounds(object) {
     if (object.type === 'shape' && object.shape === 'arc' && object.points.length > 1) {
         return arcBounds(object);
     }
-    const points = object.type === 'shape' ? geometryVertices(object) : object.points || [];
+    let points = object.type === 'shape' ? geometryVertices(object) : object.points || [];
+    // Крива за вузлами: межі — по намальованому безье, а не по вузлах,
+    // інакше вигин кривої виходить за рамку виділення та дірті-рек.
+    if (isNodeCurve(object)) points = nodeCurveSamplePoints(object);
     if (!points.length) return null;
     // Один проход без промежуточных массивов: objectBounds() вызывается часто
     // (хит-тест, кэш, экспорт), а штрихи могут содержать тысячи точек.
@@ -18278,6 +19912,9 @@ function objectHit(point, object, tolerance, precise = false) {
         return bounds && point.x >= bounds.x - tolerance && point.x <= bounds.x + bounds.width + tolerance && point.y >= bounds.y - tolerance && point.y <= bounds.y + bounds.height + tolerance;
     }
     let points = object.type === 'shape' ? geometryVertices(object) : object.points || [];
+    // Крива за вузлами: хіт-тест по намальованому безье (семпли), а не по
+    // хордах між вузлами — інакше клік по видимій лінії не потрапляв.
+    if (isNodeCurve(object)) points = nodeCurveSamplePoints(object);
     if (object.type === 'shape' && object.shape === 'ellipse' && object.points.length > 1) {
         const [first, second] = object.points;
         const rx = Math.abs(second.x - first.x) / 2;
@@ -18437,6 +20074,8 @@ function findObjectAt(point) {
 function isDeformableObject(object) {
     if (!object) return false;
     if (object.type === 'line' || object.type === 'polyline') return true;
+    // Крива за вузлами редагується як полілінія; старі штрихи-«криві» — ні.
+    if (isNodeCurve(object)) return true;
     // 3D-тіла поки що деформуються на рівні bbox: користувач тягне кути,
     // а drawSolid перебудовує тіло з нових пропорцій.
     if (object.type === 'solid') return true;
@@ -18631,8 +20270,32 @@ function getDeformHandles(object) {
         // висоти й центру замість чотирьох кутів bbox.
         return getCurvedSolidHandles(object);
     }
+    // Крива/полілінія: вузли та середини ребер. Середина ребра — це
+    // «вставити вузол»: потягнеш її, і в геометрії з'явиться нова точка.
+    if (object.type === 'polyline' || isNodeCurve(object)) return getNodeCurveHandles(object);
     if (!isDeformableObject(object)) return [];
     return getObjectAnchorPoints(object).filter(anchor => anchor.kind === 'vertex');
+}
+
+/** Вузли кривої/полілінії та середини ребер (для вставки вузла). */
+function getNodeCurveHandles(object) {
+    const points = Array.isArray(object.points) ? object.points : [];
+    const handles = points.map((point, index) => ({ kind: 'vertex', x: point.x, y: point.y, index }));
+    if (points.length < 2) return handles;
+    const edgeCount = object.closed ? points.length : points.length - 1;
+    for (let index = 0; index < edgeCount; index++) {
+        const from = points[index];
+        const to = points[(index + 1) % points.length];
+        if (!from || !to) continue;
+        handles.push({
+            kind: 'insert',
+            x: (from.x + to.x) / 2,
+            y: (from.y + to.y) / 2,
+            edgeIndex: index,
+            segmentT: 0.5
+        });
+    }
+    return handles;
 }
 
 /**
@@ -18687,7 +20350,8 @@ function drawAnchorHandles(object, handles, subtle = false) {
     ctx.setLineDash([]);
     ctx.lineJoin = 'round';
     ctx.globalAlpha = subtle ? 0.5 : 1;
-    ctx.strokeStyle = '#6366F1';
+    const lightCanvas = boardThemeName() === 'light';
+    ctx.strokeStyle = lightCanvas ? '#4F46E5' : '#6366F1';
     // Вершини — темні, проміжні точки — світлі. Малюємо однорідні точки
     // одним шляхом: на великій дошці це в рази менше викликів canvas.
     if (vertices.length) {
@@ -18709,7 +20373,7 @@ function drawAnchorHandles(object, handles, subtle = false) {
         }
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
-        ctx.lineWidth = (subtle ? 1 : 1.4) / zoom;
+        ctx.lineWidth = (subtle ? 1 : (lightCanvas ? 1.8 : 1.4)) / zoom;
         ctx.stroke();
     }
     ctx.restore();
@@ -18813,6 +20477,33 @@ function setDeformVertex(object, index, point, center) {
         return;
     }
     if (object.points?.[index]) object.points[index] = { x: point.x, y: point.y };
+}
+
+/**
+ * Видаляє вузол кривої/полілінії. Повертає true, якщо вузол справді зник.
+ * Конектори, прив'язані до вузлів/ребер, зсуваються разом з геометрією:
+ * інакше стрілка «стрибнула» б на сусідній вузол.
+ */
+function removeDeformVertex(object, index) {
+    if (!object || !Array.isArray(object.points)) return false;
+    if (object.points.length <= 2) return false;
+    if (!Number.isInteger(index) || index < 0 || index >= object.points.length) return false;
+    object.points.splice(index, 1);
+    for (const connector of connectorsAttachedTo(object.id)) {
+        for (const endpoint of [connector.from, connector.to]) {
+            if (!endpoint || endpoint.objectId !== object.id || !endpoint.anchor) continue;
+            const anchor = endpoint.anchor;
+            if (anchor.kind === 'vertex') {
+                if (anchor.index > index) anchor.index--;
+                else if (anchor.index === index) anchor.index = Math.min(index, object.points.length - 1);
+            } else if (anchor.kind === 'edge') {
+                const edges = object.closed ? object.points.length : Math.max(1, object.points.length - 1);
+                if (anchor.edgeIndex >= edges) anchor.edgeIndex = edges - 1;
+            }
+        }
+    }
+    invalidateObjectBounds(object);
+    return true;
 }
 
 /** Перетягування ручки кола/еліпса/дуги. */
@@ -18949,8 +20640,72 @@ function resizeTextObject(object, original, worldPoint, corner, edge) {
  * Ручка рамки під курсором (режим вибору). Без бічних ручок у тексту тяга за
  * середину краю нічим не відрізнялася від переміщення об'єкта.
  */
+/**
+ * Рамка выделения: один объект — его границы, несколько — объединение.
+ * Пустая рамка (нет выделения) — null.
+ */
+function selectionFrameBounds() {
+    if (!state.selectedIds.size) return null;
+    const entries = selectedEntries();
+    if (!entries.length) return null;
+    if (entries.length === 1) return objectBounds(entries[0].object);
+    return objectsBounds(entries.map(entry => entry.object));
+}
+
+/** Углы прямоугольной рамки: верх-лево, верх-право, низ-право, низ-лево. */
+function frameCorners(frame) {
+    return [
+        { x: frame.x, y: frame.y },
+        { x: frame.x + frame.width, y: frame.y },
+        { x: frame.x + frame.width, y: frame.y + frame.height },
+        { x: frame.x, y: frame.y + frame.height }
+    ];
+}
+
+/**
+ * Рамка, по которой рисуются и ищутся групповые ручки.
+ * Во время поворота группы берётся исходная рамка (она поворачивается
+ * вместе с объектами), во время ресайза — текущая (уже пересчитанная).
+ */
+function groupSelectionFrame() {
+    const drag = state.dragMode;
+    if (drag && (drag.kind === 'group-resize' || drag.kind === 'group-rotate')) {
+        return drag.viewFrame || drag.frame || null;
+    }
+    return selectionFrameBounds();
+}
+
+/**
+ * Ручка групповой рамки под курсором: 4 угловые (ресайз) и ручка поворота.
+ * Работает только при выделении нескольких объектов.
+ */
+function getGroupTransformHandle(point) {
+    if (state.selectedIds.size < 2) return null;
+    const frame = groupSelectionFrame();
+    if (!frame) return null;
+    const zoom = state.camera.zoom || 1;
+    const pad = 10 / zoom;
+    const center = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+    const angle = state.groupViewRotation || 0;
+    // Позиции совпадают с нарисованной рамкой (10 px наружу) — иначе ручка
+    // нарисована в одном месте, а хватается в другом.
+    const corners = [
+        { x: frame.x - pad, y: frame.y - pad },
+        { x: frame.x + frame.width + pad, y: frame.y - pad },
+        { x: frame.x + frame.width + pad, y: frame.y + frame.height + pad },
+        { x: frame.x - pad, y: frame.y + frame.height + pad }
+    ].map(corner => rotatePoint(corner, center, angle));
+    for (let corner = 0; corner < corners.length; corner++) {
+        if (Math.hypot(point.x - corners[corner].x, point.y - corners[corner].y) <= 10 / zoom) return { kind: 'resize', corner };
+    }
+    const rotateHandle = rotatePoint({ x: center.x, y: frame.y - 28 / zoom }, center, angle);
+    if (Math.hypot(point.x - rotateHandle.x, point.y - rotateHandle.y) <= 19 / zoom) return { kind: 'rotate' };
+    return null;
+}
+
 function selectionTransformHandle(point) {
     if (state.tool !== 'select') return null;
+    if (state.selectedIds.size > 1) return getGroupTransformHandle(point);
     if (state.selectedIds.size !== 1 || state.selected !== [...state.selectedIds][0]) return null;
     const selected = findSelectedObject()?.object;
     if (!selected || selected.locked) return null;
@@ -18972,8 +20727,11 @@ function resizeCursorUrl(angleDeg) {
 function transformHandleCursor(handle) {
     if (!handle) return null;
     if (handle.kind === 'rotate') return 'grab';
-    const object = findSelectedObject()?.object;
-    const objectAngle = ((object?.rotation || 0) * 180) / Math.PI;
+    // Для группы угол берём у самой группы (её поворота), а не у одного из
+    // выделенных объектов — иначе стрелка смотрит в сторону.
+    const isGroup = state.selectedIds.size > 1;
+    const object = isGroup ? null : findSelectedObject()?.object;
+    const objectAngle = ((isGroup ? (state.groupViewRotation || 0) : (object?.rotation || 0)) * 180) / Math.PI;
     const base = (handle.edge === 'left' || handle.edge === 'right')
         ? 0
         : (handle.corner === 0 || handle.corner === 2) ? 45 : -45;
@@ -19087,6 +20845,197 @@ function resizeObjectFromHandle(object, original, worldPoint, corner, lockAspect
     }
 }
 
+/**
+ * Масштабирует геометрию объекта по рамке группы.
+ *
+ * mapX/mapY переводят мировую координату в новую; scaleX/scaleY — модули
+ * масштаба (для текста и 3D-кривых). Исходная геометрия берётся из снимка
+ * `original`, поэтому жест не накапливает масштаб от кадра к кадру.
+ */
+function scaleObjectGeometry(object, original, mapX, mapY, scaleX, scaleY) {
+    if (!object || !original) return;
+    if (object.type === 'connector') {
+        // Прив'язаний кінець їде за фігурою; вільною точкою керуємо.
+        if (object.from && !object.from.objectId && original.from) {
+            object.from.x = mapX(original.from.x);
+            object.from.y = mapY(original.from.y);
+        }
+        if (object.to && !object.to.objectId && original.to) {
+            object.to.x = mapX(original.to.x);
+            object.to.y = mapY(original.to.y);
+        }
+        return;
+    }
+    if (Array.isArray(original.points)) {
+        // {...point} зберігає тиск (p) у штрихах — інакше мазок втрачає живність.
+        object.points = original.points.map(point => ({ ...point, x: mapX(point.x), y: mapY(point.y) }));
+    }
+    if (Array.isArray(original.vertices)) {
+        object.vertices = original.vertices.map(point => ({ ...point, x: mapX(point.x), y: mapY(point.y) }));
+    }
+    if (original.solidMesh) {
+        const mesh = structuredClone(original.solidMesh);
+        for (const vertex of mesh.vertices || []) {
+            vertex.x = mapX(vertex.x);
+            vertex.y = mapY(vertex.y);
+        }
+        for (const curve of mesh.curves || []) {
+            curve.cx = mapX(curve.cx);
+            curve.cy = mapY(curve.cy);
+            curve.rx *= Math.abs(scaleX);
+            curve.ry *= Math.abs(scaleY);
+        }
+        object.solidMesh = mesh;
+        mesh.dirty = true;
+        const renderState = solidMeshRenderState(mesh);
+        if (renderState) {
+            mesh.faceOrder = renderState.faceOrder;
+            mesh.edges.forEach((edge, edgeIndex) => { edge.hidden = renderState.edgeHidden[edgeIndex]; });
+        }
+    }
+    if (object.type === 'text' || object.type === 'image' || object.type === 'video' || object.type === 'graph' || object.type === 'emoji') {
+        const baseWidth = Math.max(1, Number(original.width) || 0);
+        const baseHeight = Math.max(1, Number(original.height) || 0);
+        const x1 = mapX(original.x);
+        const x2 = mapX(original.x + baseWidth);
+        const y1 = mapY(original.y);
+        const y2 = mapY(original.y + baseHeight);
+        object.x = Math.min(x1, x2);
+        object.y = Math.min(y1, y2);
+        object.width = Math.max(1, Math.abs(x2 - x1));
+        object.height = Math.max(1, Math.abs(y2 - y1));
+    }
+    if (object.type === 'text') {
+        // Кегль росте разом із рамкою: інакше текст «уїжджає» з мазка.
+        const factor = Math.min(Math.abs(scaleX), Math.abs(scaleY));
+        object.size = Math.max(6, Math.min(480, Math.round((Number(original.size) || 16) * factor)));
+        if (textAutoWidth(original)) fitTextObjectToContent(object);
+        object.height = 0;
+        invalidateObjectBounds(object);
+    }
+}
+
+/**
+ * Поворачивает геометрию объекта вокруг точки `center`.
+ *
+ * Собственный поворот объекта (`object.rotation`) НЕ меняется: точки уже
+ * повернуты в мировых координатах, дополнительный поворот дал бы двойной
+ * поворот уже повернутых фигур.
+ */
+function rotateObjectGeometry(object, original, center, angle) {
+    if (!object || !original) return;
+    const rotate = point => rotatePoint(point, center, angle);
+    if (object.type === 'connector') {
+        if (object.from && !object.from.objectId && original.from) {
+            const rotated = rotate({ x: original.from.x, y: original.from.y });
+            object.from.x = rotated.x;
+            object.from.y = rotated.y;
+        }
+        if (object.to && !object.to.objectId && original.to) {
+            const rotated = rotate({ x: original.to.x, y: original.to.y });
+            object.to.x = rotated.x;
+            object.to.y = rotated.y;
+        }
+        return;
+    }
+    if (Array.isArray(original.points)) {
+        object.points = original.points.map(point => {
+            const rotated = rotate(point);
+            return { ...point, x: rotated.x, y: rotated.y };
+        });
+    }
+    if (Array.isArray(original.vertices)) {
+        object.vertices = original.vertices.map(point => {
+            const rotated = rotate(point);
+            return { ...point, x: rotated.x, y: rotated.y };
+        });
+    }
+    if (original.solidMesh) {
+        const mesh = structuredClone(original.solidMesh);
+        for (const vertex of mesh.vertices || []) {
+            const rotated = rotate(vertex);
+            vertex.x = rotated.x;
+            vertex.y = rotated.y;
+        }
+        for (const curve of mesh.curves || []) {
+            const rotated = rotate({ x: curve.cx, y: curve.cy });
+            curve.cx = rotated.x;
+            curve.cy = rotated.y;
+        }
+        object.solidMesh = mesh;
+        mesh.dirty = true;
+        const renderState = solidMeshRenderState(mesh);
+        if (renderState) {
+            mesh.faceOrder = renderState.faceOrder;
+            mesh.edges.forEach((edge, edgeIndex) => { edge.hidden = renderState.edgeHidden[edgeIndex]; });
+        }
+    }
+    if (object.type === 'text' || object.type === 'image' || object.type === 'video' || object.type === 'graph' || object.type === 'emoji') {
+        const baseWidth = Math.max(1, Number(original.width) || 0);
+        const baseHeight = Math.max(1, Number(original.height) || 0);
+        const rotated = rotate({ x: original.x + baseWidth / 2, y: original.y + baseHeight / 2 });
+        object.x = rotated.x - baseWidth / 2;
+        object.y = rotated.y - baseHeight / 2;
+    }
+}
+
+/**
+ * Масштабирование группы: вся геометрия умножается на scaleX/scaleY
+ * относительно противоположного угла рамки (он остаётся на месте).
+ *
+ * objects — живые объекты, originals — их снимки в том же порядке.
+ * Возвращает новую рамку группы.
+ */
+function applyGroupResize(objects, originals, frame, corner, worldPoint, lockAspect) {
+    if (!frame || !objects?.length || !originals?.length) return null;
+    const corners = frameCorners(frame);
+    const anchor = corners[(corner + 2) % 4];
+    const dragged = corners[corner];
+    let dx = worldPoint.x - anchor.x;
+    let dy = worldPoint.y - anchor.y;
+    if (lockAspect && frame.width > 0 && frame.height > 0) {
+        const aspect = frame.width / frame.height;
+        if (Math.abs(dx) > Math.abs(dy) * aspect) dy = Math.sign(dy || (corner < 2 ? -1 : 1)) * Math.abs(dx) / aspect;
+        else dx = Math.sign(dx || (corner === 0 || corner === 3 ? -1 : 1)) * Math.abs(dy) * aspect;
+    }
+    // Совсем маленькое смещение не схлопывает группу в точку.
+    if (Math.abs(dx) < 1) dx = dx < 0 ? -1 : 1;
+    if (Math.abs(dy) < 1) dy = dy < 0 ? -1 : 1;
+    const spanX = dragged.x - anchor.x;
+    const spanY = dragged.y - anchor.y;
+    const scaleX = Math.abs(spanX) < 1e-6 ? 1 : Math.abs(dx) / Math.abs(spanX);
+    const scaleY = Math.abs(spanY) < 1e-6 ? 1 : Math.abs(dy) / Math.abs(spanY);
+    const mapX = x => anchor.x + (x - anchor.x) * scaleX;
+    const mapY = y => anchor.y + (y - anchor.y) * scaleY;
+    objects.forEach((object, index) => {
+        const original = originals[index];
+        if (!object || !original || object.locked) return;
+        scaleObjectGeometry(object, original, mapX, mapY, scaleX, scaleY);
+    });
+    const mapped = corners.map(corner => ({ x: mapX(corner.x), y: mapY(corner.y) }));
+    const xs = mapped.map(corner => corner.x);
+    const ys = mapped.map(corner => corner.y);
+    return {
+        x: Math.min(...xs),
+        y: Math.min(...ys),
+        width: Math.max(1, Math.max(...xs) - Math.min(...xs)),
+        height: Math.max(1, Math.max(...ys) - Math.min(...ys))
+    };
+}
+
+/**
+ * Поворот группы: геометрия каждого объекта поворачивается вокруг `center`.
+ * objects — живые объекты, originals — их снимки в том же порядке.
+ */
+function applyGroupRotate(objects, originals, center, angle) {
+    if (!center || !objects?.length || !originals?.length || !angle) return;
+    objects.forEach((object, index) => {
+        const original = originals[index];
+        if (!object || !original || object.locked) return;
+        rotateObjectGeometry(object, original, center, angle);
+    });
+}
+
 function eraseAt(point) {
     const hit = findObjectAt(point);
     if (!hit) return;
@@ -19108,8 +21057,14 @@ function finishPolyline() {
         state.selected = null;
         state.selectedIds.clear();
         scheduleBoardSave();
-    } else if (undoStack.length) undoStack.pop();
+    } else if (state.polylineUndoDepth && undoStack.length === state.polylineUndoDepth) {
+        // Жодної точки не поставили — прибираємо власний запис історії,
+        // не чіпаючи чужі (якщо за час малювання сталася інша правка).
+        undoStack.pop();
+        updateHistoryButtons();
+    }
     state.polyline = null;
+    state.polylineUndoDepth = 0;
     updatePanels();
     redraw();
 }
@@ -19146,7 +21101,7 @@ document.addEventListener('visibilitychange', () => {
     stopPanning();
 });
 canvas.addEventListener('dblclick', event => {
-    if (state.tool === 'polyline' && state.polyline) {
+    if ((state.tool === 'polyline' || state.tool === 'curve') && state.polyline) {
         event.preventDefault();
         finishPolyline();
         return;
@@ -19185,7 +21140,7 @@ canvas.addEventListener('dblclick', event => {
             return;
         }
 
-        if (hit && hit.object.type === 'text') {
+        if (hit && (hit.object.type === 'text' || isInnerTextObject(hit.object))) {
             event.preventDefault();
             beginTextEdit(hit.object);
         } else if (hit && hit.object.type === 'video') {
@@ -20187,11 +22142,6 @@ function updatePanels() {
         group.classList.toggle('active', isActive);
     });
 
-    const brushTrigger = $('#brush-type-trigger')?.closest('.tb-item') || $('#brush-type-trigger');
-    if (brushTrigger) {
-        const isPenMode = effectiveTool === 'pen' || effectiveTool === 'stroke' || effectiveTool === 'curve';
-        brushTrigger.style.display = isPenMode ? '' : 'none';
-    }
     syncPenAssistControls();
 
     // Синхронизация специфических настроек графика в контекстном баре
@@ -20318,11 +22268,6 @@ function updatePanels() {
     if ($('#emoji-menu-toggle')) {
         $('#emoji-menu-toggle').classList.toggle('active', state.tool === 'emoji' || effectiveTool === 'emoji');
     }
-
-    $$('.brush-choice').forEach(button => button.classList.toggle('active', button.dataset.brush === state.brushType));
-    const selectedBrush = $(`.brush-choice[data-brush="${state.brushType}"] .brush-preview, .brush-choice[data-brush="${state.brushType}"] .brush-stroke-preview`);
-    const brushTypeTrigger = $('#brush-type-trigger');
-    if (selectedBrush && brushTypeTrigger) brushTypeTrigger.replaceChildren(selectedBrush.cloneNode(true));
 
     if (state.selectMode) {
         $$('[data-select-mode]').forEach(btn => {
@@ -20843,6 +22788,7 @@ function assignShortcutBinding(actionId, slot, binding) {
     }
     const target = shortcutBindings[actionId] || (shortcutBindings[actionId] = new Array(SHORTCUT_SLOT_COUNT).fill(''));
     target[slot] = binding;
+    updateToolTitles();
     return true;
 }
 
@@ -21177,9 +23123,14 @@ function runShortcutAction(actionId) {
             break;
         }
         case 'setting:cycle-brush': {
-            const brushes = $$('.brush-choice').map(button => button.dataset.brush);
-            state.brushType = brushes[(brushes.indexOf(state.brushType) + 1) % brushes.length] || 'paint';
+            // Пресеты кисти не имеют отдельного элемента управления в
+            // интерфейсе (решение этапа 2.6): их переключает горячая клавиша,
+            // а текущий тип показывается подсказкой в строке состояния.
+            const brushes = Object.keys(BRUSH_PRESETS);
+            const index = brushes.indexOf(state.brushType);
+            state.brushType = brushes[(index + 1) % brushes.length] || 'paint';
             state.toolSettings.pen = { ...(state.toolSettings.pen || getDefaultToolSettings()), brushType: state.brushType };
+            flashStatusText(t('Кисть: {brush}', { brush: brushTypeName(state.brushType) }));
             updatePanels(); redraw();
             break;
         }
@@ -21232,6 +23183,8 @@ $('#shortcut-reset')?.addEventListener('click', () => {
     shortcutBindings = Object.fromEntries(Object.entries(shortcutDefaults).map(([id, slots]) => [id, [...slots]]));
     saveShortcutBindings();
     renderShortcutBindings();
+    // Подсказки кнопок рельса показывают актуальные клавиши — после сброса тоже.
+    updateToolTitles();
 });
 
 const canvasHintToggle = $('#canvas-hint-toggle');
@@ -21394,7 +23347,17 @@ window.addEventListener('keydown', event => {
             updateHistoryButtons();
             redraw();
         }
-        if (state.polyline) { state.polyline = null; redraw(); }
+        if (state.polyline) {
+            // Скасування недомамальованої кривої/полілінії прибирає і власний
+            // запис історії — інакше Ctrl+Z після Esc нічого б не робив.
+            if (state.polylineUndoDepth && undoStack.length === state.polylineUndoDepth) {
+                undoStack.pop();
+                updateHistoryButtons();
+            }
+            state.polyline = null;
+            state.polylineUndoDepth = 0;
+            redraw();
+        }
         // Esc на дошці автоматично повертає інструмент «Вибір» (виділення).
         // Видалення лишається на Backspace/Delete.
         if (state.tool !== 'select') setTool('select');
@@ -21963,7 +23926,7 @@ async function loadBoardImpl(boardId) {
     if (normalizeAllConnectorEndpoints()) scheduleBoardSave(200);
     // Цвета инструментов подстраиваем под тему при входе в доску.
     applyBoardThemeColors();
-    resetDrawingToolColorsOnBoardEntry();
+    resetToolSettingsOnBoardEntry();
     updatePanels();
     redraw();
 
@@ -24818,36 +26781,6 @@ document.addEventListener('DOMContentLoaded', () => {
         try { sliderWrap.releasePointerCapture(e.pointerId); } catch (err) {} 
     });
 
-    const brushMenu = $('#brush-menu');
-    const brushTrigger = $('#brush-type-trigger');
-
-    if (brushTrigger && brushMenu) {
-        brushTrigger.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const rect = brushTrigger.getBoundingClientRect();
-            const willShow = brushMenu.hidden;
-            closeAllPopovers(willShow ? brushMenu : null);
-            brushMenu.style.position = 'fixed';
-            brushMenu.style.left = `${rect.left}px`;
-            brushMenu.style.top = `${rect.bottom + 6}px`;
-            brushMenu.style.zIndex = '99999';
-            brushMenu.hidden = !willShow;
-        });
-    }
-
-    $$('.brush-choice').forEach(btn => { const brushType = btn.dataset.brush; let previewContainer = btn.querySelector('.brush-preview'); if (!previewContainer) { previewContainer = document.createElement('span'); previewContainer.className = 'brush-preview'; btn.prepend(previewContainer); } previewContainer.innerHTML = getBrushStrokeIcon(brushType); btn.addEventListener('click', (e) => { e.stopPropagation(); state.brushType = brushType; state.toolSettings.pen = { ...(state.toolSettings.pen || getDefaultToolSettings()), brushType }; $$
-('.brush-choice').forEach(choice => choice.classList.toggle('active', choice === btn));
-            
-            if (brushMenu) brushMenu.hidden = true;
-            
-            if (previewContainer && brushTrigger) {
-                brushTrigger.replaceChildren(previewContainer.cloneNode(true));
-            }
-            
-            setTool('pen', true);
-        });
-    });
-
     // Помічники пензля взаємовиключні: або лінії, або фігури, або нічого.
     $$('#pen-straighten-toggle, #pen-shapes-toggle').forEach(input => {
         input.addEventListener('change', () => {
@@ -25188,6 +27121,7 @@ window.addEventListener('wb:languagechange', () => {
     refreshCanvasFontStacks();
     if (typeof window.syncBoardTitleToDom === 'function') window.syncBoardTitleToDom();
     // Заголовки категорий строятся из t(), поэтому каталоги пересобираем при смене языка.
+    renderShapeCatalog($('.shape-tab.active')?.dataset.shapeCategory || '2d');
     renderEmojiCatalog($('#emoji-catalog'));
     renderEmojiCatalog($('#emoji-text-catalog'));
     if (typeof updatePanels === 'function') updatePanels();
@@ -25204,6 +27138,8 @@ window.addEventListener('wb:languagechange', () => {
     if (typeof updateSurfaceUI === 'function') updateSurfaceUI();
     updateSurfacePickerLabels();
     updateLocalizedAriaLabels();
+    // Подписи кнопок рельса с горячими клавишами зависят от языка интерфейса.
+    updateLineToolButton();
     if (typeof requestRedraw === 'function') requestRedraw();
 });
 

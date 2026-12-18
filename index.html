@@ -143,8 +143,7 @@
                 <button class="tool-button active" data-tool="select" aria-label="Выбор"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.5v12l3.2-3.1 2.1 6.8 2.5-.8-2.2-6.7h5.1L4 3.5Z"/><path d="M14 4.5c3.5 0 6 2.1 6 5.1 0 1.4-.7 2.5-1.8 3.3"/></svg></span></button>
                 <button class="tool-button" data-tool="pen" aria-label="Кисть"><span class="tool-glyph brush-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.6 4.2 5.2 5.2-9.1 9.1-5.2-5.2 9.1-9.1Z"/><path d="m12.8 6 5.2 5.2M5.6 13.3c-2.1 2.1-2.5 4.2-2 6.2 2 .5 4.1.1 6.2-2"/><path d="m15.4 3.4 1.1-1.1a1.7 1.7 0 0 1 2.4 0l2.8 2.8a1.7 1.7 0 0 1 0 2.4l-1.1 1.1"/></svg></span></button>
                 <button class="tool-button" data-tool="laser" aria-label="Лазер"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 19.8 7.6 15.6" style="stroke-width:3.6"/><path d="M9.1 14.1 11.2 12"/><path d="M12.4 10.8 14.9 8.3" opacity=".45"/><circle cx="16.6" cy="6.6" r="1.6" fill="currentColor" stroke="none"/><path d="M16.6 2.2v1.4M21 6.6h-1.4M19.9 3.3l-1 1"/></svg></span></button>
-                <button class="tool-button" data-tool="line" aria-label="Линия"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 19.2 19.2 4.8"/><circle cx="4.8" cy="19.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="19.2" cy="4.8" r="1.5" fill="currentColor" stroke="none"/></svg></span></button>
-                <button class="tool-button" data-tool="polyline" aria-label="Полилиния"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18.5 8.5 7.5 14 15 20.5 5.5"/><circle cx="3.5" cy="18.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="8.5" cy="7.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="14" cy="15" r="1.3" fill="currentColor" stroke="none"/><circle cx="20.5" cy="5.5" r="1.3" fill="currentColor" stroke="none"/></svg></span></button>
+                <button class="tool-button has-flyout" id="line-menu-toggle" aria-label="Линия" aria-haspopup="true" aria-expanded="false"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 19.2 19.2 4.8"/><circle cx="4.8" cy="19.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="19.2" cy="4.8" r="1.5" fill="currentColor" stroke="none"/></svg></span></button>
                 <button class="tool-button" data-tool="connector" aria-label="З'єднання"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c4.5-9.5 11.5-9.5 16-4"/><circle cx="4" cy="18" r="1.5" fill="currentColor" stroke="none"/><path d="M16.8 11.4 20.7 14l-4.1 2.6Z" fill="currentColor" stroke="none"/></svg></span></button>
                 <button class="tool-button" data-tool="eraser" aria-label="Ластик">
                     <span class="tool-glyph">
@@ -195,18 +194,29 @@
             </div>
         </aside>
 
-        <!-- Выпадающее меню кистей -->
-        <div class="tool-flyout" id="brush-menu" hidden>
-            <span class="flyout-title">КИСТИ</span>
-            <button data-brush="paint" class="brush-choice active"><span class="brush-preview paint-preview"></span><span>Мазок кистью</span></button>
-            <button data-brush="pencil" class="brush-choice"><span class="brush-preview pencil-preview"></span><span>Карандаш</span></button>
-            <button data-brush="marker" class="brush-choice"><span class="brush-preview marker-preview"></span><span>Маркер</span></button>
-            <button data-brush="soft" class="brush-choice"><span class="brush-preview soft-preview"></span><span>Мягкая кисть</span></button>
-        </div>
-
         <div class="tool-flyout shape-flyout" id="shape-menu" hidden>
             <div class="shape-tabs"><button class="shape-tab active" data-shape-category="2d">2D</button><button class="shape-tab" data-shape-category="3d">3D</button></div>
             <div class="shape-catalog" id="shape-catalog"></div>
+        </div>
+
+        <!-- Группа линий: Линия / Полилиния / Кривая -->
+        <div class="tool-flyout line-flyout" id="line-menu" hidden>
+            <span class="flyout-title">Линии</span>
+            <button type="button" class="flyout-choice line-choice" data-tool="line">
+                <span class="line-choice-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 19.2 19.2 4.8"/><circle cx="4.8" cy="19.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="19.2" cy="4.8" r="1.5" fill="currentColor" stroke="none"/></svg></span>
+                <span class="line-choice-label">Линия</span>
+                <span class="line-choice-key" data-line-tool-key="line">L</span>
+            </button>
+            <button type="button" class="flyout-choice line-choice" data-tool="polyline">
+                <span class="line-choice-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18.5 8.5 7.5 14 15 20.5 5.5"/><circle cx="3.5" cy="18.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="8.5" cy="7.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="14" cy="15" r="1.3" fill="currentColor" stroke="none"/><circle cx="20.5" cy="5.5" r="1.3" fill="currentColor" stroke="none"/></svg></span>
+                <span class="line-choice-label">Полилиния</span>
+                <span class="line-choice-key" data-line-tool-key="polyline">P</span>
+            </button>
+            <button type="button" class="flyout-choice line-choice" data-tool="curve">
+                <span class="line-choice-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19C4 9 20 15 20 5"/><circle cx="4" cy="19" r="1.5" fill="currentColor" stroke="none"/><circle cx="20" cy="5" r="1.5" fill="currentColor" stroke="none"/></svg></span>
+                <span class="line-choice-label">Кривая</span>
+                <span class="line-choice-key" data-line-tool-key="curve">J</span>
+            </button>
         </div> 
 
         <div class="tool-flyout emoji-flyout" id="emoji-menu" hidden>
@@ -583,7 +593,7 @@
 
                     <div class="tb-item">
                         <span class="tb-label">Заливка</span>
-                        <div class="color-dropdown-trigger has-alpha" id="graph-fill-color-btn" style="background-color: #ffffff;" title="Цвет фона"></div>
+                        <div class="color-dropdown-trigger has-alpha" id="graph-fill-color-btn" style="background-color: transparent;" title="Цвет фона"></div>
                     </div>
 
                     <span class="toolbar-divider"></span>

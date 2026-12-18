@@ -1791,6 +1791,27 @@ button, input, select, textarea {
 .uc-hover-tip[hidden] { display: none; }
 .uc-hover-tip .uc-frac { font-size: 12px; margin: 0 .1em; }
 
+/* --- Группа линий: Линия / Полилиния / Кривая --- */
+.line-flyout { width: 224px; gap: 4px; }
+.line-flyout .flyout-title { padding: 2px 4px 4px; text-transform: uppercase; }
+.line-choice { justify-content: flex-start; }
+.line-choice-icon { display: inline-flex; width: 20px; height: 20px; flex: none; }
+.line-choice-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.line-choice-label { flex: 1; }
+.line-choice-key {
+    min-width: 22px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    background: rgba(255, 255, 255, .06);
+    color: var(--dim);
+    font: 700 10px/1.4 var(--font-code);
+    text-align: center;
+}
+.line-choice-key[hidden] { display: none; }
+.line-choice.active { background: var(--accent-soft); color: #fff; }
+.line-choice.active .line-choice-key { color: #fff; border-color: var(--accent); }
+
 /* --- Каталог фигур (2D/3D) --- */
 .shape-flyout { width: 290px !important; max-height: none !important; overflow: visible !important; padding: 12px; }
 .shape-tabs { display: flex; gap: 6px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; }
@@ -4880,16 +4901,57 @@ html[data-theme="light"] .flyout-choice.active { color: var(--ink); }
    поэтому невыбранные пункты выцветали почти до фона. */
 html[data-theme="light"] .brush-choice,
 html[data-theme="light"] .flyout-choice { color: var(--ink); }
+/* Меню группы линий: бейджи клавиш и активный пункт не должны сливаться с панелью. */
+html[data-theme="light"] .flyout-title { color: var(--muted); }
+html[data-theme="light"] .line-choice-key {
+    background: rgba(15, 23, 42, 0.06);
+    border-color: var(--line-strong);
+    color: var(--muted);
+}
+html[data-theme="light"] .line-choice.active {
+    background: rgba(67, 81, 199, 0.16);
+    box-shadow: inset 0 0 0 1px rgba(67, 81, 199, 0.35);
+}
+html[data-theme="light"] .line-choice.active .line-choice-key {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+}
 html[data-theme="light"] .graph-choice-icon { color: var(--muted); }
 html[data-theme="light"] .graph-choice:hover .graph-choice-icon,
 html[data-theme="light"] .graph-choice.active .graph-choice-icon { color: var(--ink); }
+/* Каталог фигур: карточки и заголовки разделов на светлой панели. */
+html[data-theme="light"] .shape-category-header,
+html[data-theme="light"] .emoji-category-header {
+    color: var(--muted);
+    font-weight: 700;
+}
+html[data-theme="light"] .shape-catalog button,
+html[data-theme="light"] .shape-item,
+html[data-theme="light"] .shape-choice {
+    background: #FAFAF7 !important;
+    border-color: #AEB9C7 !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+html[data-theme="light"] .shape-catalog button:hover,
+html[data-theme="light"] .shape-item:hover {
+    background: #FFFFFF !important;
+    border-color: var(--accent) !important;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+html[data-theme="light"] .shape-catalog button.active,
+html[data-theme="light"] .shape-item.active {
+    background: rgba(67, 81, 199, 0.14) !important;
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 1px rgba(67, 81, 199, 0.25);
+}
 html[data-theme="light"] .shape-catalog svg,
 html[data-theme="light"] .shape-catalog svg path,
 html[data-theme="light"] .shape-catalog svg circle,
 html[data-theme="light"] .shape-catalog svg ellipse,
 html[data-theme="light"] .shape-catalog svg rect,
 html[data-theme="light"] .shape-catalog svg polygon { stroke: var(--ink) !important; }
-html[data-theme="light"] .shape-catalog svg .hidden-edge { stroke: rgba(15, 23, 42, 0.35) !important; }
+html[data-theme="light"] .shape-catalog svg .hidden-edge { stroke: rgba(15, 23, 42, 0.58) !important; }
 html[data-theme="light"] .tool-flyout { box-shadow: 8px 8px 26px var(--shadow-soft); }
 
 /* Модальные окна и экспорт */

@@ -35,13 +35,18 @@ const buttons = [...railHtml.matchAll(/<button\b[\s\S]*?<\/button>/g)].map(match
 console.log('\n1) Панель только из иконок:');
 
 test('в панели есть все инструменты', () => {
-    assert.ok(buttons.length >= 15, 'кнопок в панели: ' + buttons.length);
-    for (const tool of ['select', 'pen', 'laser', 'line', 'polyline', 'connector', 'eraser', 'eyedropper']) {
+    assert.ok(buttons.length >= 12, 'кнопок в панели: ' + buttons.length);
+    for (const tool of ['select', 'pen', 'laser', 'connector', 'eraser', 'eyedropper']) {
         assert.ok(railHtml.includes('data-tool="' + tool + '"'), 'нет инструмента ' + tool);
     }
-    for (const id of ['shape-menu-toggle', 'emoji-menu-toggle', 'text-tool', 'video-tool', 'image-tool',
+    for (const id of ['line-menu-toggle', 'shape-menu-toggle', 'emoji-menu-toggle', 'text-tool', 'video-tool', 'image-tool',
         'graph-tool', 'shortcut-settings-button']) {
         assert.ok(railHtml.includes('id="' + id + '"'), ' нет кнопки ' + id);
+    }
+    // Линия, полилиния и кривая объединены в одну кнопку с выпадающим меню.
+    assert.ok(indexHtml.includes('id="line-menu"'), 'нет меню группы линий #line-menu');
+    for (const tool of ['line', 'polyline', 'curve']) {
+        assert.ok(indexHtml.includes('data-tool="' + tool + '"'), 'нет пункта меню линий ' + tool);
     }
 });
 

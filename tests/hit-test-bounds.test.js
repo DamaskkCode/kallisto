@@ -103,6 +103,9 @@ sandbox.connectorSamplePoints = (connector) => connector.points || [];
 sandbox.connectorCapSize = () => 14;
 sandbox.connectorLabelLayout = () => null;
 sandbox.connectorLabelContainsPoint = () => false;
+// Кривая по вузлам в этом наборе не участвует: заглушки для objectHit/objectBounds.
+sandbox.isNodeCurve = object => Boolean(object && object.type === 'curve' && !object.brush);
+sandbox.nodeCurveSamplePoints = object => (object && object.points) || [];
 
 const EXPORTED = [
     'hitTestBoundsReach', 'cachedObjectBounds', 'getStaticCacheObjectBounds',

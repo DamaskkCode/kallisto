@@ -106,6 +106,37 @@ test('versionFromRelease: tag_name приоритетнее name', () => {
     assert.strictEqual(updates.versionFromRelease(null), null);
 });
 
+test('releaseBuild/isUpdateAvailable: перевыпуск той же версии с новой сборкой', () => {
+    // Версия 1.2.1 остаётся той же, но исправленная сборка помечается в
+    // описании релиза: <!-- kallisto-build:2 -->. Установленная сборка 1
+    // должна увидеть обновление, а сборка 2 — считать себя актуальной.
+    assert.strictEqual(updates.releaseBuild({ body: 'Описание\n<!-- kallisto-build:2 -->\n' }), 2);
+    assert.strictEqual(updates.releaseBuild({ body: 'без метки' }), 0);
+    assert.strictEqual(updates.releaseBuild(null), 0);
+    assert.strictEqual(updates.parseBuild('2'), 2);
+    assert.strictEqual(updates.parseBuild(0), 0);
+    assert.strictEqual(updates.parseBuild('abc'), 0);
+
+    assert.strictEqual(updates.isUpdateAvailable('1.2.1', '1.2.1', 2, 0), true);
+    assert.strictEqual(updates.isUpdateAvailable('1.2.1', '1.2.1', 2, 1), true);
+    assert.strictEqual(updates.isUpdateAvailable('1.2.1', '1.2.1', 2, 2), false);
+    assert.strictEqual(updates.isUpdateAvailable('1.2.1', '1.2.1', 1, 2), false);
+    assert.strictEqual(updates.isUpdateAvailable('1.2.1', '1.2.1', 0, 0), false);
+    assert.strictEqual(updates.isUpdateAvailable('1.2.2', '1.2.1', 0, 2), true);
+    assert.strictEqual(updates.isUpdateAvailable('1.2.1', '1.2.2', 9, 1), false);
+});
+
+test('versionFromRelease: метка kallisto-version важнее tag_name', () => {
+    // Нужна для переходного релиза-мостика: тег может быть v1.2.2, чтобы
+    // старые 1.2.1 увидели обновление, а продукт остаётся 1.2.1.
+    assert.deepStrictEqual(
+        updates.versionFromRelease({
+            tag_name: 'v1.2.2',
+            body: '<!-- kallisto-version:1.2.1 -->\n<!-- kallisto-build:2 -->'
+        }),
+        [1, 2, 1]);
+});
+
 // ==================== Выбор установщика ====================
 
 const RELEASE = {

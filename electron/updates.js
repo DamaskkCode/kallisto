@@ -58,9 +58,49 @@ function compareVersions(a, b) {
     return 0;
 }
 
-/** Версия релиза: tag_name («v1.1.8»), иначе name («Kallisto 1.1.8»). */
+/** Номер сборки из значения («2», 2) → целое >= 1, иначе 0. */
+function parseBuild(raw) {
+    if (typeof raw === 'number') {
+        return Number.isInteger(raw) && raw > 0 ? raw : 0;
+    }
+    const text = String(raw == null ? '' : raw).trim();
+    if (!/^\d+$/.test(text)) return 0;
+    const value = Number(text);
+    return Number.isInteger(value) && value > 0 ? value : 0;
+}
+
+/**
+ * Служебная метка в описании релиза: <!-- kallisto-build:2 -->.
+ * Позволяет перевыпустить ту же версию с исправлениями и сообщить
+ * установленному приложению, что сборка новее.
+ */
+function releaseMarker(release, key) {
+    if (!release || typeof release !== 'object') return '';
+    const body = typeof release.body === 'string' ? release.body : '';
+    const pattern = new RegExp('<!--\\s*kallisto-' + key + '\\s*:\\s*([^\\s<>]+)\\s*-->', 'i');
+    const match = body.match(pattern);
+    return match ? match[1].trim() : '';
+}
+
+/** Номер сборки релиза из метки в описании; без метки — 0. */
+function releaseBuild(release) {
+    return parseBuild(releaseMarker(release, 'build'));
+}
+
+/** Доступно ли обновление: версия новее или та же версия с большим номером сборки. */
+function isUpdateAvailable(latestVersion, currentVersion, latestBuild, currentBuild) {
+    const comparison = compareVersions(latestVersion, currentVersion);
+    if (comparison !== 0) return comparison > 0;
+    const latest = parseBuild(latestBuild);
+    const current = parseBuild(currentBuild);
+    return latest > 0 && latest > current;
+}
+
+/** Версия релиза: метка kallisto-version, иначе tag_name («v1.1.8»), иначе name («Kallisto 1.1.8»). */
 function versionFromRelease(release) {
     if (!release || typeof release !== 'object') return null;
+    const fromMarker = parseVersion(releaseMarker(release, 'version'));
+    if (fromMarker) return fromMarker;
     const fromTag = parseVersion(release.tag_name);
     if (fromTag) return fromTag;
     // В name версия может стоять после названия — ищем её в любом месте.
@@ -438,7 +478,10 @@ module.exports = {
     CHECK_TIMEOUT_MS,
     DOWNLOAD_IDLE_TIMEOUT_MS,
     parseVersion,
+    parseBuild,
     compareVersions,
+    releaseBuild,
+    isUpdateAvailable,
     versionFromRelease,
     assetVersion,
     pickInstallerAsset,

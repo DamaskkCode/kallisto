@@ -831,10 +831,21 @@ function updateErrorCode(error) {
   return 'unknown';
 }
 
+/** Номер сборки текущего приложения (поле kallistoBuild в package.json). */
+function currentAppBuild() {
+  try {
+    const pkg = require(path.join(APP_ROOT, 'package.json'));
+    return updates.parseBuild(pkg.kallistoBuild);
+  } catch (error) {
+    return 0;
+  }
+}
+
 ipcMain.handle('updates:check', async () => {
   const currentVersion = app.getVersion();
+  const currentBuild = currentAppBuild();
   const token = resolveGithubToken();
-  paths.log(USER_DATA_DIR, `updates:check token=${token ? 'да' : 'нет'}`);
+  paths.log(USER_DATA_DIR, `updates:check token=${token ? 'да' : 'нет'} build=${currentBuild}`);
   try {
     const releaseData = await updates.fetchLatestRelease(release.LATEST_RELEASE_API, token);
     const latestVersion = updates.versionFromRelease(releaseData);
@@ -843,15 +854,18 @@ ipcMain.handle('updates:check', async () => {
     // массив, String([1,1,9]) === "1,1,9" не парсился, available всегда
     // получалось false — «новая версия» не появлялась даже после релиза.
     const latestVersionText = latestVersion ? latestVersion.join('.') : null;
+    const latestBuild = updates.releaseBuild(releaseData);
     const asset = updates.pickInstallerAsset(releaseData, latestVersionText);
     const available = latestVersionText
-      ? updates.compareVersions(latestVersionText, currentVersion) > 0
+      ? updates.isUpdateAvailable(latestVersionText, currentVersion, latestBuild, currentBuild)
       : false;
-    paths.log(USER_DATA_DIR, `updates:check latest=${latestVersionText || '?'} available=${available}`);
+    paths.log(USER_DATA_DIR, `updates:check latest=${latestVersionText || '?'} build=${latestBuild} available=${available}`);
     return {
       ok: true,
       currentVersion,
+      currentBuild,
       latestVersion: latestVersionText,
+      latestBuild,
       available,
       releaseName: typeof releaseData.name === 'string' ? releaseData.name : '',
       releaseUrl: typeof releaseData.html_url === 'string' ? releaseData.html_url : '',

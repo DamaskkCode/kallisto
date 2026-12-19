@@ -1990,14 +1990,21 @@ function applyBoardThemeColors() {
 const TWO_COLOR_TOOL_KEYS = ['pen', 'line', 'shape', 'connector'];
 /** Другий колір за замовчуванням, якщо користувач ще не обрав свій. */
 const DEFAULT_SECONDARY_TOOL_COLOR = '#d83200';
-/** Ключі налаштувань усіх інструментів, які скидаються при вході на дошку. */
+/** Ключі налаштувань усіх інструментів. */
 const TOOL_SETTINGS_KEYS = ['pen', 'line', 'shape', 'connector', 'laser', 'text', 'emoji'];
+/**
+ * Поля кольорів у налаштуваннях інструментів. Їх ведуть тема полотна та
+ * окрема логіка другого кольору, тому в дошку вони не пишуться.
+ */
+const TOOL_SETTINGS_COLOR_FIELDS = ['stroke', 'secondaryColor', 'fill', 'fillEnabled', 'textFill', 'textFillEnabled', 'connectorAnimationColor'];
+/** Чи мала поточна дошка власні налаштування інструментів (поле toolSettings). */
+let boardStoredToolSettingsPresent = false;
 
 /**
- * Вхід на дошку: опції всіх інструментів (товщина, штрих, заливка, шрифт,
- * наконечники тощо) повертаються до дефолтних значень дошки. Переноситься між
- * дошками лише другий колір, який користувач обрав сам (або червоний, якщо
- * вибору ще не було); перший колір завжди відповідає темі полотна.
+ * Вхід на дошку: опції інструментів (ширина, шрифт, рукописний режим,
+ * наконечники тощо) належать конкретній дошці й повертаються з її даних.
+ * Перший колір завжди відповідає темі полотна, другий — окремій логіці
+ * дошки. Старі дошки без поля toolSettings починають із дефолтів.
  */
 function resetToolSettingsOnBoardEntry() {
     if (!state.toolSettings || typeof state.toolSettings !== 'object') state.toolSettings = {};
@@ -2005,13 +2012,9 @@ function resetToolSettingsOnBoardEntry() {
     const secondaryDefault = defaultBoardSecondary();
     const currentKey = getToolSettingsKey(state.tool);
     const currentIsTwoColor = TWO_COLOR_TOOL_KEYS.includes(currentKey);
-    // Запам'ятовуємо актуальні налаштування поточного інструмента, щоб не
-    // втратити другий колір, змінений перед самим виходом із дошки.
-    if (currentIsTwoColor && state.tool !== 'select' && state.tool !== 'eyedropper') {
-        state.toolSettings[currentKey] = { ...(state.toolSettings[currentKey] || {}), ...getCurrentToolSettings() };
-    }
     const nextSettings = {};
     const lastLineTool = normalizeLineTool(state.lastLineTool);
+    const hasBoardSettings = boardStoredToolSettingsPresent;
     for (const key of TOOL_SETTINGS_KEYS) {
         const old = state.toolSettings[key] && typeof state.toolSettings[key] === 'object'
             ? state.toolSettings[key]
@@ -2020,6 +2023,17 @@ function resetToolSettingsOnBoardEntry() {
         defaults.stroke = ink;
         defaults.fill = ink;
         defaults.fillEnabled = false;
+        // Налаштування інструментів належать конкретній дошці: переносимо їх
+        // із toolSettings лише коли дошку відкрито з її збереженими даними.
+        if (old && hasBoardSettings) {
+            for (const field of Object.keys(old)) {
+                if (TOOL_SETTINGS_COLOR_FIELDS.includes(field)) continue;
+                const value = old[field];
+                if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+                    defaults[field] = value;
+                }
+            }
+        }
         if (key === 'line') {
             // Выбранный в группе линий инструмент не сбрасывается при входе на доску.
             defaults.lastTool = lastLineTool;
@@ -2040,7 +2054,7 @@ function resetToolSettingsOnBoardEntry() {
         }
         if (key === 'laser') {
             defaults.stroke = '#FF2D55';
-            defaults.width = 7;
+            if (!hasBoardSettings || !old || typeof old.width !== 'number') defaults.width = 7;
         }
         nextSettings[key] = defaults;
     }
@@ -2051,15 +2065,97 @@ function resetToolSettingsOnBoardEntry() {
     state.penAssist = penAssist;
     if (state.tool === 'laser') {
         state.stroke = '#FF2D55';
-        state.width = 7;
+        state.width = state.toolSettings.laser.width;
     }
     const activeKey = currentIsTwoColor ? currentKey : 'line';
     state.secondaryColor = state.toolSettings[activeKey]?.secondaryColor
         || state.toolSettings.line?.secondaryColor
         || DEFAULT_SECONDARY_TOOL_COLOR;
     state.lastLineTool = lastLineTool;
+    applyToolSettingsToState();
     persistToolSettings();
     updateLineToolButton();
+}
+
+/** Синхронізує поточні налаштування активного інструмента зі state.toolSettings. */
+function syncCurrentToolSettings() {
+    if (!state.toolSettings || typeof state.toolSettings !== 'object') state.toolSettings = {};
+    if (state.tool === 'select' || state.tool === 'eyedropper') return;
+    const key = getToolSettingsKey(state.tool);
+    if (!TOOL_SETTINGS_KEYS.includes(key)) return;
+    const current = getCurrentToolSettings();
+    if (key === 'line') current.lastTool = state.lastLineTool;
+    state.toolSettings[key] = { ...(state.toolSettings[key] || {}), ...current };
+}
+
+/**
+ * Налаштування інструментів для запису в дошку (без кольорів).
+ * Кожна дошка зберігає свій рукописний режим, ширину, шрифт, наконечники тощо.
+ */
+function boardToolSettingsSnapshot() {
+    syncCurrentToolSettings();
+    const snapshot = {};
+    const source = state.toolSettings && typeof state.toolSettings === 'object' ? state.toolSettings : {};
+    for (const key of TOOL_SETTINGS_KEYS) {
+        const src = source[key];
+        if (!src || typeof src !== 'object') continue;
+        const copy = {};
+        for (const field of Object.keys(src)) {
+            if (TOOL_SETTINGS_COLOR_FIELDS.includes(field)) continue;
+            const value = src[field];
+            if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+                copy[field] = value;
+            }
+        }
+        snapshot[key] = copy;
+    }
+    return snapshot;
+}
+
+/** Переносить неколірні налаштування активного інструмента з toolSettings у state. */
+function applyToolSettingsToState() {
+    if (state.tool === 'select' || state.tool === 'eyedropper') return;
+    const key = getToolSettingsKey(state.tool);
+    const saved = state.toolSettings && state.toolSettings[key];
+    if (!saved || typeof saved !== 'object') return;
+    for (const field of Object.keys(saved)) {
+        if (field === 'lastTool' || TOOL_SETTINGS_COLOR_FIELDS.includes(field)) continue;
+        state[field] = saved[field];
+    }
+}
+
+/** Запам'ятовує зміну налаштувань активного інструмента та планує запис дошки. */
+function commitToolSettings() {
+    const key = activeToolSettingsKey();
+    if (!key) return;
+    const current = getCurrentToolSettings();
+    if (key === 'line') current.lastTool = state.lastLineTool;
+    const stored = state.toolSettings[key] && typeof state.toolSettings[key] === 'object'
+        ? state.toolSettings[key]
+        : {};
+    let changed = false;
+    for (const field of Object.keys(current)) {
+        if (stored[field] !== current[field]) { changed = true; break; }
+    }
+    if (!changed) return;
+    state.toolSettings[key] = { ...stored, ...current };
+    persistToolSettings();
+    if (boardReady) scheduleBoardSave();
+}
+
+/** Ключ инструмента, чьи настройки сейчас показывает и меняет панель. */
+function activeToolSettingsKey() {
+    if (state.tool === 'select') {
+        const selected = state.selectedIds && state.selectedIds.size === 1
+            ? findSelectedObject()?.object
+            : null;
+        if (!selected) return '';
+        if (selected.type === 'stroke' || selected.type === 'curve') return 'pen';
+        const selectedKey = getToolSettingsKey(selected.type);
+        return TOOL_SETTINGS_KEYS.includes(selectedKey) ? selectedKey : '';
+    }
+    const key = getToolSettingsKey(state.tool);
+    return TOOL_SETTINGS_KEYS.includes(key) ? key : '';
 }
 
 function persistToolSettings() {
@@ -2071,6 +2167,7 @@ function persistToolSettings() {
 function persistConnectorSettings() {
     state.toolSettings.connector = { ...(state.toolSettings.connector || {}), ...getCurrentToolSettings() };
     persistToolSettings();
+    if (boardReady) scheduleBoardSave();
 }
 
 /** Безопасное значение поверхности доски. */
@@ -2150,6 +2247,45 @@ function applyStoredSecondaryColor(data) {
     if (state.toolSettings) {
         state.toolSettings.line = { ...(state.toolSettings.line || {}), secondaryColor: next };
     }
+}
+
+/**
+ * Переносить налаштування інструментів дошки (ширина, шрифт, рукописний
+ * режим, наконечники тощо). Кольори не чіпаємо: перший колір задає тема
+ * полотна, другий відновлює applyStoredSecondaryColor.
+ * Старі дошки без поля toolSettings починають із дефолтних значень.
+ */
+function applyStoredToolSettings(data) {
+    if (!state.toolSettings || typeof state.toolSettings !== 'object') state.toolSettings = {};
+    const stored = data && data.toolSettings && typeof data.toolSettings === 'object'
+        ? data.toolSettings
+        : null;
+    boardStoredToolSettingsPresent = !!stored;
+    if (!stored) return;
+    for (const key of TOOL_SETTINGS_KEYS) {
+        const current = state.toolSettings[key] && typeof state.toolSettings[key] === 'object'
+            ? state.toolSettings[key]
+            : {};
+        const next = {};
+        for (const field of TOOL_SETTINGS_COLOR_FIELDS) {
+            if (Object.prototype.hasOwnProperty.call(current, field)) next[field] = current[field];
+        }
+        const src = stored[key];
+        if (src && typeof src === 'object') {
+            for (const field of Object.keys(src)) {
+                if (TOOL_SETTINGS_COLOR_FIELDS.includes(field)) continue;
+                const value = src[field];
+                if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+                    next[field] = value;
+                }
+            }
+        }
+        state.toolSettings[key] = next;
+    }
+    if (stored.line && isLineTool(stored.line.lastTool)) {
+        state.lastLineTool = stored.line.lastTool;
+    }
+    applyToolSettingsToState();
 }
 
 /**
@@ -2623,7 +2759,8 @@ function snapshot() {
         surface: normalizeSurface(state.surface),
         boardTheme: state.boardTheme,
         penAssist: state.penAssist,
-        secondaryColor: state.secondaryColor
+        secondaryColor: state.secondaryColor,
+        toolSettings: boardToolSettingsSnapshot()
     };
 }
 
@@ -2901,7 +3038,8 @@ function draftSnapshot() {
         surface: normalizeSurface(state.surface),
         boardTheme: state.boardTheme,
         penAssist: state.penAssist,
-        secondaryColor: state.secondaryColor
+        secondaryColor: state.secondaryColor,
+        toolSettings: boardToolSettingsSnapshot()
     };
 }
 
@@ -2970,6 +3108,7 @@ function restoreDraftIntoState(draft) {
     applyStoredSurface(draft, state.layers);
     applyStoredPenAssist(draft);
     applyStoredSecondaryColor(draft);
+    applyStoredToolSettings(draft);
     return true;
 }
 
@@ -2987,6 +3126,8 @@ function startDraftSession() {
         const title = String(draft.title || '').trim() || t('Новая доска');
         if (titleEl) titleEl.textContent = title;
         document.title = t('Чертёжная | Интерактивная доска');
+    } else {
+        boardStoredToolSettingsPresent = false;
     }
     boardReady = true;
     showDraftBanner();
@@ -3285,6 +3426,7 @@ function restoreSnapshot(saved) {
     applyStoredSurface(saved, state.layers);
     applyStoredPenAssist(saved);
     applyStoredSecondaryColor(saved);
+    applyStoredToolSettings(saved);
     updateSurfaceUI();
 
     let cameraChanged = false;
@@ -3334,7 +3476,8 @@ function buildSnapshotData() {
         surface: normalizeSurface(state.surface),
         boardTheme: state.boardTheme,
         penAssist: state.penAssist,
-        secondaryColor: state.secondaryColor
+        secondaryColor: state.secondaryColor,
+        toolSettings: boardToolSettingsSnapshot()
     };
     // Размер видимой области нужен менеджеру, чтобы в превью показать тот же вид.
     if (stage.clientWidth >= 100 && stage.clientHeight >= 100) {
@@ -3434,6 +3577,7 @@ function applyBackupSnapshot(snapshot) {
     applyStoredSurface(data, state.layers);
     applyStoredPenAssist(data);
     applyStoredSecondaryColor(data);
+    applyStoredToolSettings(data);
     updateSurfaceUI();
     isStaticCacheValid = false;
     cancelDeferredCacheBuild();
@@ -3687,9 +3831,17 @@ function setTool(tool, preserveColor = false) {
     const previousSettingsKey = getToolSettingsKey(state.tool);
     const nextSettingsKey = getToolSettingsKey(tool);
     const preservedStroke = state.stroke;
+    let settingsChanged = false;
     if (previousSettingsKey !== nextSettingsKey) {
         if (state.tool !== 'select' && state.tool !== 'eyedropper') {
-            state.toolSettings[previousSettingsKey] = getCurrentToolSettings();
+            const current = getCurrentToolSettings();
+            const stored = state.toolSettings[previousSettingsKey] && typeof state.toolSettings[previousSettingsKey] === 'object'
+                ? state.toolSettings[previousSettingsKey]
+                : {};
+            for (const field of Object.keys(current)) {
+                if (stored[field] !== current[field]) { settingsChanged = true; break; }
+            }
+            state.toolSettings[previousSettingsKey] = current;
             // Последний инструмент группы линий хранится рядом с их настройками
             // и не должен теряться при переходе на другой инструмент.
             if (previousSettingsKey === 'line') {
@@ -3710,7 +3862,9 @@ function setTool(tool, preserveColor = false) {
         if (preserveColor) state.toolSettings[nextSettingsKey] = getCurrentToolSettings();
     }
 
+    const previousLineTool = state.lastLineTool;
     if (isLineTool(tool)) rememberLineTool(tool);
+    if (isLineTool(tool) && previousLineTool !== state.lastLineTool) settingsChanged = true;
 
     state.tool = tool;
     state.connectorHover = null;
@@ -3747,6 +3901,7 @@ function setTool(tool, preserveColor = false) {
     }
 
     persistToolSettings();
+    if (settingsChanged && boardReady) scheduleBoardSave();
     updatePanels();
     redraw();
 }
@@ -4305,6 +4460,7 @@ function applyEmojiSelection(emoji) {
     const menu = $('#emoji-menu');
     if (menu) menu.hidden = true;
     if ($('#emoji-menu-toggle')) $('#emoji-menu-toggle').classList.remove('active');
+    commitToolSettings();
     updatePanels();
     redraw();
 }
@@ -12099,18 +12255,20 @@ if ($('#line-width')) {
     $('#line-width').addEventListener('input', event => {
         state.width = Number(event.target.value);
         if ($('#line-width-value')) $('#line-width-value').value = `${state.width} px`;
+        commitToolSettings();
     });
 }
 if ($('#text-size')) {
     $('#text-size').addEventListener('input', event => {
         state.textSize = Number(event.target.value);
         if ($('#text-size-value')) $('#text-size-value').value = `${state.textSize} px`;
+        commitToolSettings();
     });
 }
-if ($('#line-style')) $('#line-style').addEventListener('change', event => { state.lineStyle = event.target.value; });
-if ($('#shape-size')) $('#shape-size').addEventListener('input', event => { state.shapeSize = Math.max(1, Number(event.target.value) || 1); });
-if ($('#shape-measure')) $('#shape-measure').addEventListener('change', event => { state.shapeMeasure = event.target.value; });
-if ($('#fixed-radius')) $('#fixed-radius').addEventListener('change', event => { state.fixedShapeSize = event.target.checked; });
+if ($('#line-style')) $('#line-style').addEventListener('change', event => { state.lineStyle = event.target.value; commitToolSettings(); });
+if ($('#shape-size')) $('#shape-size').addEventListener('input', event => { state.shapeSize = Math.max(1, Number(event.target.value) || 1); commitToolSettings(); });
+if ($('#shape-measure')) $('#shape-measure').addEventListener('change', event => { state.shapeMeasure = event.target.value; commitToolSettings(); });
+if ($('#fixed-radius')) $('#fixed-radius').addEventListener('change', event => { state.fixedShapeSize = event.target.checked; commitToolSettings(); });
 
 /** Підсвічує кнопку активної сітки (потрібно і після завантаження дошки) */
 function syncGridButtons() {
@@ -22112,6 +22270,15 @@ function updatePanels() {
         else if (selected.type === 'video') effectiveTool = 'video';
         else if (selected.type === 'graph') effectiveTool = selected.mode === 'unit-circle' ? 'unitCircle' : 'graph';
         else if (selected.type === 'emoji') effectiveTool = 'emoji';
+        // Второй цвет в панели выделенного объекта берём из настроек его
+        // инструмента: после переключения на «Выбор» в state оставался дефолт.
+        const selectedKey = getSelectedTwoColorSettingsKey(selected);
+        if (selectedKey) {
+            const storedSecondary = state.toolSettings && state.toolSettings[selectedKey]
+                ? state.toolSettings[selectedKey].secondaryColor
+                : '';
+            if (storedSecondary && boardColorChannels(storedSecondary)) state.secondaryColor = storedSecondary;
+        }
     }
 
     // 3. Управляем видимостью групп верхней контекстной панели
@@ -23073,15 +23240,45 @@ function suppressTransientStylusClick(pointerId) {
     suppressStylusPointerId = typeof pointerId === 'number' ? pointerId : null;
 }
 
+/** Ключ налаштувань інструмента для виділеного об'єкта (режим «Вибору»). */
+function getSelectedTwoColorSettingsKey(selected) {
+    if (!selected || state.selectedIds.size !== 1) return '';
+    if (selected.type === 'stroke' || selected.type === 'curve') return 'pen';
+    const key = getToolSettingsKey(selected.type);
+    return TWO_COLOR_TOOL_KEYS.includes(key) ? key : '';
+}
+
+/** Ключ пари кольорів, яку зараз показує активна група контекстної панелі. */
+function activeTwoColorSettingsKey() {
+    if (state.tool === 'select') {
+        return getSelectedTwoColorSettingsKey(findSelectedObject()?.object);
+    }
+    const key = getToolSettingsKey(state.tool);
+    return TWO_COLOR_TOOL_KEYS.includes(key) ? key : '';
+}
+
 function swapActiveColors() {
     // Обмен цвета имеет смысл только там, где есть второй цвет (перо, линии,
     // фигуры, соединители). У лазера, текста и эмодзи один цвет: раньше
     // случайное нажатие горячей клавиши X меняло цвет лазера на белый.
-    if (!TWO_COLOR_TOOL_KEYS.includes(getToolSettingsKey(state.tool))) return;
+    const key = activeTwoColorSettingsKey();
+    if (!key) return;
+    const selectedObject = state.tool === 'select' ? findSelectedObject()?.object : null;
     [state.stroke, state.secondaryColor] = [state.secondaryColor, state.stroke];
-    if (state.tool !== 'select' && state.tool !== 'eyedropper') {
-        state.toolSettings[getToolSettingsKey(state.tool)] = getCurrentToolSettings();
+    const settings = state.toolSettings[key] && typeof state.toolSettings[key] === 'object'
+        ? state.toolSettings[key]
+        : getDefaultToolSettings();
+    const nextStroke = state.stroke;
+    const nextSecondary = state.secondaryColor;
+    state.toolSettings[key] = { ...settings, stroke: nextStroke, secondaryColor: nextSecondary };
+    if (selectedObject) {
+        invalidateSelectionCacheRects();
+        for (const id of state.selectedIds) {
+            const entry = findObjectById(id);
+            if (entry) entry.object.color = state.stroke;
+        }
     }
+    persistToolSettings();
     updatePanels();
     redraw();
     // Обмін кольорів змінює і другий: запис доски плануємо автоматично.
@@ -23114,11 +23311,13 @@ function runShortcutAction(actionId) {
         case 'setting:width-up':
         case 'setting:width-down':
             state.width = Math.max(1, Math.min(50, state.width + (actionId.endsWith('up') ? 1 : -1)));
+            commitToolSettings();
             updatePanels(); redraw();
             break;
         case 'setting:cycle-line-style': {
             const styles = $$('.line-style-option').map(option => option.dataset.style);
             state.lineStyle = styles[(styles.indexOf(state.lineStyle) + 1) % styles.length] || 'solid';
+            commitToolSettings();
             updatePanels(); redraw();
             break;
         }
@@ -23130,6 +23329,8 @@ function runShortcutAction(actionId) {
             const index = brushes.indexOf(state.brushType);
             state.brushType = brushes[(index + 1) % brushes.length] || 'paint';
             state.toolSettings.pen = { ...(state.toolSettings.pen || getDefaultToolSettings()), brushType: state.brushType };
+            persistToolSettings();
+            if (boardReady) scheduleBoardSave();
             flashStatusText(t('Кисть: {brush}', { brush: brushTypeName(state.brushType) }));
             updatePanels(); redraw();
             break;
@@ -23137,9 +23338,10 @@ function runShortcutAction(actionId) {
         case 'setting:text-size-up':
         case 'setting:text-size-down':
             state.textSize = Math.max(8, Math.min(240, state.textSize + (actionId.endsWith('up') ? 1 : -1)));
+            commitToolSettings();
             updatePanels();
             break;
-        case 'setting:toggle-fixed-shape-size': state.fixedShapeSize = !state.fixedShapeSize; updatePanels(); break;
+        case 'setting:toggle-fixed-shape-size': state.fixedShapeSize = !state.fixedShapeSize; commitToolSettings(); updatePanels(); break;
     }
 }
 
@@ -23535,7 +23737,8 @@ function persistCurrentBoard() {
             surface: normalizeSurface(state.surface),
             boardTheme: state.boardTheme,
             penAssist: state.penAssist,
-            secondaryColor: state.secondaryColor
+            secondaryColor: state.secondaryColor,
+            toolSettings: boardToolSettingsSnapshot()
         };
         // Размер видимой области нужен менеджеру, чтобы показать
         // в превью ровно тот вид, с которым доску закрыли.
@@ -23882,6 +24085,7 @@ async function loadBoardImpl(boardId) {
     applyStoredSurface(boardData, state.layers);
     applyStoredPenAssist(boardData);
     applyStoredSecondaryColor(boardData);
+    applyStoredToolSettings(boardData);
     syncGridButtons();
     updateSurfaceUI();
 
@@ -26219,6 +26423,17 @@ function applyColorSelection(color) {
 
     if (activeColorTarget === 'secondary') {
         state.secondaryColor = isTransparent ? defaultBoardSecondary() : color;
+        // В режимі вибору панель показує налаштування виділеного об'єкта:
+        // зберігаємо другий колір у його інструмент, щоб він не загубився
+        // при перемиканні інструмента.
+        const selectedKey = state.tool === 'select'
+            ? getSelectedTwoColorSettingsKey(findSelectedObject()?.object)
+            : getToolSettingsKey(state.tool);
+        if (TWO_COLOR_TOOL_KEYS.includes(selectedKey)) {
+            const nextSecondary = state.secondaryColor;
+            state.toolSettings[selectedKey] = { ...(state.toolSettings[selectedKey] || {}), secondaryColor: nextSecondary };
+            persistToolSettings();
+        }
         updatePanels();
         // Другий колір зберігається разом із дошкою автоматично: навіть
         // якщо інших правок не було, запис доски має відбутися.
@@ -26443,6 +26658,7 @@ document.addEventListener('DOMContentLoaded', () => {
         state.width = Number(e.target.value);
         const out = $('#pen-width-val');
         if (out) out.value = `${state.width} px`;
+        commitToolSettings();
     });
     
     // Толщина фигур и линий настраивается общим поповером толщины
@@ -26457,6 +26673,7 @@ document.addEventListener('DOMContentLoaded', () => {
             selected.showCenter = checked;
             redraw();
         }
+        commitToolSettings();
     });
 
     const lineStylePopover = $('#line-style-popover');
@@ -26509,6 +26726,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (entry) entry.object.style = style;
             }
             if (state.tool === 'connector' || findSelectedObject()?.object?.type === 'connector') persistConnectorSettings();
+            commitToolSettings();
             redraw();
         });
     });
@@ -26687,7 +26905,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const thumb = $('#thickness-thumb'); 
     let isDragging = false;
 
-    function applyNewThickness(size) {
+    function applyNewThickness(size, commit = true) {
         if (!thicknessSteps.includes(size)) {
             size = thicknessSteps.reduce((prev, curr) => Math.abs(curr - size) < Math.abs(prev - size) ? curr : prev);
         }
@@ -26711,6 +26929,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (entry) entry.object.width = size;
         }
         if (state.tool === 'connector' || findSelectedObject()?.object?.type === 'connector') persistConnectorSettings();
+        if (commit) commitToolSettings();
         redraw();
     }
 
@@ -26728,7 +26947,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 thicknessPopover.hidden = !willShow;
 
                 if (!thicknessPopover.hidden) {
-                    applyNewThickness(state.width);
+                    applyNewThickness(state.width, false);
                 }
             }
         });
@@ -26787,6 +27006,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const mode = input.id === 'pen-straighten-toggle' ? 'straighten' : 'shapes';
             state.penAssist = input.checked ? mode : 'none';
             syncPenAssistControls();
+            if (boardReady) scheduleBoardSave();
         });
     });
 
@@ -26905,6 +27125,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 fitTextObjectWidth(selected);
                 redraw();
             }
+            commitToolSettings();
         });
     }
 
@@ -26921,6 +27142,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 selected.height = newSize;
                 redraw();
             }
+            commitToolSettings();
         });
     }
 
@@ -26969,6 +27191,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     fitTextObjectWidth(selected);
                     redraw();
                 }
+                commitToolSettings();
                 return;
             }
 
@@ -26982,6 +27205,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 fitTextObjectWidth(target);
                 redraw();
             }
+            commitToolSettings();
         });
     }
 
@@ -27002,6 +27226,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.textSnapLines = textRulingCheckbox.checked;
                 updatePanels();
             }
+            commitToolSettings();
         });
     }
 
@@ -27018,6 +27243,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 scheduleBoardSave();
             }
             updatePanels();
+            commitToolSettings();
         });
     }
 
@@ -27035,6 +27261,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 scheduleBoardSave();
             }
             updatePanels();
+            commitToolSettings();
         });
     }
 
@@ -27076,6 +27303,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 updatePanels();
             }
+            commitToolSettings();
         });
     }
 
@@ -27098,6 +27326,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.textLineHeight = (state.textHandwriting ? TEXT_MODE_PRESETS.handwriting : TEXT_MODE_PRESETS.printed).lineHeight;
                 updatePanels();
             }
+            commitToolSettings();
         });
     }
 });

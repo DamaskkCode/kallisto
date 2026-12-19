@@ -78,6 +78,12 @@ const sandbox = {
         if (!stored) return;
         state.secondaryColor = stored;
     },
+    // Контракт applyStoredToolSettings: налаштування інструментів дошки
+    // (ширина, шрифт, рукописний режим тощо) без кольорів.
+    applyStoredToolSettings: (data) => {
+        state.toolSettings = data && data.toolSettings && typeof data.toolSettings === 'object'
+            ? JSON.parse(JSON.stringify(data.toolSettings)) : null;
+    },
     updateSurfaceUI: () => {},
     markBoardMutated: () => {},
     invalidateAllObjectBounds: () => {},

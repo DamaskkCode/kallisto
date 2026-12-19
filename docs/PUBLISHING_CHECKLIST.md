@@ -80,6 +80,20 @@ Status of each item before the first public push.
       `ee63db830daf8575cb4b17cc6f5eacc41416a990e2c7dc8cbe3e5a623aef9ae1`
       (`dist/latest.yml` matches); all three assets were attached through
       the GitHub upload endpoint (`tools/upload-release-asset.js`).
+- [x] Release `v1.2.1` **rebuilt (build 2) on 19.12.2026**: fixed the colour
+      swap arrow in Select mode for the selected line/shape/connector/curve
+      and added per-board tool settings (text mode, size, line style, shape
+      options, connector, emoji, laser, last tool) stored in each board's
+      `toolSettings`. `package.json` now carries `"kallistoBuild": 2`, the
+      updater compares release build markers (`<!-- kallisto-build:2 -->`)
+      for same-version rebuilds, and the `.sha256` was regenerated.
+      `Kallisto-Setup-1.2.1.exe` is 128 847 128 bytes, SHA-256
+      `f9f4b34b8ff9fd372d97b600ecee4bb0b546c377c89538032391e3a3c36530d4`
+      (`dist/latest.yml` matches). The `v1.2.1` assets and description were
+      replaced, and a temporary `v1.2.2-update-bridge` release carries the
+      same build-2 installer with `<!-- kallisto-version:1.2.1 -->` so
+      installations of the original 1.2.1 (build 1) can update to the fixed
+      1.2.1 in place; the bridge tag does not block a future real `v1.2.2`.
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no

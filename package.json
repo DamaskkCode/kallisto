@@ -2,6 +2,7 @@
   "name": "kallisto",
   "productName": "Kallisto",
   "version": "1.2.1",
+  "kallistoBuild": 2,
   "description": "Kallisto — локальная интерактивная доска для Windows: холст, тетрадь и рабочий стол без сервера",
   "author": {
     "name": "DamaskkCode",
@@ -17,28 +18,8 @@
   "bugs": {
     "url": "https://github.com/DamaskkCode/kallisto/issues"
   },
-  "keywords": [
-    "whiteboard",
-    "canvas",
-    "electron",
-    "drawing",
-    "notes",
-    "local-first",
-    "offline"
-  ],
   "engines": {
     "node": ">=20"
   },
-  "main": "electron/main.js",
-  "scripts": {
-    "dev": "electron .",
-    "icons": "powershell -ExecutionPolicy Bypass -File build/make-icon.ps1",
-    "dist": "electron-builder --win nsis && node build/sync-icon.mjs",
-    "dist:dir": "electron-builder --dir",
-    "test": "node tests/connector-auto-anchor.test.js && node tests/graph-layers.test.js && node tests/graph-function-panel.test.js && node tests/unit-circle.test.js && node tests/thickness-preview.test.js && node tests/scrollbars.test.js && node tests/canvas-cursor.test.js && node tests/board-theme.test.js && node tests/brush-pressure.test.js && node tests/pen-assist.test.js && node tests/board-secondary-color.test.js && node tests/tool-rail.test.js && node tests/rail-tooltip.test.js && node tests/board-navigation.test.js && node tests/snapshot-restore.test.js && node tests/board-save-fallback.test.js && node tests/i18n-keys.test.js && node tests/kallisto-brand.test.js && node tests/text-behavior.test.js && node tests/handwriting-fallback.test.js && node tests/shortcut-actions.test.js && node tests/tool-group.test.js && node tests/unit-circle-layout.test.js && node tests/help.test.js && node tests/hit-test-bounds.test.js && node tests/group-transform.test.js && node tests/snap-guides.test.js && node tests/curve-tool.test.js && node tests/shape-catalog.test.js && node tests/text-font-load.test.js && node tests/board-perf-cache.test.js && node tests/backup-incremental-pull.test.js && node tests/updates.test.js && node tests/host-bridge.test.js && node tests/settings-updates.test.js && node tests/emoji-editor.test.js"
-  },
-  "devDependencies": {
-    "electron": "^45.6.1",
-    "electron-builder": "^26.18.0"
-  }
+  "main": "electron/main.js"
 }

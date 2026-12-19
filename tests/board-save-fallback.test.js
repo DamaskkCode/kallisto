@@ -155,6 +155,7 @@ function loadApp(options) {
         stopInlineVideo: () => {},
         restoreDraftIntoState: () => {},
         applyBoardThemeColors: () => {},
+        boardToolSettingsSnapshot: () => ({}),
         updatePanels: () => {},
         updateHistoryButtons: () => {},
         resizeCanvas: () => {},

@@ -145,7 +145,7 @@ function loadGeometry() {
     const sandbox = Object.assign({}, GLOBALS);
     const context = vm.createContext(sandbox);
     for (const name of ['isNodeCurve', 'nodeCurveBezierSegments', 'nodeCurveSamplePoints',
-        'objectBounds', 'objectCenter', 'rotatePoint', 'toObjectSpace',
+        'objectBounds', 'objectLocalBounds', 'objectCenter', 'rotatePoint', 'toObjectSpace',
         'distanceToSegment', 'pointInPolygon', 'objectHit']) {
         vm.runInContext(extractFunction(name), context);
     }

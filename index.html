@@ -261,6 +261,195 @@
         <section class="work-area" aria-label="Рабочая область">
             <!-- КОНТЕКСТНАЯ ПАНЕЛЬ -->
             <div class="context-toolbar" id="context-toolbar">
+                <!-- Поле угла выделения: управляется в updatePanels() вручную (без data-tools) -->
+                <div class="tb-group" id="selection-angle-group" data-selection-ui="angle">
+                    <div class="tb-item">
+                        <label class="tb-label" for="selection-angle-input">Угол</label>
+                        <input id="selection-angle-input" class="selection-angle-input" type="text" inputmode="numeric"
+                               autocomplete="off" spellcheck="false" aria-label="Угол поворота">
+                        <span class="selection-angle-suffix" aria-hidden="true">°</span>
+                    </div>
+                </div>
+                <!-- Общие параметры мультивыделения (ТЗ §3.7): видимость, значения и
+                     смешанные состояния синхронизирует updateSelectionCommonToolbar()
+                     через реестр SELECTION_COMMON_PARAMETERS; data-chunk — видимость
+                     смысловой части, data-param — поиск контрола реестром. -->
+                <div class="tb-group selection-common-group" id="selection-common-group" data-selection-ui="common">
+                    <div class="tb-item" data-chunk="color">
+                        <span class="tb-label">Цвет</span>
+                        <div class="color-dropdown-trigger" id="selection-color-btn" data-param="color"
+                             style="background: #000000;" title="Цвет выделенных объектов" aria-label="Цвет выделенных объектов"></div>
+                    </div>
+                    <span class="toolbar-divider" data-chunk="fill"></span>
+                    <div class="tb-item" data-chunk="fill">
+                        <span class="tb-label">Заливка</span>
+                        <div class="color-dropdown-trigger has-alpha" id="selection-fill-btn" data-param="fill"
+                             style="background-color: transparent;" title="Заливка выделенных объектов" aria-label="Заливка выделенных объектов"></div>
+                    </div>
+                    <span class="toolbar-divider" data-chunk="thickness"></span>
+                    <div class="tb-item" data-chunk="thickness">
+                        <span class="tb-label">Толщина</span>
+                        <div class="line-style-trigger" id="selection-thickness-trigger" data-param="thickness" title="Выбрать толщину в px">
+                            <svg viewBox="0 0 40 16" width="40" height="16" aria-hidden="true"><line x1="2" y1="8" x2="38" y2="8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+                            <span id="selection-thickness-val">2</span>
+                        </div>
+                    </div>
+                    <span class="toolbar-divider" data-chunk="lineStyle"></span>
+                    <div class="tb-item" data-chunk="lineStyle">
+                        <span class="tb-label">Штрих</span>
+                        <div class="line-style-trigger" id="selection-style-trigger" data-param="lineStyle" title="Выбрать стиль линии">
+                            <svg viewBox="0 0 40 16" width="40" height="16" aria-hidden="true"><path d="M2 8h36" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                        </div>
+                    </div>
+                    <span class="toolbar-divider" data-chunk="circleCenter"></span>
+                    <div class="tb-item" data-chunk="circleCenter">
+                        <span class="tb-label">Центр</span>
+                        <label class="tb-check" title="Показывать центр круга как часть объекта">
+                            <input id="selection-circle-center-toggle" data-param="circleCenter" type="checkbox">
+                            <span>Показывать</span>
+                        </label>
+                    </div>
+                    <span class="toolbar-divider" data-chunk="textBlock"></span>
+                    <div class="tb-item" data-chunk="textBlock">
+                        <span class="tb-label">Шрифт</span>
+                        <select class="text-style-menu" id="selection-text-font" data-param="text.font" title="Шрифт выделенного текста"></select>
+                    </div>
+                    <div class="tb-item" data-chunk="textBlock">
+                        <span class="tb-label">Размер</span>
+                        <input class="text-style-menu" id="selection-text-size" data-param="text.size" type="number"
+                               min="8" max="240" step="1" value="32" title="Кегль выделенного текста">
+                    </div>
+                    <div class="tb-item" data-chunk="textBlock">
+                        <span class="tb-label">Выравнивание</span>
+                        <select class="text-style-menu" id="selection-text-align" data-param="text.align" title="Выравнивание текста">
+                            <option value="">—</option>
+                            <option value="left">Слева</option>
+                            <option value="center">По центру</option>
+                            <option value="right">Справа</option>
+                        </select>
+                    </div>
+                    <div class="tb-item" data-chunk="textBlock">
+                        <span class="tb-label">Ширина</span>
+                        <label class="tb-check" title="Ширина блока следует за текстом: без переносов, рост вправо. Выключено — фиксированная ширина и перенос по словам">
+                            <input id="selection-text-auto-width" data-param="text.autoWidth" type="checkbox">
+                            <span>По тексту</span>
+                        </label>
+                    </div>
+                    <div class="tb-item" data-chunk="textBlock">
+                        <span class="tb-label" id="selection-text-line-height-label">Інтервал</span>
+                        <input class="text-style-menu" id="selection-text-line-height" data-param="text.lineHeight" type="number"
+                               min="0.6" max="3" step="0.01" value="1" title="Міжрядковий інтервал (множник до висоти рядка)">
+                    </div>
+                    <div class="tb-item" data-chunk="textBlock">
+                        <span class="tb-label">Краї</span>
+                        <label class="tb-check" title="Заокруглення працює із заливкою">
+                            <input id="selection-text-corners" data-param="text.textCorners" type="checkbox">
+                            <span>Заокруглені</span>
+                        </label>
+                    </div>
+                    <div class="tb-item" data-chunk="textBlock">
+                        <span class="tb-label">Стиль</span>
+                        <label class="tb-check" title="Перемкнути рукописний / друкований стиль">
+                            <input id="selection-text-handwriting" data-param="text.handwriting" type="checkbox">
+                            <span>Рукописний</span>
+                        </label>
+                    </div>
+                    <div class="tb-item" data-chunk="textBlock">
+                        <span class="tb-label" aria-hidden="true">&nbsp;</span>
+                        <label class="tb-check" title="Переносити слова по складах через дефіс">
+                            <input id="selection-text-hyphenate" data-param="text.hyphenate" type="checkbox">
+                            <span>Перенос букв</span>
+                        </label>
+                    </div>
+                    <span class="toolbar-divider" data-chunk="emojiBlock"></span>
+                    <div class="tb-item" data-chunk="emojiBlock">
+                        <span class="tb-label">Эмодзи</span>
+                        <button type="button" class="tb-button emoji-preview-button" id="selection-emoji-preview"
+                                data-param="emoji.glyph" title="Выбрать эмодзи" aria-label="Выбрать эмодзи">😊</button>
+                    </div>
+                    <div class="tb-item" data-chunk="emojiBlock">
+                        <span class="tb-label">Размер</span>
+                        <input class="text-style-menu" id="selection-emoji-size" data-param="emoji.size" type="number"
+                               min="16" max="400" step="1" value="72" title="Размер эмодзи на холсте">
+                    </div>
+                    <span class="toolbar-divider" data-chunk="connectorBlock"></span>
+                    <div class="tb-item" data-chunk="connectorBlock">
+                        <span class="tb-label">Наконечники</span>
+                        <div class="connector-caps-row">
+                            <button type="button" class="tb-button connector-cap-trigger" id="selection-connector-start-cap"
+                                    data-param="connector.startCap" title="Наконечник на початку">—</button>
+                            <button type="button" class="tb-button" id="selection-connector-swap" title="Поміняти напрям стрілки">⇄</button>
+                            <button type="button" class="tb-button connector-cap-trigger" id="selection-connector-end-cap"
+                                    data-param="connector.endCap" title="Наконечник у кінці">➤</button>
+                        </div>
+                    </div>
+                    <div class="tb-item" data-chunk="connectorBlock">
+                        <span class="tb-label">Підпис</span>
+                        <label class="tb-check" title="Показувати підпис біля лінії">
+                            <input id="selection-connector-label-toggle" data-param="connector.labelEnabled" type="checkbox">
+                            <span>Показати</span>
+                        </label>
+                    </div>
+                    <div class="tb-item" data-chunk="connectorBlock">
+                        <span class="tb-label">Маршрут</span>
+                        <div class="connector-route-toggle">
+                            <button type="button" class="tb-button connector-route-btn" data-connector-route="smooth" title="Плавна крива">∿</button>
+                            <button type="button" class="tb-button connector-route-btn" data-connector-route="straight" title="Прямі відрізки">╱</button>
+                            <button type="button" class="tb-button connector-route-btn" data-connector-route="elbow" title="Ортогональний маршрут">⌐</button>
+                        </div>
+                    </div>
+                    <div class="tb-item" data-chunk="connectorBlock">
+                        <span class="tb-label">Анімація</span>
+                        <div class="connector-animation-options">
+                            <label class="tb-check" title="Рух по лінії">
+                                <input id="selection-connector-animation-toggle" data-param="connector.animated" type="checkbox">
+                                <span>Так</span>
+                            </label>
+                            <select id="selection-connector-animation-mode" class="text-style-menu" data-param="connector.animationMode" title="Режим анімації">
+                                <option value="">—</option>
+                                <option value="marker">Маркер</option>
+                                <option value="dashes">Штрихи</option>
+                            </select>
+                            <select id="selection-connector-animation-marker" class="text-style-menu" data-param="connector.animationMarker" title="Вигляд маркера">
+                                <option value="">—</option>
+                                <option value="arrow">Стрілка</option>
+                                <option value="dot">Точка</option>
+                            </select>
+                            <div class="color-dropdown-trigger connector-animation-color" id="selection-connector-animation-color"
+                                 data-param="connector.animationColor" style="background:#1E2030;"
+                                 title="Колір маркера анімації" aria-label="Колір маркера анімації"></div>
+                        </div>
+                    </div>
+                    <span class="toolbar-divider" data-chunk="graphBlock"></span>
+                    <div class="tb-item" data-chunk="graphBlock">
+                        <span class="tb-label">Масштаб</span>
+                        <button type="button" class="tb-button" id="selection-graph-unit" data-param="graph.unit" title="Изменить масштаб">32 px</button>
+                    </div>
+                    <span class="toolbar-divider" data-chunk="graphShowExpression"></span>
+                    <div class="tb-item" data-chunk="graphShowExpression">
+                        <label class="graph-expression-toggle"><input id="selection-graph-show-expression" data-param="graph.showExpression" type="checkbox"><span>Відображення функції</span></label>
+                    </div>
+                    <span class="toolbar-divider" data-chunk="graphUnitCircle"></span>
+                    <div class="tb-item" data-chunk="graphUnitCircle">
+                        <span class="tb-label">Показ</span>
+                        <div class="uc-toggle-row">
+                            <label class="tb-check" title="Показать угол"><input id="selection-uc-show-angle" data-param="graph.uc.showAngle" type="checkbox"><span>Угол</span></label>
+                            <label class="tb-check" title="Показать тангенс (x = 1)"><input id="selection-uc-show-tangent" data-param="graph.uc.showTangent" type="checkbox"><span>Тангенс</span></label>
+                            <label class="tb-check" title="Показать котангенс (y = 1)"><input id="selection-uc-show-cotangent" data-param="graph.uc.showCotangent" type="checkbox"><span>Котангенс</span></label>
+                        </div>
+                    </div>
+                    <div class="tb-item" data-chunk="graphUnitCircle">
+                        <span class="tb-label">Проекции</span>
+                        <div class="uc-toggle-row">
+                            <label class="tb-check" title="Показать синус"><input id="selection-uc-show-sin" data-param="graph.uc.showSin" type="checkbox"><span>sin</span></label>
+                            <label class="tb-check" title="Показать косинус"><input id="selection-uc-show-cos" data-param="graph.uc.showCos" type="checkbox"><span>cos</span></label>
+                        </div>
+                    </div>
+                    <div class="tb-item" data-chunk="graphUnitCircle">
+                        <span class="tb-label">Значения</span>
+                        <label class="tb-check" title="Показать точные значения"><input id="selection-uc-show-values" data-param="graph.uc.showValues" type="checkbox"><span>Значения</span></label>
+                    </div>
+                </div>
                 <!-- Группа для инструмента Выбор -->
                 <div class="tb-group active" data-tools="select">
                     <div class="tb-item">

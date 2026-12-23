@@ -356,10 +356,10 @@ function load(names, extra = {}) {
 
 // Настоящие зависимости проверяемых функций — извлекаются из настоящего app.js.
 // Все они чистые для прямоугольных фикстур: objectBounds работает через
-// geometryVertices, objectCenter — через objectBounds, objectPointToWorld и
-// rotatePoint для объектов без вращения тождественны.
+// geometryVertices, objectCenter — через objectLocalBounds → objectBounds,
+// objectPointToWorld и rotatePoint для объектов без вращения тождественны.
 const REAL_DEPENDENCIES = ['objectBounds', 'geometryVertices', 'objectVisibleInWorldRect',
-    'objectCenter', 'objectPointToWorld', 'rotatePoint'];
+    'objectCenter', 'objectLocalBounds', 'objectPointToWorld', 'rotatePoint'];
 
 function loadSnap() {
     return load(REAL_DEPENDENCIES.concat(['snapEndpoint', 'snapSelectionToObjects', 'snapPointToObjectAnchor', 'moveConstraintOffset']));

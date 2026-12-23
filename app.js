@@ -282,10 +282,9 @@ const TEXT_CACHE_INK_PAD_RATIO = 1;
 // відсікання вони потрібні щокадру. Тому кешуємо їх за ідентичністю об'єкта.
 const objectBoundsMemo = new WeakMap(); // object -> { epoch, bounds }
 let objectBoundsEpoch = 0; // зміна епохи робить усі збережені межі недійсними
-// Спрощені для preview точки штриха й розкладка тексту рахуються важко, тому
-// живуть в окремих WeakMap-кешах. Ключ — сам об'єкт + ідентичність точок /
-// підпис текстових властивостей; видалені об'єкти звільняє GC.
-let strokeSimplifyMemo = new WeakMap(); // object -> { points, toleranceKey, simplified }
+// Розкладка тексту рахується важко, тому живуть в окремому WeakMap-кеші.
+// Ключ — сам об'єкт + ідентичність підпису текстових властивостей; видалені
+// об'єкти звільняє GC.
 // Контур штриха зі змінною товщиною («wavy») не залежить від камери, тому
 // будуємо Path2D один раз на масив точок і ширину. Інакше кожен кадр зуму,
 // перебудова кеша й панорамування заново роздували 8× тисячі точок і
@@ -314,7 +313,6 @@ function markBoardMutated() {
 /** Повна інвалідація мемо меж (після масової заміни об'єктів, наприклад undo). */
 function invalidateAllObjectBounds() {
     objectBoundsEpoch++;
-    strokeSimplifyMemo = new WeakMap();
     textLayoutMemo = new WeakMap();
 }
 
@@ -322,7 +320,6 @@ function invalidateAllObjectBounds() {
 function invalidateObjectBounds(object) {
     if (!object) return;
     objectBoundsMemo.delete(object);
-    strokeSimplifyMemo.delete(object);
 }
 
 // Асинхронные картинки, постеры видео и Apple-эмодзи могут прийти пачками.
@@ -754,7 +751,7 @@ function flushStaticCacheDirty() {
                 || objectBounds.x + objectBounds.width < left - cullPadding
                 || objectBounds.y > bottom + cullPadding
                 || objectBounds.y + objectBounds.height < top - cullPadding) continue;
-            drawObject(staticCacheRenderObject(object));
+            drawObject(object);
         }
         cacheCtx.restore();
     }
@@ -775,7 +772,7 @@ function paintStaticCacheObject(object) {
     isRenderingStaticCache = true;
     staticCacheCtx.save();
     staticCacheCtx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
-    drawObject(staticCacheRenderObject(object));
+    drawObject(object);
     staticCacheCtx.restore();
     ctx = previousCtx;
     isRenderingStaticCache = false;
@@ -1106,7 +1103,7 @@ function scrollStaticCacheToCamera(scale) {
                 || bounds.x + bounds.width < worldX - cullPadding
                 || bounds.y > worldY + worldH + cullPadding
                 || bounds.y + bounds.height < worldY - cullPadding) continue;
-            drawObject(staticCacheRenderObject(object));
+            drawObject(object);
         }
         cacheCtx.restore();
     }
@@ -1194,7 +1191,7 @@ function updateStaticCacheImpl() {
             || bounds.y > staticCacheBounds.y + staticCacheBounds.height + cullPadding
             || bounds.y + bounds.height < staticCacheBounds.y - cullPadding
         )) continue;
-        drawObject(staticCacheRenderObject(object));
+        drawObject(object);
     }
     isRenderingStaticCache = false;
 
@@ -1207,55 +1204,11 @@ function updateStaticCache() {
     return wbPerfTime('staticCache.update', updateStaticCacheImpl);
 }
 
-/**
- * Готує копію штриха зі спрощеними точками для preview. Спрощення RDP залежить
- * від масштабу, тому кешуємо його за об'єктом і близкістю допуску: повторні
- * кадри зуму не перераховують тисячі точок заново. Допуск квантизуємо до пів
- * октави (а не 1/16, як раніше): декілька щелчків колеса поспіль уживаються
- * одного спрощення, і разом із кешем Path2D це прибирає фризи на щільних
- * штрихах.
- */
-const ZOOM_PREVIEW_TOLERANCE_PX = 0.3; // пристроєвих пікселів; менше ока не видно
-
-// Нижче цього зуму точний кеш малює штрихи з тим самим субпіксельним
-// спрощенням, що й preview: на 25–50% різниця невидима (допуск 0.3 px), а
-// растеризація щільних «хвилястих» штрихів дешевша в рази — без фризу в
-// момент, коли анімація зуму зупиняється.
-const STATIC_CACHE_SIMPLIFY_BELOW_ZOOM = 0.5;
-
-function previewRenderObject(object, tolerance) {
-    // Крива за вузлами не проходить субпіксельне спрощення: вузли — це дані
-    // користувача, а не шум кисті. (Перевірка дублює isNodeCurve, щоб функція
-    // лишалася самодостатньою — її витягують у тести.)
-    if (object.type === 'curve' && !object.brush) return object;
-    if ((object.type !== 'stroke' && object.type !== 'curve')
-        || !Array.isArray(object.points) || object.points.length <= 2) return object;
-    const toleranceKey = Math.ceil(Math.log2(Math.max(1e-9, tolerance)) * 2) / 2;
-    const cached = strokeSimplifyMemo.get(object);
-    if (cached && cached.points === object.points && cached.toleranceKey === toleranceKey) {
-        if (cached.simplified.length >= 2 && cached.simplified.length < object.points.length) {
-            return { ...object, points: cached.simplified };
-        }
-        return object;
-    }
-    const simplified = simplifyPolylineRdp(object.points, Math.pow(2, toleranceKey));
-    strokeSimplifyMemo.set(object, { points: object.points, toleranceKey, simplified });
-    if (simplified.length >= 2 && simplified.length < object.points.length) {
-        return { ...object, points: simplified };
-    }
-    return object;
-}
-
-/**
- * Об'єкт для растру в статичний кеш. На малих масштабах беремо субпіксельне
- * спрощення preview: воно не видиме оком, але прибирає дорогу растеризацію
- * тисяч точок у щільних штрихах.
- */
-function staticCacheRenderObject(object) {
-    if (state.camera.zoom >= STATIC_CACHE_SIMPLIFY_BELOW_ZOOM) return object;
-    const scale = Math.max(1e-5, state.camera.zoom * (renderScale));
-    return previewRenderObject(object, ZOOM_PREVIEW_TOLERANCE_PX / scale);
-}
+// Усі стадії рендеру (точний кеш, preview зуму, відкладена добудова) малюють
+ // об'єкт із тими самими точками: жодного RDP-спрощення за масштабом тут
+ // немає, бо воно змінювало форму штриха між стадіями («сходи» під час зуму
+ // та інша форма після його завершення). Shape-інваріантність забезпечує
+ // канонічний маршрут рендеру (strokeRenderRoute) і кеш Path2D.
 
 /** Зупиняє лише незавершену фонову збірку; готовий preview на екрані лишається. */
 function cancelZoomPreviewBuild() {
@@ -1327,7 +1280,6 @@ function buildZoomPreview(targetZoom) {
         viewport: { width, height },
         selectionKey: staticSelectionKey(),
         contentRevision: boardContentRevision,
-        tolerance: ZOOM_PREVIEW_TOLERANCE_PX / scale,
         cullPadding: 48 / targetZoom
     };
     scheduleZoomPreviewBuildStep();
@@ -1400,7 +1352,7 @@ function stepZoomPreviewBuild(budgetMs = ZOOM_PREVIEW_BUDGET_MS) {
 
             if (build.drawIndex >= build.items.length) break;
             const object = build.items[build.drawIndex++];
-            drawObject(previewRenderObject(object, build.tolerance));
+            drawObject(object);
             drawn++;
             if (drawn >= ZOOM_PREVIEW_OBJECTS_PER_FRAME) break;
         }
@@ -1609,7 +1561,7 @@ function stepDeferredCacheBuild(budgetMs = 4) {
         const object = build.items[build.index];
         build.index++;
         drawn++;
-        drawObject(staticCacheRenderObject(object));
+        drawObject(object);
         if (performance.now() - started >= budgetMs) break;
     }
 
@@ -2727,6 +2679,29 @@ function rotatePoint(point, center, angle) {
     return { x: center.x + dx * cosine - dy * sine, y: center.y + dx * sine + dy * cosine };
 }
 
+/** Допуск «равных» углов выделения: 0.5° (ТЗ §3.2.1). */
+const ANGLE_EQUAL_EPS = 0.5 * Math.PI / 180;
+
+/** Нормализация угла в радианах к [0, 2π). */
+function normalizeAngleRad(angle) {
+    const value = Number(angle) || 0;
+    const full = Math.PI * 2;
+    return ((value % full) + full) % full;
+}
+
+/** Нормализация угла в градусах к целому 0..359 (значение поля, ТЗ §1.2). */
+function normalizeAngleDeg(deg) {
+    const value = Math.round(Number(deg) || 0);
+    return ((value % 360) + 360) % 360;
+}
+
+/** Кратчайшая знаковая разность от угла `from` к углу `to` в диапазоне (−π, π].
+ *  Например, 359° → 0° даёт +1°, а не −359°; ровно 180° — по часовой (+π). */
+function shortestAngleDeltaRad(from, to) {
+    const delta = normalizeAngleRad(to - from);
+    return delta > Math.PI ? delta - Math.PI * 2 : delta;
+}
+
 // --- БЛОК 3: ИСТОРИЯ (UNDO / REDO) ---
 
 /** Быстрая копия одной точки: {x, y} — основная масса данных доски. */
@@ -2832,42 +2807,17 @@ function pushHistory(stack, snap) {
     }
 }
 
-/**
- * Прореживание штрихов перед сериализацией.
- * ε = 0.15 px — субпиксельная точность, при zoom=8 даёт 1.2 px между точками.
- * Не трогает кривые с малым числом точек (< 4), чтобы не сломать форму.
- */
-function simplifyStrokePoints(points, epsilon = 0.15) {
-    if (!Array.isArray(points) || points.length < 4) return points;
-    const rdp = (pts, eps) => {
-        if (pts.length < 3) return pts;
-        const first = pts[0], last = pts[pts.length - 1];
-        const dx = last.x - first.x, dy = last.y - first.y;
-        const denom = Math.hypot(dx, dy) || 1;
-        let maxDist = -1, maxIdx = 0;
-        for (let i = 1; i < pts.length - 1; i++) {
-            const p = pts[i];
-            const dist = Math.abs((p.x - first.x) * dy - (p.y - first.y) * dx) / denom;
-            if (dist > maxDist) { maxDist = dist; maxIdx = i; }
-        }
-        if (maxDist <= eps) return [first, last];
-        const left  = rdp(pts.slice(0, maxIdx + 1), eps);
-        const right = rdp(pts.slice(maxIdx), eps);
-        return left.slice(0, -1).concat(right);
-    };
-    const result = rdp(points, epsilon);
-    // Не даём проредить сильнее, чем в 4 раза — сохраняем кривизну
-    return result.length < points.length / 4 ? points : result;
-}
-
 /** Сохраняет текущее состояние в стек истории (вызывать перед изменениями) */
 const simplifiedStrokeObjects = new WeakSet();
 
 /**
- * Один прохід м'якого прореживання точок штрихів (ε = 0,15 світових px —
- * субпіксель при будь-якому дозволеному зумі).
+ * Один прохід прореживання: точки штриха замінюються канонічним маршрутом
+ * рендеру (strokeRenderRoute — ФНЧ + рівномірні 3 px). Це зменшує обсяг даних
+ * і, головне, робить форму інваріантною: маршрут позначений у
+ * strokeRenderRouteMarks, тож рендер до й після прорежування отримує ті самі
+ * segments — штрих не змінює форму після завершення письма.
  *
- * Кожен об'єкт прорежується рівно один раз: simplifiedStrokeObjects працює як
+ * Кожен об'єкт обробляється рівно один раз: simplifiedStrokeObjects працює як
  * позначка «вже зроблено», тож повторні проходи лише перевіряють тип.
  * limit обмежує кількість оброблених об'єктів за виклик — так прореживання
  * великої дошки робиться порціями в простої, а не одним фризом.
@@ -2885,7 +2835,10 @@ function thinStrokePointsPass(limit = Infinity) {
             if (!Array.isArray(object.points)) continue;
             const beforePoints = object.points;
             const beforeBounds = staticCacheIds.has(object.id) ? getExportObjectBounds(object) : null;
-            object.points = simplifyStrokePoints(object.points, 0.15);
+            // Маршрут щільніший за вхідні точки лише на рідких штрихах (крок
+            // > 3 px): там заміна лише додала б точок — тримаємо вхід.
+            const route = strokeRenderRoute(object.points);
+            object.points = route.length < object.points.length ? route : object.points;
             simplifiedStrokeObjects.add(object);
             const pointsChanged = object.points !== beforePoints;
             if (pointsChanged) invalidateObjectBounds(object);
@@ -3475,6 +3428,7 @@ function restoreSnapshot(saved) {
     state.activeLayerId = saved.activeLayerId;
     state.selected = saved.selected;
     state.selectedIds = new Set(saved.selectedIds || (saved.selected ? [saved.selected] : []));
+    state.groupViewRotation = 0;
     state.nextLayer = saved.nextLayer;
     if (saved.page) state.page = normalizePageSettings(saved.page);
     applyStoredSurface(saved, state.layers);
@@ -3928,6 +3882,7 @@ function setTool(tool, preserveColor = false) {
     if (tool !== 'select') {
         state.selected = null;
         state.selectedIds.clear();
+        state.groupViewRotation = 0;
     }
 
     $$('.tool-button[data-tool]').forEach(button => {
@@ -4240,12 +4195,27 @@ function availableFonts() {
 /** Заполнение списка шрифтов в UI */
 function populateTextFonts() {
     const select = $('#object-text-font');
-    if (!select) return;
-    select.replaceChildren();
-    for (const font of availableFonts()) {
-        const option = document.createElement('option');
-        option.value = font; option.textContent = font; option.style.fontFamily = `"${font}"`;
-        select.append(option);
+    if (select) {
+        select.replaceChildren();
+        for (const font of availableFonts()) {
+            const option = document.createElement('option');
+            option.value = font; option.textContent = font; option.style.fontFamily = `"${font}"`;
+            select.append(option);
+        }
+    }
+    // Контрол шрифта мультивыделения: тот же список плюс пустая опция —
+    // для смешанного состояния «Разные значения» (ТЗ §3.7.6).
+    const selectionSelect = $('#selection-text-font');
+    if (selectionSelect) {
+        selectionSelect.replaceChildren();
+        const empty = document.createElement('option');
+        empty.value = ''; empty.textContent = '—';
+        selectionSelect.append(empty);
+        for (const font of availableFonts()) {
+            const option = document.createElement('option');
+            option.value = font; option.textContent = font; option.style.fontFamily = `"${font}"`;
+            selectionSelect.append(option);
+        }
     }
 }
 populateTextFonts();
@@ -12218,6 +12188,19 @@ if ($('#emoji-catalog')) {
     $('#emoji-catalog').addEventListener('click', event => {
         const button = event.target.closest('[data-emoji]');
         if (!button) return;
+        // Мультивыделение: глиф пишется реестром во все выделенные эмодзи,
+        // инструмент остаётся «Выбор» (state.* не меняется, ТЗ §3.7.6).
+        if (selectionCommonModeActive()) {
+            const menu = $('#emoji-menu');
+            if (menu) menu.hidden = true;
+            const preview = $('#selection-emoji-preview');
+            if (preview) {
+                preview.classList.remove('active');
+                preview.setAttribute('aria-expanded', 'false');
+            }
+            applyCommonParameter('emoji.glyph', button.dataset.emoji, selectionMultiObjects());
+            return;
+        }
         applyEmojiSelection(button.dataset.emoji);
     });
 }
@@ -15195,6 +15178,157 @@ function buildBrushStrokePath(samples, maxWidth, preset) {
     return path;
 }
 
+/** Плече (у px), коротше якого поворот не вважається «навмисним» кутом. */
+const STROKE_MICRO_CORNER_ARM = 2;
+
+/**
+ * Легкий ФНЧ для квантованного входа перед детекцією кутів кисті.
+ * Миша/трекпад рапортує траєкторію «сходами» вздовж осей (крок ~1-2 px):
+ * на кожному кроці кут 45-90°, і ворота >= 0.61 рад. трактують їх як
+ * «навмисні» кути — штрих рендериться сходами. Один прохід 3-tap middle-avg знімає
+ * ґратку (сер. відхилення < 1 px), а справжній кут з довгими плечима лишається
+ * верхом порога. Тиск рапортується шумним (швидкість миттєва): той самий ФНЧ
+ * знімає і коливання ширини. Вершини з поворотом >= 0.61 рад та обидві плечі
+ * коротшими за 2 px — дриботіль руки, а не кут — видаляються з маршруту.
+ * Кеш Path2D (brushStrokePathMemo) робить прохід одноразовим на штрих —
+ * на кадр він не впливає. Кінці фіксуються точно.
+ */
+function smoothStrokePointsForRender(points) {
+    if (!Array.isArray(points) || points.length < 3) return points;
+    // Stage 1: видалити «спайки» квантування (короткі плечі) ДО згладжування,
+    // інакше ФНЧ розмаже спайк у помітний горб.
+    let working = [];
+    for (let index = 0; index < points.length; index++) {
+        if (index === 0 || index === points.length - 1) {
+            working.push(points[index]);
+            continue;
+        }
+        const angleRaw = strokeCornerAngle(points[index - 1], points[index], points[index + 1]);
+        const armPrevRaw = Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y);
+        const armNextRaw = Math.hypot(points[index + 1].x - points[index].x, points[index + 1].y - points[index].y);
+        const microRaw = angleRaw >= .61 && Math.min(armPrevRaw, armNextRaw) < STROKE_MICRO_CORNER_ARM;
+        if (!microRaw) working.push(points[index]);
+    }
+    if (working.length < 3) return working;
+    // Stage 2: 3-tap ФНЧ по координатах і тиску (шум ширини).
+    const result = new Array(working.length);
+    result[0] = working[0];
+    result[working.length - 1] = working[working.length - 1];
+    for (let index = 1; index < working.length - 1; index++) {
+        const previous = working[index - 1];
+        const current = working[index];
+        const next = working[index + 1];
+        result[index] = {
+            x: (previous.x + 2 * current.x + next.x) / 4,
+            y: (previous.y + 2 * current.y + next.y) / 4,
+            p: (brushPointPressure(previous) + 2 * brushPointPressure(current) + brushPointPressure(next)) / 4
+        };
+    }
+    const kept = [];
+    for (let index = 0; index < result.length; index++) {
+        if (index === 0 || index === result.length - 1) {
+            kept.push(result[index]);
+            continue;
+        }
+        const angle = strokeCornerAngle(result[index - 1], result[index], result[index + 1]);
+        const armPrev = Math.hypot(result[index].x - result[index - 1].x, result[index].y - result[index - 1].y);
+        const armNext = Math.hypot(result[index + 1].x - result[index].x, result[index + 1].y - result[index].y);
+        const microCorner = angle >= .61 && Math.min(armPrev, armNext) < STROKE_MICRO_CORNER_ARM;
+        if (!microCorner) kept.push(result[index]);
+    }
+    return kept;
+}
+
+/** Крок рівномірного ресемплінгу маршруту рендеру (світові px). */
+const STROKE_RENDER_SPACING = 3;
+
+/**
+ * Рівномірний ресемплінг згладженого маршруту через `spacing`.
+ * RDP з tol 1.2 «колапсує» гладку ділянку до десятків вершин і штрих
+ * перетворюється на довгі хорди («склеєні лінії»). Ресемплінг тримає хорди
+ * короткими (≤ spacing), тому крива читається гладкою на будь-якому зумі,
+ * а справжні кути лишаються вершинами маршруту. Кінці тримаються точно.
+ */
+function resampleStrokePointsForRender(points, spacing) {
+    if (!Array.isArray(points) || points.length < 2 || !(Number(spacing) > 0)) return points;
+    // Якщо вершина майже збігається з наступним зразком — беремо вершину й
+    // переносимо фазу від неї. Без цього повторний ресемплінг рівномірного
+    // маршруту «пливе» відносно вершин (ФНЧ вкорочує хорди на кривизні), і
+    // конвеєр, прикладений вдруге, зсував би форму штриха на > 1 px.
+    const snapEps = spacing * 0.25;
+    const result = [points[0]];
+    let nextAt = spacing;
+    let walked = 0;
+    for (let index = 1; index < points.length; index++) {
+        const from = points[index - 1];
+        const to = points[index];
+        const segLen = Math.hypot(to.x - from.x, to.y - from.y);
+        while (segLen > 1e-9 && walked + segLen >= nextAt) {
+            const t = (nextAt - walked) / segLen;
+            const sx = from.x + (to.x - from.x) * t;
+            const sy = from.y + (to.y - from.y) * t;
+            const prev = result[result.length - 1];
+            const dFrom = Math.hypot(from.x - sx, from.y - sy);
+            const dTo = Math.hypot(to.x - sx, to.y - sy);
+            // Снэп дозволений лише коли хорда від попередньої точки лишається
+            // у межах рівномірності [spacing−0.4, spacing]: інакше «рівномірні
+            // хорди» тесту псуються, а снэп без нього марний.
+            let snap = null;
+            let snapAt = 0;
+            if (dFrom <= dTo && dFrom < snapEps
+                && Math.hypot(from.x - prev.x, from.y - prev.y) >= spacing - .4
+                && Math.hypot(from.x - prev.x, from.y - prev.y) <= spacing + .001) {
+                snap = from;
+                snapAt = walked;
+            } else if (dTo < dFrom && dTo < snapEps
+                && Math.hypot(to.x - prev.x, to.y - prev.y) >= spacing - .4
+                && Math.hypot(to.x - prev.x, to.y - prev.y) <= spacing + .001) {
+                snap = to;
+                snapAt = walked + segLen;
+            }
+            if (snap) {
+                result.push({ x: snap.x, y: snap.y, p: snap.p });
+                nextAt = snapAt + spacing;
+                continue;
+            }
+            result.push({ x: sx, y: sy, p: to.p });
+            nextAt += spacing;
+        }
+        walked += segLen;
+    }
+    const last = points[points.length - 1];
+    const tail = result[result.length - 1];
+    if (tail === last) return result;
+    // Кінець лишається тим самим об'єктом (навіть якщо snap уже поклав
+    // копію останньої вершини).
+    if (Math.hypot(last.x - tail.x, last.y - tail.y) > 1e-9) result.push(last);
+    else result[result.length - 1] = last;
+    return result;
+}
+
+/**
+ * WeakSet канонічних маршрутів рендеру. Масив у ньому — уже згладжений і
+ * рівномірний маршрут: brushStrokePaths для нього НЕ повторює конвеєр,
+ * інакше другий ФНЧ/ресемплінг трохи зсував би форму штриха після
+ * прорежування (штрих «змінювався після написання»).
+ */
+const strokeRenderRouteMarks = new WeakSet();
+
+/**
+ * Канонічний маршрут рендеру: ФНЧ → ресемплінг → ФНЧ (той самий вхід, що й
+ * у strokeBezierSegments усередині brushStrokePaths). Прорежування зберігає
+ * саме його у точках об'єкта, тож рендер до й після прорежування отримує
+ * ті самі segments: форма штриха не змінюється ні після письма, ні під час
+ * зуму, ні після перезавантаження доски.
+ */
+function strokeRenderRoute(points) {
+    if (!Array.isArray(points) || points.length < 2) return points;
+    const route = smoothStrokePointsForRender(resampleStrokePointsForRender(
+        smoothStrokePointsForRender(points), STROKE_RENDER_SPACING));
+    if (route !== points) strokeRenderRouteMarks.add(route);
+    return route;
+}
+
 /** Кэш путей кисти: points[] → { path, softPath, samples }. */
 function brushStrokePaths(points, maxWidth, brushType) {
     if (!points || points.length < 2) return null;
@@ -15210,7 +15344,12 @@ function brushStrokePaths(points, maxWidth, brushType) {
         return cached;
     }
     const preset = brushPresetSettings(brushType);
-    const segments = strokeBezierSegments(points);
+    // Конвеєр рендеру (strokeRenderRoute): ФНЧ (сходи + шум тиску) →
+    // рівномірний ресемплінг (хорди ≤ 3 px) → ФНЧ по рівномірному маршруту
+    // (мікро-зазубри 35–57° стають bezier). Для позначених маршрутів
+    // (збережених прорежуванням) конвеєр не повторюється — форма інваріантна.
+    const route = strokeRenderRouteMarks.has(points) ? points : strokeRenderRoute(points);
+    const segments = strokeBezierSegments(route, 0.05);
     const samples = brushSegmentSamples(segments);
     const path = buildBrushStrokePath(samples, maxWidth, preset);
     let softPath = null;
@@ -15283,7 +15422,9 @@ function drawVariableBrushStroke(ctx, object) {
 
 
 function objectCenter(object) {
-    const bounds = objectBounds(object);
+    // Локальные границы: для solid с mesh — по вершинам mesh, а не по
+    // устаревшим points (иначе центр вращения/отрисовки уезжал бы после solidify).
+    const bounds = objectLocalBounds(object);
     return bounds ? { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 } : { x: 0, y: 0 };
 }
 
@@ -16879,8 +17020,10 @@ function drawGroupSelection() {
     const frame = groupSelectionFrame();
     if (!frame) return;
     const zoom = state.camera.zoom || 1;
-    const center = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
-    const angle = state.groupViewRotation || 0;
+    const center = { x: frame.cx, y: frame.cy };
+    const angle = (frame.angle || 0) + (state.groupViewRotation || 0);
+    // Рамка видна всегда; ручки — только если есть хотя бы один незаблокированный (ТЗ §3.5).
+    const editable = selectedEntries().some(entry => !entry.object.locked);
     ctx.save();
     const lightCanvas = boardThemeName() === 'light';
     ctx.setLineDash([4 / zoom, 4 / zoom]);
@@ -16888,36 +17031,39 @@ function drawGroupSelection() {
     ctx.fillStyle = lightCanvas ? '#FFFFFF' : '#1E2030';
     ctx.lineWidth = (lightCanvas ? 1.6 : 1.3) / zoom;
     const pad = 10 / zoom;
-    const corners = [
-        { x: frame.x - pad, y: frame.y - pad },
-        { x: frame.x + frame.width + pad, y: frame.y - pad },
-        { x: frame.x + frame.width + pad, y: frame.y + frame.height + pad },
-        { x: frame.x - pad, y: frame.y + frame.height + pad }
-    ].map(corner => rotatePoint(corner, center, angle));
+    const corners = frameCorners({
+        cx: frame.cx,
+        cy: frame.cy,
+        width: frame.width + pad * 2,
+        height: frame.height + pad * 2,
+        angle
+    });
     ctx.beginPath();
     ctx.moveTo(corners[0].x, corners[0].y);
     for (let index = 1; index < corners.length; index++) ctx.lineTo(corners[index].x, corners[index].y);
     ctx.closePath();
     ctx.stroke();
-    ctx.setLineDash([]);
-    const handleRadius = 6 / zoom;
-    corners.forEach(point => {
+    if (editable) {
+        ctx.setLineDash([]);
+        const handleRadius = 6 / zoom;
+        corners.forEach(point => {
+            ctx.beginPath();
+            ctx.rect(point.x - handleRadius, point.y - handleRadius, handleRadius * 2, handleRadius * 2);
+            ctx.fill();
+            ctx.stroke();
+        });
+        // Ручка повороту є в усіх типів об'єктів — так менше шансів «схопити» не той елемент.
+        const rotationHandle = rotatePoint({ x: center.x, y: center.y - frame.height / 2 - 28 / zoom }, center, angle);
+        const topHandle = rotatePoint({ x: center.x, y: center.y - frame.height / 2 - pad }, center, angle);
         ctx.beginPath();
-        ctx.rect(point.x - handleRadius, point.y - handleRadius, handleRadius * 2, handleRadius * 2);
+        ctx.moveTo(topHandle.x, topHandle.y);
+        ctx.lineTo(rotationHandle.x, rotationHandle.y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(rotationHandle.x, rotationHandle.y, 8 / zoom, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-    });
-    // Ручка повороту є в усіх типів об'єктів — так менше шансів «схопити» не той елемент.
-    const rotationHandle = rotatePoint({ x: center.x, y: frame.y - 28 / zoom }, center, angle);
-    const topHandle = rotatePoint({ x: center.x, y: frame.y - pad }, center, angle);
-    ctx.beginPath();
-    ctx.moveTo(topHandle.x, topHandle.y);
-    ctx.lineTo(rotationHandle.x, rotationHandle.y);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(rotationHandle.x, rotationHandle.y, 8 / zoom, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    }
     ctx.restore();
 }
 
@@ -17337,7 +17483,8 @@ function redrawImpl() {
         // Кеш завжди актуального масштабу, тому його вивід не змінює різкість об'єктів.
         let cacheDrawn = false;
         if (isZoomAnimating) {
-            // Під час зуму — готові бітмапи (точний кеш + зменшений preview),
+            // Під час зуму — готові бітмапи (точний кеш + preview того самого
+            // вмісту),
             // а не повторний рендер усіх об'єктів щокадру.
             cacheDrawn = drawZoomAnimationCaches();
         } else {
@@ -18337,14 +18484,14 @@ function pointerDown(event) {
                     : { kind: 'resize', objectId: selected.id, object: selected, original: structuredClone(selected), corner: transformHandle.corner, edge: transformHandle.edge };
             }
         } else if (groupHandle) {
-            const entries = selectedEntries().filter(entry => !entry.object.locked);
-            const frame = selectionFrameBounds();
-            if (entries.length > 1 && frame) {
+            const entries = selectedEntries();
+            const frame = selectionFrame();
+            if (entries.some(entry => !entry.object.locked) && frame) {
                 remember();
                 const objects = entries.map(entry => entry.object);
                 const originals = objects.map(object => structuredClone(object));
                 if (groupHandle.kind === 'rotate') {
-                    const center = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+                    const center = { x: frame.cx, y: frame.cy };
                     state.dragMode = {
                         kind: 'group-rotate',
                         objects,
@@ -18757,12 +18904,16 @@ function pointerMove(event) {
         // Рамка группы поворачивается вместе с объектами, пока идёт жест.
         state.groupViewRotation = angle;
         applyGroupRotate(drag.objects, drag.originals, drag.center, angle);
+        // Поле «Угол» обновляется в реальном времени во время жеста (ТЗ §3.6.2).
+        syncSelectionAngleField();
     } else if (state.dragMode?.kind === 'rotate') {
         const object = state.dragMode.object || findObjectById(state.dragMode.objectId)?.object;
         if (object && !object.locked) {
             const center = objectCenter(state.dragMode.original);
             const angle = Math.atan2(world.y - center.y, world.x - center.x);
-            object.rotation = (state.dragMode.original.rotation || 0) + angle - state.dragMode.startAngle;
+            object.rotation = normalizeAngleRad((state.dragMode.original.rotation || 0) + angle - state.dragMode.startAngle);
+            // Поле «Угол» обновляется в реальном времени во время жеста (ТЗ §3.6.2).
+            syncSelectionAngleField();
         }
     }
     requestRedraw(dirtyRect);
@@ -19828,10 +19979,13 @@ function mirrorObjectGeometry(object, axis) {
     const mirrorPoint = point => axis === 'x'
         ? { x: 2 * centerX - point.x, y: point.y }
         : { x: point.x, y: 2 * centerY - point.y };
-    // Локальное зеркало + смена знака поворота даёт настоящее зеркало
-    // повёрнутого объекта относительно его центра.
+    // Точное зеркало повёрнутого объекта (ТЗ §3.5): отражение по
+    // вертикальной оси (смена знака X) — rotation' = π − rotation;
+    // по горизонтальной (смена знака Y) — rotation' = −rotation.
     const finishMirror = () => {
-        if (object.rotation) object.rotation = -object.rotation;
+        if (object.rotation) {
+            object.rotation = normalizeAngleRad(axis === 'x' ? Math.PI - object.rotation : -object.rotation);
+        }
         return true;
     };
 
@@ -20068,11 +20222,63 @@ function objectBounds(object) {
     return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-/** Спільна рамка набору об'єктів — для центрування вставки/дубліката під курсором. */
+/**
+ * Локальные границы без поворота: то же, что возвращает objectBounds(), но для
+ * solid с solidMesh — границы по вершинам mesh (solidMeshBounds), а не
+ * устаревшим points (ТЗ §1.3).
+ */
+function objectLocalBounds(object) {
+    if (!object) return null;
+    if (object.type === 'solid' && object.solidMesh) {
+        const meshBounds = solidMeshBounds(object.solidMesh);
+        if (meshBounds) return meshBounds;
+    }
+    return objectBounds(object);
+}
+
+/**
+ * Ориентированный прямоугольник объекта (OBB): {cx, cy, width, height, angle}.
+ * Не-коннектор — локальные границы + object.rotation; коннектор —
+ * connectorBounds с angle = 0 (ТЗ §1.3).
+ */
+function objectOrientedBounds(object) {
+    if (!object) return null;
+    const bounds = objectLocalBounds(object);
+    if (!bounds) return null;
+    return {
+        cx: bounds.x + bounds.width / 2,
+        cy: bounds.y + bounds.height / 2,
+        width: bounds.width,
+        height: bounds.height,
+        angle: object.type === 'connector' ? 0 : normalizeAngleRad(object.rotation || 0)
+    };
+}
+
+/** Мировой AABB объекта: четыре угла OBB, повёрнутые вокруг центра на object.rotation. */
+function objectWorldBounds(object) {
+    if (!object) return null;
+    if (object.type === 'connector') return connectorBounds(object);
+    const oriented = objectOrientedBounds(object);
+    if (!oriented) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const corner of frameCorners(oriented)) {
+        if (corner.x < minX) minX = corner.x;
+        if (corner.x > maxX) maxX = corner.x;
+        if (corner.y < minY) minY = corner.y;
+        if (corner.y > maxY) maxY = corner.y;
+    }
+    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+/**
+ * Рамка набора объектов — для центрування вставки/дубліката під курсором.
+ * Мировой AABB (с учётом object.rotation): объединение objectWorldBounds
+ * каждого объекта; контракт возврата {x, y, width, height} сохранён (ТЗ §1.3).
+ */
 function objectsBounds(objects) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const object of objects) {
-        const bounds = objectBounds(object);
+        const bounds = objectWorldBounds(object);
         if (!bounds) continue;
         minX = Math.min(minX, bounds.x);
         minY = Math.min(minY, bounds.y);
@@ -20205,7 +20411,7 @@ function pointInPolygon(point, vertices) {
 }
 
 function boxSelectsObject(box, object) {
-    const bounds = objectBounds(object);
+    const bounds = objectWorldBounds(object);
     if (!bounds) return false;
 
     const minX = Math.min(box.start.x, box.current.x);
@@ -20221,7 +20427,7 @@ function boxSelectsObject(box, object) {
 
 function lassoSelectsObject(points, object) {
     if (points.length < 3) return false;
-    const bounds = objectBounds(object);
+    const bounds = objectWorldBounds(object);
     if (!bounds) return false;
     const corners = [
         { x: bounds.x, y: bounds.y },
@@ -20229,7 +20435,7 @@ function lassoSelectsObject(points, object) {
         { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
         { x: bounds.x, y: bounds.y + bounds.height }
     ];
-    const vertices = object.vertices || object.points || [];
+    const vertices = (object.vertices || object.points || []).map(point => objectPointToWorld(object, point));
     return pointInPolygon(objectCenter(object), points) || corners.some(point => pointInPolygon(point, points)) || vertices.some(point => pointInPolygon(point, points));
 }
 
@@ -20249,7 +20455,7 @@ const HIT_TEST_NO_STROKE_PAD = new Set(['text', 'image', 'video', 'graph', 'emoj
  * а ошибочное «нет» потеряло бы нажатие.
  */
 function hitTestBoundsReach(point, object, tolerance) {
-    let bounds = cachedObjectBounds(object);
+    let bounds = objectWorldBounds(object);
     if (object.type === 'text') {
         // Пустая часть рамки текстового блока тоже кликабельна (fallback),
         // а кешированные границы описывают только видимый текст.
@@ -20890,14 +21096,89 @@ function selectionFrameBounds() {
     return objectsBounds(entries.map(entry => entry.object));
 }
 
-/** Углы прямоугольной рамки: верх-лево, верх-право, низ-право, низ-лево. */
+/**
+ * Ориентированная рамка выделения {cx, cy, width, height, angle} (ТЗ §3.2.1).
+ * Один объект — его ориентированные границы. Несколько — если углы всех
+ * вращаемых объектов (все, кроме connector) равны в пределах ANGLE_EQUAL_EPS,
+ * рамка ориентирована на общий угол; иначе осевая (AABB по OBB всех выделенных,
+ * включая locked). Пустое выделение — null.
+ */
+function selectionFrame() {
+    if (!state.selectedIds.size) return null;
+    const items = [];
+    for (const entry of selectedEntries()) {
+        const oriented = objectOrientedBounds(entry.object);
+        if (oriented) items.push({ object: entry.object, oriented });
+    }
+    if (!items.length) return null;
+    if (items.length === 1) return items[0].oriented;
+    // Общий угол: опорный — первый не-коннектор; 359.8° и 0.1° считаются
+    // равными (круговая разница через shortestAngleDeltaRad).
+    let referenceAngle = null;
+    for (const item of items) {
+        if (item.object.type !== 'connector') { referenceAngle = item.oriented.angle; break; }
+    }
+    let angle = 0;
+    if (referenceAngle !== null) {
+        let equal = true;
+        for (const item of items) {
+            if (item.object.type === 'connector') continue;
+            if (Math.abs(shortestAngleDeltaRad(referenceAngle, item.oriented.angle)) > ANGLE_EQUAL_EPS) { equal = false; break; }
+        }
+        angle = equal ? referenceAngle : 0;
+    }
+    // Проекции углов OBB в систему координат рамки, повёрнутую на −angle
+    // вокруг центра первого объекта (выбор опорной точки на результат не влияет).
+    const pivot = items[0].oriented;
+    const cosine = Math.cos(-angle);
+    const sine = Math.sin(-angle);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const item of items) {
+        for (const corner of frameCorners(item.oriented)) {
+            const dx = corner.x - pivot.cx;
+            const dy = corner.y - pivot.cy;
+            const lx = dx * cosine - dy * sine;
+            const ly = dx * sine + dy * cosine;
+            if (lx < minX) minX = lx;
+            if (lx > maxX) maxX = lx;
+            if (ly < minY) minY = ly;
+            if (ly > maxY) maxY = ly;
+        }
+    }
+    const localCenterX = (minX + maxX) / 2;
+    const localCenterY = (minY + maxY) / 2;
+    const cosineT = Math.cos(angle);
+    const sineT = Math.sin(angle);
+    return {
+        cx: pivot.cx + localCenterX * cosineT - localCenterY * sineT,
+        cy: pivot.cy + localCenterX * sineT + localCenterY * cosineT,
+        width: maxX - minX,
+        height: maxY - minY,
+        angle
+    };
+}
+
+/**
+ * Углы прямоугольной рамки: верх-лево, верх-право, низ-право, низ-лево.
+ * Поддерживает осевую форму {x, y, width, height} и ориентированную
+ * {cx, cy, width, height, angle} — углы поворачиваются вокруг центра
+ * на frame.angle (ТЗ §3.2).
+ */
 function frameCorners(frame) {
-    return [
-        { x: frame.x, y: frame.y },
-        { x: frame.x + frame.width, y: frame.y },
-        { x: frame.x + frame.width, y: frame.y + frame.height },
-        { x: frame.x, y: frame.y + frame.height }
+    if (!frame) return [];
+    const hasCenter = Number.isFinite(frame.cx) && Number.isFinite(frame.cy);
+    const x = hasCenter ? frame.cx - frame.width / 2 : frame.x;
+    const y = hasCenter ? frame.cy - frame.height / 2 : frame.y;
+    const corners = [
+        { x, y },
+        { x: x + frame.width, y },
+        { x: x + frame.width, y: y + frame.height },
+        { x, y: y + frame.height }
     ];
+    const angle = frame.angle || 0;
+    if (!angle) return corners;
+    const center = { x: x + frame.width / 2, y: y + frame.height / 2 };
+    return corners.map(corner => rotatePoint(corner, center, angle));
 }
 
 /**
@@ -20910,7 +21191,7 @@ function groupSelectionFrame() {
     if (drag && (drag.kind === 'group-resize' || drag.kind === 'group-rotate')) {
         return drag.viewFrame || drag.frame || null;
     }
-    return selectionFrameBounds();
+    return selectionFrame();
 }
 
 /**
@@ -20919,24 +21200,27 @@ function groupSelectionFrame() {
  */
 function getGroupTransformHandle(point) {
     if (state.selectedIds.size < 2) return null;
+    // Если все выделенные заблокированы — ручек нет (ТЗ §3.5).
+    if (!selectedEntries().some(entry => !entry.object.locked)) return null;
     const frame = groupSelectionFrame();
     if (!frame) return null;
     const zoom = state.camera.zoom || 1;
     const pad = 10 / zoom;
-    const center = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
-    const angle = state.groupViewRotation || 0;
+    const center = { x: frame.cx, y: frame.cy };
+    const angle = (frame.angle || 0) + (state.groupViewRotation || 0);
     // Позиции совпадают с нарисованной рамкой (10 px наружу) — иначе ручка
     // нарисована в одном месте, а хватается в другом.
-    const corners = [
-        { x: frame.x - pad, y: frame.y - pad },
-        { x: frame.x + frame.width + pad, y: frame.y - pad },
-        { x: frame.x + frame.width + pad, y: frame.y + frame.height + pad },
-        { x: frame.x - pad, y: frame.y + frame.height + pad }
-    ].map(corner => rotatePoint(corner, center, angle));
+    const corners = frameCorners({
+        cx: frame.cx,
+        cy: frame.cy,
+        width: frame.width + pad * 2,
+        height: frame.height + pad * 2,
+        angle
+    });
     for (let corner = 0; corner < corners.length; corner++) {
         if (Math.hypot(point.x - corners[corner].x, point.y - corners[corner].y) <= 10 / zoom) return { kind: 'resize', corner };
     }
-    const rotateHandle = rotatePoint({ x: center.x, y: frame.y - 28 / zoom }, center, angle);
+    const rotateHandle = rotatePoint({ x: center.x, y: center.y - frame.height / 2 - 28 / zoom }, center, angle);
     if (Math.hypot(point.x - rotateHandle.x, point.y - rotateHandle.y) <= 19 / zoom) return { kind: 'rotate' };
     return null;
 }
@@ -20969,7 +21253,8 @@ function transformHandleCursor(handle) {
     // выделенных объектов — иначе стрелка смотрит в сторону.
     const isGroup = state.selectedIds.size > 1;
     const object = isGroup ? null : findSelectedObject()?.object;
-    const objectAngle = ((isGroup ? (state.groupViewRotation || 0) : (object?.rotation || 0)) * 180) / Math.PI;
+    const groupAngle = isGroup ? ((groupSelectionFrame()?.angle || 0) + (state.groupViewRotation || 0)) : 0;
+    const objectAngle = ((isGroup ? groupAngle : (object?.rotation || 0)) * 180) / Math.PI;
     const base = (handle.edge === 'left' || handle.edge === 'right')
         ? 0
         : (handle.corner === 0 || handle.corner === 2) ? 45 : -45;
@@ -21083,155 +21368,53 @@ function resizeObjectFromHandle(object, original, worldPoint, corner, lockAspect
     }
 }
 
-/**
- * Масштабирует геометрию объекта по рамке группы.
- *
- * mapX/mapY переводят мировую координату в новую; scaleX/scaleY — модули
- * масштаба (для текста и 3D-кривых). Исходная геометрия берётся из снимка
- * `original`, поэтому жест не накапливает масштаб от кадра к кадру.
- */
-function scaleObjectGeometry(object, original, mapX, mapY, scaleX, scaleY) {
-    if (!object || !original) return;
-    if (object.type === 'connector') {
-        // Прив'язаний кінець їде за фігурою; вільною точкою керуємо.
-        if (object.from && !object.from.objectId && original.from) {
-            object.from.x = mapX(original.from.x);
-            object.from.y = mapY(original.from.y);
-        }
-        if (object.to && !object.to.objectId && original.to) {
-            object.to.x = mapX(original.to.x);
-            object.to.y = mapY(original.to.y);
-        }
-        return;
-    }
-    if (Array.isArray(original.points)) {
-        // {...point} зберігає тиск (p) у штрихах — інакше мазок втрачає живність.
-        object.points = original.points.map(point => ({ ...point, x: mapX(point.x), y: mapY(point.y) }));
-    }
-    if (Array.isArray(original.vertices)) {
-        object.vertices = original.vertices.map(point => ({ ...point, x: mapX(point.x), y: mapY(point.y) }));
-    }
-    if (original.solidMesh) {
-        const mesh = structuredClone(original.solidMesh);
-        for (const vertex of mesh.vertices || []) {
-            vertex.x = mapX(vertex.x);
-            vertex.y = mapY(vertex.y);
-        }
-        for (const curve of mesh.curves || []) {
-            curve.cx = mapX(curve.cx);
-            curve.cy = mapY(curve.cy);
-            curve.rx *= Math.abs(scaleX);
-            curve.ry *= Math.abs(scaleY);
-        }
-        object.solidMesh = mesh;
-        mesh.dirty = true;
-        const renderState = solidMeshRenderState(mesh);
-        if (renderState) {
-            mesh.faceOrder = renderState.faceOrder;
-            mesh.edges.forEach((edge, edgeIndex) => { edge.hidden = renderState.edgeHidden[edgeIndex]; });
-        }
-    }
-    if (object.type === 'text' || object.type === 'image' || object.type === 'video' || object.type === 'graph' || object.type === 'emoji') {
-        const baseWidth = Math.max(1, Number(original.width) || 0);
-        const baseHeight = Math.max(1, Number(original.height) || 0);
-        const x1 = mapX(original.x);
-        const x2 = mapX(original.x + baseWidth);
-        const y1 = mapY(original.y);
-        const y2 = mapY(original.y + baseHeight);
-        object.x = Math.min(x1, x2);
-        object.y = Math.min(y1, y2);
-        object.width = Math.max(1, Math.abs(x2 - x1));
-        object.height = Math.max(1, Math.abs(y2 - y1));
-    }
-    if (object.type === 'text') {
-        // Кегль росте разом із рамкою: інакше текст «уїжджає» з мазка.
-        const factor = Math.min(Math.abs(scaleX), Math.abs(scaleY));
-        object.size = Math.max(6, Math.min(480, Math.round((Number(original.size) || 16) * factor)));
-        if (textAutoWidth(original)) fitTextObjectToContent(object);
-        object.height = 0;
-        invalidateObjectBounds(object);
-    }
-}
+
 
 /**
- * Поворачивает геометрию объекта вокруг точки `center`.
+ * Групповой ресайз (ТЗ §3.4.2). Все вычисления — в локальных осях рамки
+ * R(−θ): якорь (противоположный угол) остаётся на месте, геометрия
+ * масштабируется из снимка `originals` — жест не накапливается.
  *
- * Собственный поворот объекта (`object.rotation`) НЕ меняется: точки уже
- * повернуты в мировых координатах, дополнительный поворот дал бы двойной
- * поворот уже повернутых фигур.
- */
-function rotateObjectGeometry(object, original, center, angle) {
-    if (!object || !original) return;
-    const rotate = point => rotatePoint(point, center, angle);
-    if (object.type === 'connector') {
-        if (object.from && !object.from.objectId && original.from) {
-            const rotated = rotate({ x: original.from.x, y: original.from.y });
-            object.from.x = rotated.x;
-            object.from.y = rotated.y;
-        }
-        if (object.to && !object.to.objectId && original.to) {
-            const rotated = rotate({ x: original.to.x, y: original.to.y });
-            object.to.x = rotated.x;
-            object.to.y = rotated.y;
-        }
-        return;
-    }
-    if (Array.isArray(original.points)) {
-        object.points = original.points.map(point => {
-            const rotated = rotate(point);
-            return { ...point, x: rotated.x, y: rotated.y };
-        });
-    }
-    if (Array.isArray(original.vertices)) {
-        object.vertices = original.vertices.map(point => {
-            const rotated = rotate(point);
-            return { ...point, x: rotated.x, y: rotated.y };
-        });
-    }
-    if (original.solidMesh) {
-        const mesh = structuredClone(original.solidMesh);
-        for (const vertex of mesh.vertices || []) {
-            const rotated = rotate(vertex);
-            vertex.x = rotated.x;
-            vertex.y = rotated.y;
-        }
-        for (const curve of mesh.curves || []) {
-            const rotated = rotate({ x: curve.cx, y: curve.cy });
-            curve.cx = rotated.x;
-            curve.cy = rotated.y;
-        }
-        object.solidMesh = mesh;
-        mesh.dirty = true;
-        const renderState = solidMeshRenderState(mesh);
-        if (renderState) {
-            mesh.faceOrder = renderState.faceOrder;
-            mesh.edges.forEach((edge, edgeIndex) => { edge.hidden = renderState.edgeHidden[edgeIndex]; });
-        }
-    }
-    if (object.type === 'text' || object.type === 'image' || object.type === 'video' || object.type === 'graph' || object.type === 'emoji') {
-        const baseWidth = Math.max(1, Number(original.width) || 0);
-        const baseHeight = Math.max(1, Number(original.height) || 0);
-        const rotated = rotate({ x: original.x + baseWidth / 2, y: original.y + baseHeight / 2 });
-        object.x = rotated.x - baseWidth / 2;
-        object.y = rotated.y - baseHeight / 2;
-    }
-}
-
-/**
- * Масштабирование группы: вся геометрия умножается на scaleX/scaleY
- * относительно противоположного угла рамки (он остаётся на месте).
- *
- * objects — живые объекты, originals — их снимки в том же порядке.
- * Возвращает новую рамку группы.
+ * forceUniform (у вращаемых объектов разные углы) — пропорциональный
+ * масштаб (sx === sy); при общем угле — точный sx/sy. objects — живые
+ * объекты, originals — их снимки в том же порядке. Возвращает новую рамку
+ * {cx, cy, width, height, angle}.
  */
 function applyGroupResize(objects, originals, frame, corner, worldPoint, lockAspect) {
     if (!frame || !objects?.length || !originals?.length) return null;
-    const corners = frameCorners(frame);
-    const anchor = corners[(corner + 2) % 4];
-    const dragged = corners[corner];
-    let dx = worldPoint.x - anchor.x;
-    let dy = worldPoint.y - anchor.y;
-    if (lockAspect && frame.width > 0 && frame.height > 0) {
+    // forceUniform: не все объекты с собственным углом имеют общий угол
+    // (ТЗ §3.4.2). Коннекторы в проверке не участвуют; locked входят —
+    // они входят в рамку по R2.
+    const rotatables = originals.filter(original => original && original.type !== 'connector');
+    const forceUniform = rotatables.length >= 2 && rotatables.some(original =>
+        Math.abs(shortestAngleDeltaRad(rotatables[0].rotation || 0, original.rotation || 0)) > ANGLE_EQUAL_EPS);
+    const theta = (frame.angle || 0) + (state.groupViewRotation || 0);
+    const cosine = Math.cos(theta);
+    const sine = Math.sin(theta);
+    const toLocal = point => {
+        const dx = point.x - frame.cx;
+        const dy = point.y - frame.cy;
+        return { x: dx * cosine + dy * sine, y: dy * cosine - dx * sine };
+    };
+    const toWorld = local => ({
+        x: frame.cx + local.x * cosine - local.y * sine,
+        y: frame.cy + local.x * sine + local.y * cosine
+    });
+    // Углы рамки в локальной системе — осевые углы прямоугольника w × h.
+    const localCorners = [
+        { x: frame.cx - frame.width / 2, y: frame.cy - frame.height / 2 },
+        { x: frame.cx + frame.width / 2, y: frame.cy - frame.height / 2 },
+        { x: frame.cx + frame.width / 2, y: frame.cy + frame.height / 2 },
+        { x: frame.cx - frame.width / 2, y: frame.cy + frame.height / 2 }
+    ];
+    const anchor = localCorners[(corner + 2) % 4];
+    const dragged = localCorners[corner];
+    const anchorRel = { x: anchor.x - frame.cx, y: anchor.y - frame.cy };
+    const local = toLocal(worldPoint);
+    let dx = local.x - anchorRel.x;
+    let dy = local.y - anchorRel.y;
+    // Заморозка пропорций: Shift или разные углы объектов (пропорциональный режим).
+    if ((lockAspect || forceUniform) && frame.width > 0 && frame.height > 0) {
         const aspect = frame.width / frame.height;
         if (Math.abs(dx) > Math.abs(dy) * aspect) dy = Math.sign(dy || (corner < 2 ? -1 : 1)) * Math.abs(dx) / aspect;
         else dx = Math.sign(dx || (corner === 0 || corner === 3 ? -1 : 1)) * Math.abs(dy) * aspect;
@@ -21241,28 +21424,183 @@ function applyGroupResize(objects, originals, frame, corner, worldPoint, lockAsp
     if (Math.abs(dy) < 1) dy = dy < 0 ? -1 : 1;
     const spanX = dragged.x - anchor.x;
     const spanY = dragged.y - anchor.y;
-    const scaleX = Math.abs(spanX) < 1e-6 ? 1 : Math.abs(dx) / Math.abs(spanX);
-    const scaleY = Math.abs(spanY) < 1e-6 ? 1 : Math.abs(dy) / Math.abs(spanY);
-    const mapX = x => anchor.x + (x - anchor.x) * scaleX;
-    const mapY = y => anchor.y + (y - anchor.y) * scaleY;
-    objects.forEach((object, index) => {
+    let sx = Math.abs(spanX) < 1e-6 ? 1 : Math.abs(dx) / Math.abs(spanX);
+    let sy = Math.abs(spanY) < 1e-6 ? 1 : Math.abs(dy) / Math.abs(spanY);
+    if (forceUniform) sy = sx;
+    // M(p) = anchor + R(θ)·diag(sx, sy)·R(−θ)·(p − anchor): якорь на месте,
+    // центр рамки и центры объектов переезжают по этой же формуле.
+    const mapPoint = point => {
+        const loc = toLocal(point);
+        return toWorld({
+            x: anchorRel.x + (loc.x - anchorRel.x) * sx,
+            y: anchorRel.y + (loc.y - anchorRel.y) * sy
+        });
+    };
+    // Id-объектов, которые трансформируются: коннектору важно, движется ли хост.
+    const transformingIds = new Set();
+    for (const original of originals) {
+        if (original && !original.locked) transformingIds.add(original.id);
+    }
+    // Исходный мировой конец коннектора: хост ищется в снимке originals
+    // (живые позиции уже изменены), затем — в живой доске.
+    const resolveOriginalEndpoint = endpoint => {
+        if (!endpoint || typeof endpoint !== 'object') return null;
+        if (endpoint.objectId) {
+            const host = originals.find(item => item.id === endpoint.objectId) || findObjectById(endpoint.objectId)?.object;
+            if (host) {
+                if (endpoint.anchor?.kind === 'auto') return null;
+                const anchored = connectorAnchorWorldPoint(host, endpoint.anchor);
+                if (anchored) return anchored;
+                const point = getObjectPointAtT(host, Number(endpoint.t) || 0);
+                if (point) return objectPointToWorld(host, point);
+            }
+        }
+        if (Number.isFinite(endpoint.x) && Number.isFinite(endpoint.y)) return { x: endpoint.x, y: endpoint.y };
+        return null;
+    };
+    const transformObject = (object, original) => {
+        if (object.locked) return;
+        const center = objectCenter(original);
+        const mappedCenter = mapPoint(center);
+        if (original.solidMesh) {
+            // Solid с mesh: вершины и центры кривых — p' = c' + diag(sx,sy)(p − c),
+            // rx/ry — на масштабы; points синхронизируются по новым границам mesh.
+            const mesh = structuredClone(original.solidMesh);
+            for (const vertex of mesh.vertices || []) {
+                vertex.x = mappedCenter.x + (vertex.x - center.x) * sx;
+                vertex.y = mappedCenter.y + (vertex.y - center.y) * sy;
+            }
+            for (const curve of mesh.curves || []) {
+                curve.cx = mappedCenter.x + (curve.cx - center.x) * sx;
+                curve.cy = mappedCenter.y + (curve.cy - center.y) * sy;
+                curve.rx *= sx;
+                curve.ry *= sy;
+            }
+            object.solidMesh = mesh;
+            mesh.dirty = true;
+            const renderState = solidMeshRenderState(mesh);
+            if (renderState) {
+                mesh.faceOrder = renderState.faceOrder;
+                mesh.edges.forEach((edge, edgeIndex) => { edge.hidden = renderState.edgeHidden[edgeIndex]; });
+            }
+            const bounds = solidMeshBounds(mesh);
+            if (bounds) object.points = [{ x: bounds.x, y: bounds.y }, { x: bounds.x + bounds.width, y: bounds.y + bounds.height }];
+            return;
+        }
+        if (object.type === 'text') {
+            // Рамка текста масштабируется по локальным осям, кегль — по меньшей
+            // оси; центр по M. height === 0 — авто-высота: остаётся нулём (ТЗ 201).
+            const baseWidth = Math.max(1, Number(original.width) || 0);
+            const baseHeight = Number(original.height) || 0;
+            object.width = baseWidth * sx;
+            object.height = baseHeight * sy;
+            const textCenter = mapPoint({
+                x: original.x + baseWidth / 2,
+                y: original.y + baseHeight / 2
+            });
+            object.x = textCenter.x - object.width / 2;
+            object.y = textCenter.y - object.height / 2;
+            object.size = Math.max(6, Math.min(480, Math.round((Number(original.size) || 16) * Math.min(sx, sy))));
+            if (textAutoWidth(original)) {
+                fitTextObjectToContent(object);
+                object.height = 0;
+            }
+            invalidateObjectBounds(object);
+            return;
+        }
+        if (object.type === 'image' || object.type === 'video' || object.type === 'graph') {
+            object.width = Math.max(1, original.width * sx);
+            object.height = Math.max(1, original.height * sy);
+            object.x = mappedCenter.x - object.width / 2;
+            object.y = mappedCenter.y - object.height / 2;
+            if (object.type === 'graph' && object.mode === 'unit-circle') {
+                // Круг занимает полотно целиком: рамка — новый радиус.
+                object.unit = Math.round(unitCircleGeometry(object).radius);
+            }
+            return;
+        }
+        if (object.type === 'emoji') {
+            // Эмодзи остаётся квадратом по большей оси (как в одиночном ресайзе).
+            const side = Math.max(1, original.width * Math.max(sx, sy));
+            object.width = side;
+            object.height = side;
+            object.x = mappedCenter.x - side / 2;
+            object.y = mappedCenter.y - side / 2;
+            return;
+        }
+        // shape/stroke/curve/line/polyline (и solid без mesh): точки и вершины
+        // масштабируются вокруг центра объекта; поля точек ({...point}) сохраняются,
+        // rotation не меняется.
+        const scaledPoint = point => ({
+            ...point,
+            x: mappedCenter.x + (point.x - center.x) * sx,
+            y: mappedCenter.y + (point.y - center.y) * sy
+        });
+        if (Array.isArray(original.points)) object.points = original.points.map(scaledPoint);
+        if (Array.isArray(original.vertices)) object.vertices = original.vertices.map(scaledPoint);
+    };
+    // Первый проход: всё, кроме коннекторов (им нужны новые позиции хостов).
+    for (let index = 0; index < objects.length; index++) {
+        const object = objects[index];
         const original = originals[index];
-        if (!object || !original || object.locked) return;
-        scaleObjectGeometry(object, original, mapX, mapY, scaleX, scaleY);
-    });
-    const mapped = corners.map(corner => ({ x: mapX(corner.x), y: mapY(corner.y) }));
-    const xs = mapped.map(corner => corner.x);
-    const ys = mapped.map(corner => corner.y);
+        if (!object || !original || object.type === 'connector') continue;
+        transformObject(object, original);
+    }
+    // Второй проход: коннекторы. Сначала свободные концы, затем waypoints —
+    // connectorWorldToWaypoint резолвит концы уже живого объекта.
+    for (let index = 0; index < objects.length; index++) {
+        const object = objects[index];
+        const original = originals[index];
+        if (!object || !original || object.type !== 'connector' || object.locked) continue;
+        const fromBound = Boolean(original.from?.objectId);
+        const toBound = Boolean(original.to?.objectId);
+        // Оба конца привязаны к внешним/заблокированным объектам — no-op.
+        if (fromBound && toBound && !transformingIds.has(original.from.objectId) && !transformingIds.has(original.to.objectId)) continue;
+        // Свободные концы — M(original); привязанные не переписываются (следуют за хостами).
+        if (object.from && original.from && !original.from.objectId) {
+            const mapped = mapPoint({ x: original.from.x, y: original.from.y });
+            object.from.x = mapped.x;
+            object.from.y = mapped.y;
+        }
+        if (object.to && original.to && !original.to.objectId) {
+            const mapped = mapPoint({ x: original.to.x, y: original.to.y });
+            object.to.x = mapped.x;
+            object.to.y = mapped.y;
+        }
+        const items = Array.isArray(original.waypoints) ? original.waypoints : [];
+        if (!items.length) continue;
+        if (forceUniform) {
+            // Подобие: направление хорды не меняется, u/v масштабируются на s.
+            object.waypoints = items.map(item => ({ ...item, u: (Number(item.u) || 0) * sx, v: (Number(item.v) || 0) * sy }));
+            continue;
+        }
+        // Точный режим: исходная мировая точка waypoint (хорда из снимка
+        // originals) → M → новые u/v от фактических новых концов.
+        const originalFrom = resolveOriginalEndpoint(original.from);
+        const originalTo = resolveOriginalEndpoint(original.to);
+        if (!originalFrom || !originalTo) continue;
+        const worldWaypoints = connectorWaypointsWorld(original, originalFrom, originalTo);
+        object.waypoints = items.map((item, waypointIndex) => {
+            const world = worldWaypoints[waypointIndex];
+            const mapped = world ? mapPoint(world) : null;
+            const waypoint = mapped ? connectorWorldToWaypoint(object, mapped) : null;
+            return waypoint ? { ...item, u: waypoint.u, v: waypoint.v } : { ...item };
+        });
+    }
+    const nextCenter = mapPoint({ x: frame.cx, y: frame.cy });
     return {
-        x: Math.min(...xs),
-        y: Math.min(...ys),
-        width: Math.max(1, Math.max(...xs) - Math.min(...xs)),
-        height: Math.max(1, Math.max(...ys) - Math.min(...ys))
+        cx: nextCenter.x,
+        cy: nextCenter.y,
+        width: frame.width * sx,
+        height: frame.height * sy,
+        angle: theta
     };
 }
 
 /**
- * Поворот группы: геометрия каждого объекта поворачивается вокруг `center`.
+ * Поворот группы (орбитальная модель, ТЗ §3.3.2): каждый объект поворачивается
+ * вокруг `center`; центр его траектории — центр объекта, геометрия сдвигается
+ * на это смещение, собственный rotation дополняется на angle.
  * objects — живые объекты, originals — их снимки в том же порядке.
  */
 function applyGroupRotate(objects, originals, center, angle) {
@@ -21270,7 +21608,62 @@ function applyGroupRotate(objects, originals, center, angle) {
     objects.forEach((object, index) => {
         const original = originals[index];
         if (!object || !original || object.locked) return;
-        rotateObjectGeometry(object, original, center, angle);
+        // Орбитальная модель (ТЗ §3.3.2): объект поворачивается вокруг `center`,
+        // центр траектории — центр объекта. Смещение t добавляется к геометрии,
+        // собственный rotation дополняется на angle (нормализация в [0, 2π)).
+        const centerNow = objectCenter(original);
+        const rotated = rotatePoint(centerNow, center, angle);
+        const t = { x: rotated.x - centerNow.x, y: rotated.y - centerNow.y };
+        const shifted = point => ({ ...point, x: point.x + t.x, y: point.y + t.y });
+        if (object.type === 'connector') {
+            // Свободные концы едут по орбите; привязанные — за хостами (хост
+            // в той же группе повернётся сам); waypoints жёстко — u/v не трогаем.
+            if (object.from && !original.from?.objectId && original.from) {
+                const rotatedEnd = rotatePoint(original.from, center, angle);
+                object.from.x = rotatedEnd.x;
+                object.from.y = rotatedEnd.y;
+            }
+            if (object.to && !original.to?.objectId && original.to) {
+                const rotatedEnd = rotatePoint(original.to, center, angle);
+                object.to.x = rotatedEnd.x;
+                object.to.y = rotatedEnd.y;
+            }
+            return;
+        }
+        object.rotation = normalizeAngleRad((original.rotation || 0) + angle);
+        if (original.solidMesh) {
+            // Solid: вершины и центры кривых — сдвиг на t (жёсткий поворот,
+            // rx/ry не меняются), points синхронизируются по новым границам mesh.
+            const mesh = structuredClone(original.solidMesh);
+            for (const vertex of mesh.vertices || []) {
+                vertex.x += t.x;
+                vertex.y += t.y;
+            }
+            for (const curve of mesh.curves || []) {
+                curve.cx += t.x;
+                curve.cy += t.y;
+            }
+            object.solidMesh = mesh;
+            mesh.dirty = true;
+            const renderState = solidMeshRenderState(mesh);
+            if (renderState) {
+                mesh.faceOrder = renderState.faceOrder;
+                mesh.edges.forEach((edge, edgeIndex) => { edge.hidden = renderState.edgeHidden[edgeIndex]; });
+            }
+            const bounds = solidMeshBounds(mesh);
+            if (bounds) object.points = [{ x: bounds.x, y: bounds.y }, { x: bounds.x + bounds.width, y: bounds.y + bounds.height }];
+            return;
+        }
+        if (Array.isArray(original.points)) object.points = original.points.map(shifted);
+        if (Array.isArray(original.vertices)) object.vertices = original.vertices.map(shifted);
+        if (object.type === 'text' || object.type === 'image' || object.type === 'video' || object.type === 'graph' || object.type === 'emoji') {
+            // Позиция — абсолютная от исходной: original + t (жёсткий поворот,
+            // размеры не меняются). Под время жеста applyGroupRotate вызывается
+            // повторно с накопленным углом (pointermove); «+=» добавлял бы сдвиг
+            // к уже смещённой позиции, и текст «улетал» с группы вместо орбиты.
+            object.x = original.x + t.x;
+            object.y = original.y + t.y;
+        }
     });
 }
 
@@ -22300,10 +22693,732 @@ markBoardMutated = function () {
     scheduleLayersRefresh();
 };
 
+/* ============================================================
+   ПОЛЕ «УГОЛ» ВЕРХНЕЙ ПАНЕЛИ (ТЗ R6, §3.6)
+   ============================================================ */
+
+/**
+ * Состояние поля «Угол» для текущего выделения (ТЗ §3.6.1–3.6.2):
+ * видимость, смешанное состояние, нормализованный угол 0..359, disabled.
+ * Угол рассматривается у всех объектов, кроме коннекторов; locked входят
+ * в расчёт, но делают поле отключённым.
+ */
+/** Применимо ли поле угла к выделению: есть хотя бы один объект с собственным углом (решение Q2). */
+function selectionAngleApplicable(objects) {
+    return (Array.isArray(objects) ? objects : []).some(object => object && object.type !== 'connector');
+}
+
+function selectionAngleState() {
+    if (state.tool !== 'select' || state.selectedIds.size === 0) return { visible: false };
+    const entries = selectedEntries().filter(entry => entry.object);
+    if (!selectionAngleApplicable(entries.map(entry => entry.object))) return { visible: false }; // только коннекторы или пусто
+    const rotatables = entries.filter(entry => entry.object.type !== 'connector');
+    const referenceRad = rotatables[0].object.rotation || 0;
+    const mixed = rotatables.length > 1 && rotatables.some(entry =>
+        Math.abs(shortestAngleDeltaRad(referenceRad, entry.object.rotation || 0)) > ANGLE_EQUAL_EPS);
+    return {
+        visible: true,
+        disabled: rotatables.every(entry => Boolean(entry.object.locked)),
+        mixed,
+        degrees: normalizeAngleDeg(referenceRad * 180 / Math.PI)
+    };
+}
+
+/**
+ * Синхронизирует видимость и значение поля «Угол» с выделением (ТЗ §3.6.2).
+ * Не перезаписывает ввод, пока поле в фокусе; вызывается из updatePanels()
+ * и во время жестов поворота.
+ */
+function syncSelectionAngleField() {
+    const group = $('#selection-angle-group');
+    const input = $('#selection-angle-input');
+    if (!group || !input) return;
+    const angleState = selectionAngleState();
+    group.classList.toggle('active', angleState.visible);
+    if (!angleState.visible) return;
+    input.disabled = Boolean(angleState.disabled);
+    const focused = document.activeElement === input;
+    if (angleState.mixed) {
+        input.placeholder = '—';
+        input.title = t('Разные значения');
+        input.setAttribute('aria-label', t('Разные значения'));
+        if (!focused) input.value = '';
+        return;
+    }
+    input.placeholder = '';
+    input.title = '';
+    input.setAttribute('aria-label', t('Угол поворота'));
+    if (!focused) input.value = String(angleState.degrees);
+}
+
+/**
+ * Подтверждение ввода поля «Угол» (ТЗ §3.6.3): пустая строка или нечисловой
+ * ввод возвращают предыдущее значение; иначе значение применяется, а поле
+ * показывает нормализованный результат (никогда не 360 или −1).
+ */
+function commitSelectionAngleInput() {
+    const input = $('#selection-angle-input');
+    if (!input) return;
+    const raw = String(input.value || '').trim();
+    const number = Number(raw);
+    if (!raw || !Number.isFinite(number)) {
+        syncSelectionAngleField(); // предыдущее значение
+        return;
+    }
+    applySelectionAngleDegrees(number);
+    const angleState = selectionAngleState();
+    input.value = angleState.visible && !angleState.mixed ? String(angleState.degrees) : '';
+}
+
+/**
+ * Применяет угол к выделенным объектам (ТЗ §3.6.3).
+ * Одиночный объект — rotation на месте (центр и геометрия не двигаются).
+ * Группа с общим углом — поворот на кратчайшую знаковую разность вокруг
+ * центра рамки по правилам R3.3.2 (обновляются rotation и позиции;
+ * коннекторы — через свободные концы). Группа в смешанном состоянии —
+ * каждому незаблокированному ставится точный угол вокруг собственного
+ * центра (центры не перемещаются). Возвращает true, если что-то изменилось.
+ */
+function applySelectionAngleDegrees(value) {
+    if (state.tool !== 'select') return false;
+    const entries = selectedEntries();
+    const rotatables = entries.filter(entry => entry.object && entry.object.type !== 'connector');
+    if (!rotatables.length) return false;
+    const target = normalizeAngleDeg(value); // 360 → 0, −1 → 359, 725 → 5
+    const free = rotatables.filter(entry => !entry.object.locked);
+    if (!free.length) return false; // применять нечего: все locked
+
+    const hasConnector = entries.some(entry => entry.object && entry.object.type === 'connector');
+    if (!hasConnector && rotatables.length === 1) {
+        // Одиночный объект: rotation на месте, центр и геометрия не двигаются.
+        const object = rotatables[0].object;
+        if (normalizeAngleDeg((object.rotation || 0) * 180 / Math.PI) === target) return false;
+        remember();
+        object.rotation = normalizeAngleRad(target * Math.PI / 180);
+        updatePanels();
+        redraw();
+        scheduleBoardSave();
+        return true;
+    }
+
+    const referenceRad = rotatables[0].object.rotation || 0;
+    const mixed = rotatables.some(entry =>
+        Math.abs(shortestAngleDeltaRad(referenceRad, entry.object.rotation || 0)) > ANGLE_EQUAL_EPS);
+
+    if (!mixed) {
+        // Общий угол: кратчайшая знаковая разность и поворот вокруг центра рамки.
+        const delta = shortestAngleDeltaRad(referenceRad, target * Math.PI / 180);
+        if (Math.abs(delta) < 1e-9) return false;
+        const frame = selectionFrame();
+        if (!frame) return false;
+        const objects = entries.map(entry => entry.object);
+        const originals = objects.map(object => structuredClone(object));
+        remember();
+        applyGroupRotate(objects, originals, { x: frame.cx, y: frame.cy }, delta);
+        updatePanels();
+        redraw();
+        scheduleBoardSave();
+        return true;
+    }
+
+    // Смешанное состояние: точный угол вокруг собственного центра каждого.
+    const changes = free.some(entry =>
+        normalizeAngleDeg((entry.object.rotation || 0) * 180 / Math.PI) !== target);
+    if (!changes) return false;
+    remember();
+    for (const entry of free) {
+        entry.object.rotation = normalizeAngleRad(target * Math.PI / 180);
+    }
+    updatePanels();
+    redraw();
+    scheduleBoardSave();
+    return true;
+}
+
+/* ============================================================
+   ОБЩИЕ ПАРАМЕТРЫ МУЛЬТЫВЫДЕЛЕНИЯ (ТЗ §3.7, ред. 2).
+   Декларативный реестр: чистые функции + адаптеры чтения/записи
+   по типам — одна и та же логика работает для любых комбинаций
+   типов и тестируется в vm без DOM.
+   ============================================================ */
+
+const SELECTION_LINE_TYPES = ['stroke', 'curve', 'line', 'polyline'];
+
+/** Канонический ключ цвета: нижний регистр, #fff → #ffffff, прозрачность — один ключ. */
+function selectionColorKey(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim().toLowerCase();
+    if (!trimmed) return '';
+    if (trimmed === 'transparent' || trimmed === 'none') return 'transparent';
+    const short = /^#([0-9a-f]{3})$/.exec(trimmed);
+    if (!short) return trimmed;
+    const [r, g, b] = short[1];
+    return `#${r}${r}${g}${g}${b}${b}`;
+}
+
+function selectionColorEqual(a, b) {
+    const keyA = selectionColorKey(a);
+    const keyB = selectionColorKey(b);
+    if (!keyA && !keyB) return true; // оба значения пусты — одинаковы
+    return keyA === keyB;
+}
+
+function selectionNumberEqual(a, b) {
+    const numA = Number(a);
+    const numB = Number(b);
+    const emptyA = a === undefined || a === null || a === '' || !Number.isFinite(numA);
+    const emptyB = b === undefined || b === null || b === '' || !Number.isFinite(numB);
+    if (emptyA || emptyB) return emptyA && emptyB;
+    return Math.abs(numA - numB) <= 1e-6;
+}
+
+function selectionBooleanEqual(a, b) {
+    return Boolean(a) === Boolean(b);
+}
+
+function selectionStringEqual(a, b) {
+    return String(a === undefined || a === null ? '' : a) === String(b === undefined || b === null ? '' : b);
+}
+
+/** Цвета всех функций графика-плоскости (пустые функции — канонический цвет графика). */
+function selectionGraphColorValues(object) {
+    const functions = Array.isArray(object.functions) ? object.functions : [];
+    if (!functions.length) return [object.color];
+    return functions.map(fn => fn.color);
+}
+
+/** Толщины всех функций графика-плоскости (пустые функции — strokeWidth графика). */
+function selectionGraphWidthValues(object) {
+    const functions = Array.isArray(object.functions) ? object.functions : [];
+    if (!functions.length) return [object.strokeWidth];
+    return functions.map(fn => fn.strokeWidth);
+}
+
+/** Каноническое значение заливки: {enabled, color} — одинаково для фигур, текста и графиков. */
+function selectionFillValue(object) {
+    if (object.type === 'text') {
+        const enabled = Boolean(object.textFillEnabled && object.textFillColor && object.textFillColor !== 'transparent');
+        return { enabled, color: enabled ? selectionColorKey(object.textFillColor) : '' };
+    }
+    if (object.type === 'graph') {
+        const enabled = object.fillEnabled !== false && selectionColorKey(object.fillColor) !== 'transparent';
+        return { enabled, color: enabled ? selectionColorKey(object.fillColor) : '' };
+    }
+    const enabled = Boolean(object.fill);
+    return { enabled, color: enabled ? selectionColorKey(object.fillColor) : '' };
+}
+
+function selectionFillEqual(a, b) {
+    const enabledA = Boolean(a && a.enabled);
+    const enabledB = Boolean(b && b.enabled);
+    if (enabledA !== enabledB) return false;
+    if (!enabledA) return true;
+    return selectionColorKey(a.color) === selectionColorKey(b.color);
+}
+
+/** Значение заливки из UI: строка цвета или 'transparent' (выключение) → {enabled, color}. */
+function selectionNormalizeFillValue(value) {
+    if (value && typeof value === 'object') {
+        const enabled = Boolean(value.enabled);
+        const key = selectionColorKey(typeof value.color === 'string' ? value.color : '');
+        return { enabled, color: enabled && key && key !== 'transparent' ? key : '' };
+    }
+    if (typeof value === 'string' && selectionColorKey(value) === 'transparent') return { enabled: false, color: '' };
+    const key = selectionColorKey(value);
+    return { enabled: true, color: key && key !== 'transparent' ? key : '#000000' };
+}
+
+function selectionWriteColor(object, value) {
+    if (object.type === 'text') { object.color = value; return; }
+    if (object.type === 'graph' && object.mode === 'unit-circle') { object.ucColor = value; return; }
+    // Прозрачный цвет для контура означает чёрный — как в одиночном режиме.
+    const mapped = selectionColorKey(value) === 'transparent' ? '#000000' : value;
+    if (object.type === 'graph') {
+        const functions = Array.isArray(object.functions) ? object.functions : [];
+        for (const fn of functions) fn.color = mapped;
+        object.color = mapped;
+        return;
+    }
+    object.color = mapped;
+}
+
+function selectionWriteFill(object, normalized) {
+    const enabled = Boolean(normalized && normalized.enabled);
+    const color = enabled ? (normalized.color || '#000000') : '';
+    if (object.type === 'text') {
+        object.textFillEnabled = enabled;
+        object.textFillColor = enabled ? color : 'transparent';
+        return;
+    }
+    if (object.type === 'graph') {
+        object.fillEnabled = enabled;
+        object.fillColor = enabled ? color : 'transparent';
+        return;
+    }
+    object.fill = enabled;
+    object.fillColor = enabled ? color : '#000000';
+}
+
+function selectionWriteThickness(object, value) {
+    const size = Number(value);
+    if (object.type === 'graph') {
+        const functions = Array.isArray(object.functions) ? object.functions : [];
+        for (const fn of functions) fn.strokeWidth = size;
+        object.strokeWidth = size;
+        return;
+    }
+    object.width = size;
+}
+
+/**
+ * Реестр общих параметров (ТЗ §3.7.2): supportsObject/readValues/equal/write.
+ * Блоки типа (textBlock/emojiBlock/connectorBlock/graphBlock) применимы,
+ * только если все выделенные объекты одного семейства; их контролы —
+ * в SELECTION_BLOCK_PARAMETERS.
+ */
+const SELECTION_COMMON_PARAMETERS = [
+    {
+        id: 'color',
+        control: 'color',
+        supportsObject: object => Boolean(object) && (
+            SELECTION_LINE_TYPES.includes(object.type)
+            || object.type === 'shape' || object.type === 'solid' || object.type === 'text'
+            || object.type === 'graph' || object.type === 'connector'
+        ),
+        readValues: object => (object.type === 'graph' ? selectionGraphColorValues(object) : [object.color]),
+        equal: selectionColorEqual,
+        write: selectionWriteColor
+    },
+    {
+        id: 'fill',
+        control: 'fill',
+        supportsObject: object => Boolean(object) && (
+            object.type === 'shape' || object.type === 'solid' || object.type === 'text' || object.type === 'graph'
+        ),
+        readValues: object => [selectionFillValue(object)],
+        equal: selectionFillEqual,
+        normalize: selectionNormalizeFillValue,
+        write: (object, value) => selectionWriteFill(object, selectionNormalizeFillValue(value))
+    },
+    {
+        id: 'thickness',
+        control: 'thickness',
+        supportsObject: object => Boolean(object) && (
+            SELECTION_LINE_TYPES.includes(object.type)
+            || object.type === 'shape' || object.type === 'solid' || object.type === 'connector'
+            || (object.type === 'graph' && object.mode !== 'unit-circle')
+        ),
+        readValues: object => (object.type === 'graph' ? selectionGraphWidthValues(object) : [object.width]),
+        equal: selectionNumberEqual,
+        write: selectionWriteThickness
+    },
+    {
+        id: 'lineStyle',
+        control: 'lineStyle',
+        supportsObject: object => Boolean(object) && (
+            SELECTION_LINE_TYPES.includes(object.type) || object.type === 'shape' || object.type === 'connector'
+        ),
+        readValues: object => [object.style || 'solid'],
+        equal: selectionStringEqual,
+        write: (object, value) => { object.style = value; }
+    },
+    {
+        id: 'circleCenter',
+        control: 'checkbox',
+        supportsObject: object => Boolean(object) && object.type === 'shape' && object.shape === 'circle',
+        readValues: object => [object.showCenter === true],
+        equal: selectionBooleanEqual,
+        write: (object, value) => { object.showCenter = Boolean(value); }
+    },
+    { id: 'textBlock', control: 'block', supportsObject: object => Boolean(object) && object.type === 'text' },
+    { id: 'emojiBlock', control: 'block', supportsObject: object => Boolean(object) && object.type === 'emoji' },
+    { id: 'connectorBlock', control: 'block', supportsObject: object => Boolean(object) && object.type === 'connector' },
+    { id: 'graphBlock', control: 'block', supportsObject: object => Boolean(object) && object.type === 'graph' }
+];
+
+/** Принадлежность объекта семейству блока типа (supportsObject подпараметров). */
+const selectionIsText = object => Boolean(object) && object.type === 'text';
+const selectionIsEmoji = object => Boolean(object) && object.type === 'emoji';
+const selectionIsConnector = object => Boolean(object) && object.type === 'connector';
+const selectionIsGraph = object => Boolean(object) && object.type === 'graph';
+const selectionIsUnitCircle = object => Boolean(object) && object.type === 'graph' && object.mode === 'unit-circle';
+
+/**
+ * Подпараметры блоков типа (ТЗ §3.7.4): те же supportsObject/readValues/equal/write,
+ * что у базовых параметров, плюс клампы значений из текущего UI (кегль текста
+ * 8–240, интервал 0.6–3, размер эмодзи 16–400 — единый кламп реестра).
+ */
+const SELECTION_BLOCK_PARAMETERS = {
+    textBlock: [
+        { id: 'text.font', supportsObject: selectionIsText, readValues: object => [object.font || ''], equal: selectionStringEqual, write: (object, value) => { object.font = value; } },
+        { id: 'text.size', supportsObject: selectionIsText, readValues: object => [Number(object.size) || 0], equal: selectionNumberEqual, write: (object, value) => { object.size = Math.max(8, Math.min(240, Number(value) || 8)); } },
+        { id: 'text.align', supportsObject: selectionIsText, readValues: object => [object.align || 'left'], equal: selectionStringEqual, write: (object, value) => { object.align = value; } },
+        { id: 'text.autoWidth', supportsObject: selectionIsText, readValues: object => [textAutoWidth(object)], equal: selectionBooleanEqual, write: (object, value) => { object.autoWidth = Boolean(value); } },
+        { id: 'text.lineHeight', supportsObject: selectionIsText, readValues: object => [Number(object.lineHeight) > 0 ? Number(object.lineHeight) : 1], equal: selectionNumberEqual, write: (object, value) => { object.lineHeight = Math.max(0.6, Math.min(3, Number(value) || 1)); } },
+        { id: 'text.textCorners', supportsObject: selectionIsText, readValues: object => [object.textCorners === 'rounded'], equal: selectionBooleanEqual, write: (object, value) => { object.textCorners = value === true || value === 'rounded' ? 'rounded' : 'sharp'; } },
+        { id: 'text.lineRows', supportsObject: selectionIsText, readValues: object => [Math.max(1, Math.min(3, Math.round(Number(object.lineRows) || 1)))], equal: selectionNumberEqual, write: (object, value) => { object.lineRows = Math.max(1, Math.min(3, Math.round(Number(value) || 1))); } },
+        { id: 'text.handwriting', supportsObject: selectionIsText, readValues: object => [object.handwriting === true], equal: selectionBooleanEqual, write: (object, value) => { object.handwriting = Boolean(value); } },
+        { id: 'text.hyphenate', supportsObject: selectionIsText, readValues: object => [object.hyphenate === true], equal: selectionBooleanEqual, write: (object, value) => { object.hyphenate = Boolean(value); } }
+    ],
+    emojiBlock: [
+        { id: 'emoji.glyph', supportsObject: selectionIsEmoji, readValues: object => [object.emoji || ''], equal: selectionStringEqual, write: (object, value) => { object.emoji = value; } },
+        { id: 'emoji.size', supportsObject: selectionIsEmoji, readValues: object => [Number(object.width) || 0], equal: selectionNumberEqual, write: (object, value) => { const size = Math.max(16, Math.min(400, Number(value) || 16)); object.width = size; object.height = size; } }
+    ],
+    connectorBlock: [
+        { id: 'connector.startCap', supportsObject: selectionIsConnector, readValues: object => [object.startCap || 'none'], equal: selectionStringEqual, write: (object, value) => { object.startCap = value; } },
+        { id: 'connector.endCap', supportsObject: selectionIsConnector, readValues: object => [object.endCap || 'arrow'], equal: selectionStringEqual, write: (object, value) => { object.endCap = value; } },
+        { id: 'connector.labelEnabled', supportsObject: selectionIsConnector, readValues: object => [object.labelEnabled === true], equal: selectionBooleanEqual, write: (object, value) => { object.labelEnabled = Boolean(value); } },
+        { id: 'connector.route', supportsObject: selectionIsConnector, readValues: object => [object.route || 'smooth'], equal: selectionStringEqual, write: (object, value) => { object.route = value; } },
+        { id: 'connector.animated', supportsObject: selectionIsConnector, readValues: object => [object.animated === true], equal: selectionBooleanEqual, write: (object, value) => { object.animated = Boolean(value); } },
+        { id: 'connector.animationMode', supportsObject: selectionIsConnector, readValues: object => [object.animationMode || 'marker'], equal: selectionStringEqual, write: (object, value) => { object.animationMode = value; } },
+        { id: 'connector.animationMarker', supportsObject: selectionIsConnector, readValues: object => [object.animationMarker || 'arrow'], equal: selectionStringEqual, write: (object, value) => { object.animationMarker = value; } },
+        {
+            id: 'connector.animationColor',
+            supportsObject: selectionIsConnector,
+            readValues: object => [object.animationColor || null],
+            equal: selectionColorEqual,
+            write: (object, value) => { object.animationColor = selectionColorKey(value) === 'transparent' ? null : value; }
+        },
+        { id: 'connector.animationSpeed', supportsObject: selectionIsConnector, readValues: object => [Number(object.animationSpeed) || 90], equal: selectionNumberEqual, write: (object, value) => { object.animationSpeed = Number(value); } },
+        { id: 'connector.animationDirection', supportsObject: selectionIsConnector, readValues: object => [object.animationDirection || 'forward'], equal: selectionStringEqual, write: (object, value) => { object.animationDirection = value; } }
+    ],
+    graphBlock: [
+        { id: 'graph.unit', supportsObject: selectionIsGraph, readValues: object => [Number(object.unit) || 0], equal: selectionNumberEqual, write: (object, value) => { object.unit = Number(value); } },
+        { id: 'graph.showExpression', supportsObject: selectionIsGraph, readValues: object => [object.showExpression !== false], equal: selectionBooleanEqual, write: (object, value) => { object.showExpression = Boolean(value); } },
+        { id: 'graph.uc.showAngle', supportsObject: selectionIsUnitCircle, readValues: object => [unitCircleSettings(object).showAngle], equal: selectionBooleanEqual, write: (object, value) => { object.unitCircle ||= {}; object.unitCircle.showAngle = Boolean(value); } },
+        { id: 'graph.uc.showTangent', supportsObject: selectionIsUnitCircle, readValues: object => [unitCircleSettings(object).showTangent], equal: selectionBooleanEqual, write: (object, value) => { object.unitCircle ||= {}; object.unitCircle.showTangent = Boolean(value); } },
+        { id: 'graph.uc.showCotangent', supportsObject: selectionIsUnitCircle, readValues: object => [unitCircleSettings(object).showCotangent], equal: selectionBooleanEqual, write: (object, value) => { object.unitCircle ||= {}; object.unitCircle.showCotangent = Boolean(value); } },
+        { id: 'graph.uc.showValues', supportsObject: selectionIsUnitCircle, readValues: object => [unitCircleSettings(object).showValues], equal: selectionBooleanEqual, write: (object, value) => { object.unitCircle ||= {}; object.unitCircle.showValues = Boolean(value); } },
+        { id: 'graph.uc.showSin', supportsObject: selectionIsUnitCircle, readValues: object => [unitCircleSettings(object).showSin], equal: selectionBooleanEqual, write: (object, value) => { object.unitCircle ||= {}; object.unitCircle.showSin = Boolean(value); } },
+        { id: 'graph.uc.showCos', supportsObject: selectionIsUnitCircle, readValues: object => [unitCircleSettings(object).showCos], equal: selectionBooleanEqual, write: (object, value) => { object.unitCircle ||= {}; object.unitCircle.showCos = Boolean(value); } }
+    ]
+};
+
+function findSelectionCommonDescriptor(param) {
+    for (const descriptor of SELECTION_COMMON_PARAMETERS) {
+        if (descriptor.id === param) return descriptor;
+    }
+    for (const group of Object.values(SELECTION_BLOCK_PARAMETERS)) {
+        for (const descriptor of group) {
+            if (descriptor.id === param) return descriptor;
+        }
+    }
+    return null;
+}
+
+/** Объекты текущего мультивыделения (инструмент «Выбор», 2+ объектов). */
+function selectionMultiObjects() {
+    return selectedEntries().map(entry => entry.object).filter(Boolean);
+}
+
+function selectionCommonModeActive() {
+    return state.tool === 'select' && state.selectedIds.size > 1;
+}
+
+/**
+ * Набор общих параметров для выделения (ТЗ §3.7.3): пересечение применимости
+ * всех объектов + блоки типа (только если все объекты одного семейства).
+ * Порядок — как в реестре: Цвет → Заливка → Толщина → Штрих → Центр → блоки.
+ */
+function selectionCommonParameters(objects) {
+    if (!Array.isArray(objects) || objects.length < 2) return [];
+    const applicable = [];
+    for (const descriptor of SELECTION_COMMON_PARAMETERS) {
+        if (objects.every(object => descriptor.supportsObject(object))) applicable.push(descriptor.id);
+    }
+    return applicable;
+}
+
+/**
+ * Значение общего параметра по выделению (ТЗ §3.7.3): {value, mixed}.
+ * В расчёте участвуют все объекты, включая locked; смешанное состояние —
+ * когда значения хотя бы двух объектов (или функций одного графика) различаются.
+ */
+function readCommonParameterValue(param, objects) {
+    const descriptor = findSelectionCommonDescriptor(param);
+    if (!descriptor || typeof descriptor.readValues !== 'function') return { value: undefined, mixed: false };
+    if (!Array.isArray(objects) || !objects.length) return { value: undefined, mixed: false };
+    const values = [];
+    for (const object of objects) {
+        for (const value of descriptor.readValues(object) || []) values.push(value);
+    }
+    if (!values.length) return { value: undefined, mixed: false };
+    const mixed = values.some(value => !descriptor.equal(values[0], value));
+    return { value: values[0], mixed };
+}
+
+/**
+ * Применяет общий параметр ко всем незаблокированным выделенным объектам
+ * (ТЗ §3.7.3): remember() один раз и только если запись реально изменит
+ * хотя бы один объект; state.* и toolSettings не трогаются (решение Q4);
+ * после записи — инвалидация кэша, updatePanels(), redraw(), scheduleBoardSave().
+ */
+function applyCommonParameter(param, value, objects) {
+    const descriptor = findSelectionCommonDescriptor(param);
+    if (!descriptor || typeof descriptor.write !== 'function') return false;
+    const targets = (Array.isArray(objects) ? objects : []).filter(object =>
+        object && !object.locked && descriptor.supportsObject(object));
+    if (!targets.length) return false;
+    const normalized = typeof descriptor.normalize === 'function' ? descriptor.normalize(value) : value;
+    const changed = targets.some(object =>
+        (descriptor.readValues(object) || []).some(current => !descriptor.equal(current, normalized)));
+    if (!changed) return false;
+    remember();
+    for (const object of targets) descriptor.write(object, normalized);
+    invalidateSelectionCacheRects();
+    updatePanels();
+    redraw();
+    scheduleBoardSave();
+    return true;
+}
+
+/** Обмен направления у всех незаблокированных коннекторов выделения (действие, ТЗ §3.7.6). */
+function applySelectionConnectorSwap(objects) {
+    const connectors = (Array.isArray(objects) ? objects : []).filter(object =>
+        object && object.type === 'connector' && !object.locked);
+    if (!connectors.length) return false;
+    remember();
+    for (const connector of connectors) {
+        [connector.from, connector.to] = [connector.to, connector.from];
+        const startCap = connector.startCap || 'none';
+        const endCap = connector.endCap || 'arrow';
+        connector.startCap = endCap;
+        connector.endCap = startCap;
+        if (Array.isArray(connector.waypoints) && connector.waypoints.length) {
+            connector.waypoints = connector.waypoints.toReversed().map(item => ({
+                u: -(Number(item.u) || 0),
+                v: -(Number(item.v) || 0)
+            }));
+        }
+    }
+    invalidateSelectionCacheRects();
+    updatePanels();
+    redraw();
+    scheduleBoardSave();
+    return true;
+}
+
+/** Title/aria-label контрола: в смешанном состоянии — «Разные значения», иначе ярлык разметки. */
+function selectionControlTitle(control, mixed) {
+    if (control.dataset.titleBase === undefined) {
+        control.dataset.titleBase = control.getAttribute('title') || '';
+        control.dataset.ariaBase = control.getAttribute('aria-label') || '';
+    }
+    if (mixed) {
+        const label = t('Разные значения');
+        control.title = label;
+        control.setAttribute('aria-label', label);
+        return;
+    }
+    if (control.dataset.titleBase) control.title = control.dataset.titleBase;
+    else control.removeAttribute('title');
+    if (control.dataset.ariaBase) control.setAttribute('aria-label', control.dataset.ariaBase);
+    else control.removeAttribute('aria-label');
+}
+
+/** Иконка триггера общего штриха: выбранный стиль, при смешанном — нейтральная «—». */
+function syncSelectionStyleTriggerIcon(style) {
+    const trigger = $('#selection-style-trigger');
+    if (!trigger) return;
+    const option = style ? $(`.line-style-option[data-style="${style}"]`) : null;
+    const svgElement = option ? option.querySelector('svg') : null;
+    if (!svgElement) {
+        trigger.replaceChildren(document.createTextNode('—'));
+        return;
+    }
+    const clonedSvg = svgElement.cloneNode(true);
+    clonedSvg.setAttribute('width', '40');
+    clonedSvg.setAttribute('height', '16');
+    clonedSvg.querySelectorAll('path').forEach(path => path.setAttribute('stroke', 'currentColor'));
+    trigger.replaceChildren(clonedSvg);
+}
+
+/** Подсветка общего значения толщины в поповере; при смешанном — ни один вариант не активен. */
+function syncSelectionThicknessPopover() {
+    const reading = readCommonParameterValue('thickness', selectionMultiObjects());
+    const val = $('#selection-thickness-val');
+    if (val) val.textContent = reading.mixed ? '—' : String(Math.round(Number(reading.value) || 0));
+    $$('.thickness-option').forEach(option => {
+        option.classList.toggle('active', !reading.mixed && Number(option.dataset.size) === Number(reading.value));
+    });
+}
+
+/**
+ * Синхронизирует значение одного контрола общих параметров с выделением
+ * (ТЗ §3.7.3): смешанное состояние — нейтральный свотч/триггер, indeterminate
+ * у checkbox, пустое значение с placeholder «—» у поля/селекта. Ввод в фокусе
+ * не перезаписывается.
+ */
+function syncSelectionCommonControl(control, param, objects, allLocked) {
+    const reading = readCommonParameterValue(param, objects);
+    const mixed = reading.mixed;
+    const value = reading.value;
+    const focused = document.activeElement === control;
+    const interactive = control.tagName === 'INPUT' || control.tagName === 'SELECT' || control.tagName === 'BUTTON';
+    if (interactive) control.disabled = Boolean(allLocked);
+
+    if (control.type === 'checkbox') {
+        control.indeterminate = mixed;
+        if (!focused) control.checked = mixed ? false : Boolean(value);
+        control.dataset.mixed = mixed ? '1' : '';
+        // «Краї» працює із заливкою: якщо в жодного виділеного тексту заливки
+        // немає — контрол вимкнено, як в одиночному UI (ТЗ §3.7.6).
+        if (param === 'text.textCorners' && !allLocked) {
+            control.disabled = !objects.some(object => object.type === 'text' && object.textFillEnabled
+                && object.textFillColor && object.textFillColor !== 'transparent');
+        }
+        selectionControlTitle(control, mixed);
+        return;
+    }
+    if (control.tagName === 'SELECT') {
+        if (!focused) control.value = mixed ? '' : String(value === undefined || value === null ? '' : value);
+        selectionControlTitle(control, mixed);
+        return;
+    }
+    if (control.tagName === 'INPUT' && param === 'text.lineHeight') {
+        // Міжрядковий інтервал: на «Косій»/«Лінійці» для рукописного тексту —
+        // цілі рядки зошита (як в одиночному UI), інакше — множник 0.6–3.
+        const textObjects = (Array.isArray(objects) ? objects : []).filter(object => object && object.type === 'text');
+        const rulingMode = textObjects.length > 0 && textObjects.every(object => textUsesRuling(object));
+        const lineHeightLabel = $('#selection-text-line-height-label');
+        if (rulingMode) {
+            const rowsReading = readCommonParameterValue('text.lineRows', objects);
+            control.min = '1';
+            control.max = '3';
+            control.step = '1';
+            control.title = t('Крок рядка в рядках зошита (1 рядок = {px} px)', { px: Math.round(rulingRowPeriod()) });
+            if (lineHeightLabel) lineHeightLabel.textContent = t('Рядків');
+            control.dataset.mixed = rowsReading.mixed ? '1' : '';
+            if (!focused) {
+                control.value = rowsReading.mixed ? '' : String(rowsReading.value);
+                control.placeholder = rowsReading.mixed ? '—' : '';
+            }
+            selectionControlTitle(control, rowsReading.mixed);
+            return;
+        }
+        control.min = '0.6';
+        control.max = '3';
+        control.step = '0.01';
+        control.title = t('Міжрядковий інтервал (множник до висоти рядка)');
+        if (lineHeightLabel) lineHeightLabel.textContent = t('Інтервал');
+        if (!focused) {
+            control.value = mixed ? '' : String(value === undefined || value === null ? '' : value);
+            control.placeholder = mixed ? '—' : '';
+        }
+        selectionControlTitle(control, mixed);
+        return;
+    }
+    if (control.tagName === 'INPUT') {
+        if (!focused) {
+            control.value = mixed ? '' : String(value === undefined || value === null ? '' : value);
+            control.placeholder = mixed ? '—' : '';
+        }
+        selectionControlTitle(control, mixed);
+        return;
+    }
+
+    // Свотчи, триггеры и прочие не-поля: класс .is-mixed в смешанном состоянии.
+    control.classList.toggle('is-mixed', mixed);
+    if (param === 'color') {
+        control.style.backgroundColor = mixed ? '' : String(value || '');
+    } else if (param === 'fill') {
+        const enabled = !mixed && Boolean(value && value.enabled);
+        control.style.backgroundColor = enabled ? ((value && value.color) || 'transparent') : 'transparent';
+        control.style.backgroundImage = enabled ? 'none' : '';
+    } else if (param === 'connector.animationColor') {
+        const enabled = !mixed && Boolean(value) && selectionColorKey(value) !== 'transparent';
+        control.style.backgroundColor = enabled ? String(value) : 'transparent';
+        control.style.backgroundImage = enabled ? 'none' : '';
+    } else if (param === 'thickness') {
+        const val = $('#selection-thickness-val');
+        if (val) val.textContent = mixed ? '—' : String(Math.round(Number(value) || 0));
+    } else if (param === 'lineStyle') {
+        syncSelectionStyleTriggerIcon(mixed ? null : value);
+    } else if (param === 'emoji.glyph') {
+        if (!mixed && value) renderEmojiVisual(control, value);
+        else control.textContent = '—';
+    } else if (param === 'connector.startCap' || param === 'connector.endCap') {
+        control.textContent = mixed ? '—' : connectorCapIcon(value);
+    } else if (param === 'graph.unit') {
+        control.textContent = mixed ? '—' : `${Math.round(Number(value) || 0)} px`;
+    }
+    selectionControlTitle(control, mixed);
+}
+
+/**
+ * Синхронизирует группу общих параметров мультивыделения (ТЗ §3.7.1/§3.7.3/§3.7.6):
+ * видимость каждой контролы по пересечению применимости (style.display — потому
+ * что .tb-item { display:flex } перекрывает атрибут hidden), значения и смешанные
+ * состояния, disabled при всех locked. Вызывается из updatePanels().
+ */
+function updateSelectionCommonToolbar() {
+    const group = $('#selection-common-group');
+    if (!group) return;
+    const selectionMode = selectionCommonModeActive();
+    const objects = selectionMode ? selectionMultiObjects() : [];
+    const parameters = selectionMode ? selectionCommonParameters(objects) : [];
+    const allLocked = selectionMode && objects.length > 0 && objects.every(object => Boolean(object.locked));
+    group.classList.toggle('active', selectionMode && parameters.length > 0);
+    if (!selectionMode || !parameters.length) return;
+
+    // Вложенные правила блока графика: отображение функции — только у всех plane,
+    // переключатели окружности — только у всех unit-circle (ТЗ §3.7.4).
+    const allGraphs = objects.every(object => object.type === 'graph');
+    const allPlane = allGraphs && objects.every(object => object.mode !== 'unit-circle');
+    const allUnitCircle = allGraphs && objects.every(object => object.mode === 'unit-circle');
+    const chunkVisible = {
+        color: parameters.includes('color'),
+        fill: parameters.includes('fill'),
+        thickness: parameters.includes('thickness'),
+        lineStyle: parameters.includes('lineStyle'),
+        circleCenter: parameters.includes('circleCenter'),
+        textBlock: parameters.includes('textBlock'),
+        emojiBlock: parameters.includes('emojiBlock'),
+        connectorBlock: parameters.includes('connectorBlock'),
+        graphBlock: parameters.includes('graphBlock'),
+        graphShowExpression: parameters.includes('graphBlock') && allPlane,
+        graphUnitCircle: parameters.includes('graphBlock') && allUnitCircle
+    };
+
+    for (const item of group.querySelectorAll('[data-chunk]')) {
+        item.style.display = chunkVisible[item.dataset.chunk] ? '' : 'none';
+    }
+    for (const control of group.querySelectorAll('[data-param]')) {
+        const item = control.closest('.tb-item');
+        const show = Boolean(item) && item.style.display !== 'none';
+        control.style.display = show ? '' : 'none';
+        if (show) syncSelectionCommonControl(control, control.dataset.param, objects, allLocked);
+    }
+
+    // Маршрут коннектора: підсвітка спільного значення; при смешанном —
+    // ні один варіант не активний (ТЗ §3.7.3).
+    const routeReading = readCommonParameterValue('connector.route', objects);
+    for (const button of group.querySelectorAll('.connector-route-btn')) {
+        button.classList.toggle('is-on', !routeReading.mixed && button.dataset.connectorRoute === routeReading.value);
+    }
+
+    // Кнопки без параметра (маршрут, обмін напрямку): вимикаються лише
+    // коли весь виділення заблоковано (ТЗ §3.7.3).
+    for (const button of group.querySelectorAll('.connector-route-btn, #selection-connector-swap')) {
+        button.disabled = Boolean(allLocked);
+    }
+
+    // Маркер анімації має сенс лише в режимі «Маркер» (як в одиночному UI).
+    const animationMarkerSelect = group.querySelector('#selection-connector-animation-marker');
+    if (animationMarkerSelect && !allLocked) {
+        const modeReading = readCommonParameterValue('connector.animationMode', objects);
+        animationMarkerSelect.disabled = !modeReading.mixed && modeReading.value !== 'marker';
+    }
+}
+
 function updatePanels() {
     const selected = findSelectedObject()?.object;
     const hasSelection = state.selectedIds.size > 0;
     const hasSingleSelection = state.selectedIds.size === 1;
+    // Режим мультивыделения (ТЗ §3.7.1): все группы инструментов скрыты,
+    // панелью управляют сервисные группы #selection-angle-group и
+    // #selection-common-group.
+    const selectionMode = state.tool === 'select' && state.selectedIds.size >= 2;
 
     // 1. При выделении объекта подтягиваем его свойства в state
     if (state.tool === 'select' && selected && hasSingleSelection) {
@@ -22363,6 +23478,15 @@ function updatePanels() {
 
     // 3. Управляем видимостью групп верхней контекстной панели
     $$('.context-toolbar .tb-group').forEach(group => {
+        // Группы, которыми updatePanels() управляет вручную (поле угла, общие
+        // параметры): у них нет data-tools, в цикл активации они не должны входить.
+        if (group.dataset.selectionUi) return;
+        // Мультивыделение: логику effectiveTool для групп инструментов не
+        // выполняем — все они скрыты (ТЗ §3.7.6).
+        if (selectionMode) {
+            group.classList.toggle('active', false);
+            return;
+        }
         const tools = group.dataset.tools ? group.dataset.tools.split(',').map(t => t.trim()) : [];
         let isActive = false;
 
@@ -22389,7 +23513,12 @@ function updatePanels() {
         group.classList.toggle('active', isActive);
     });
 
-    syncPenAssistControls();
+    // Поле «Угол» (ТЗ §3.6): видимость и значение — вне цикла .tb-group.
+    syncSelectionAngleField();
+
+    // Одиночные синхронизации от имени одного объекта в мультивыделении
+    // не выполняются (ТЗ §3.7.6).
+    if (!selectionMode) syncPenAssistControls();
 
     // Синхронизация специфических настроек графика в контекстном баре
     if ((effectiveTool === 'graph' || effectiveTool === 'unitCircle') && selected?.type === 'graph') {
@@ -22503,17 +23632,20 @@ function updatePanels() {
     }
 
     // Синхронизация эмодзи: текущий глиф, размер и подсветка выбора в каталогах.
-    const emojiPreview = $('#emoji-current-preview');
-    if (emojiPreview) renderEmojiVisual(emojiPreview, state.emojiChar || '😀');
-    const emojiSizeInput = $('#object-emoji-size');
-    if (emojiSizeInput && document.activeElement !== emojiSizeInput) {
-        emojiSizeInput.value = String(Math.round(Number(state.emojiSize) || 72));
-    }
-    $$('.emoji-choice').forEach(button => {
-        button.classList.toggle('active', button.dataset.emoji === state.emojiChar);
-    });
-    if ($('#emoji-menu-toggle')) {
-        $('#emoji-menu-toggle').classList.toggle('active', state.tool === 'emoji' || effectiveTool === 'emoji');
+    // В мультивыделении группа эмодзи скрыта — каталог не синхронизируется.
+    if (!selectionMode) {
+        const emojiPreview = $('#emoji-current-preview');
+        if (emojiPreview) renderEmojiVisual(emojiPreview, state.emojiChar || '😀');
+        const emojiSizeInput = $('#object-emoji-size');
+        if (emojiSizeInput && document.activeElement !== emojiSizeInput) {
+            emojiSizeInput.value = String(Math.round(Number(state.emojiSize) || 72));
+        }
+        $$('.emoji-choice').forEach(button => {
+            button.classList.toggle('active', button.dataset.emoji === state.emojiChar);
+        });
+        if ($('#emoji-menu-toggle')) {
+            $('#emoji-menu-toggle').classList.toggle('active', state.tool === 'emoji' || effectiveTool === 'emoji');
+        }
     }
 
     if (state.selectMode) {
@@ -22579,10 +23711,6 @@ function updatePanels() {
             videoPlayButton.textContent = isInlineVideoActive(selected.id) ? '■ Остановить видео' : '▶ Воспроизвести видео';
         }
     }
-    if (selected && document.activeElement !== $('#selected-rotation') && $('#selected-rotation')) {
-        $('#selected-rotation').value = String(Math.round(((selected.rotation || 0) * 180) / Math.PI));
-    }
-
     // Стан графіка синхронізуємо незалежно від панелі інспектора:
     // у поточному інтерфейсі графік редагується верхньою панеллю.
     if (selected?.type === 'graph' && hasSingleSelection) {
@@ -22775,6 +23903,9 @@ function updatePanels() {
     }
 
     if ($('#delete-object')) $('#delete-object').disabled = state.selectedIds.size === 0;
+    // Група спільних параметрів мультивыделения (ТЗ §3.7) — синхронизируется
+    // последней: она переопределяет общее состояние поповеров из значений выделения.
+    updateSelectionCommonToolbar();
     updateCanvasCursor();
     updateStatus();
 }
@@ -22790,16 +23921,31 @@ function updateStatus() {
 }
 
 if ($('#delete-object')) $('#delete-object').addEventListener('click', deleteSelection);
-if ($('#selected-rotation')) {
-    $('#selected-rotation').addEventListener('change', event => {
-        const selected = findSelectedObject()?.object;
-        if (!selected) return;
-        const degrees = Math.max(-360, Math.min(360, Number(event.target.value) || 0));
-        remember();
-        selected.rotation = degrees * Math.PI / 180;
-        event.target.value = String(degrees);
-        redraw();
+// Поле «Угол» (ТЗ §3.6.3): подтверждение по Enter/потере фокуса, Esc отменяет
+// ввод, стрелки — шаг ±1° с циклическим переходом 359 → 0 и 0 → 359.
+if ($('#selection-angle-input')) {
+    const angleInput = $('#selection-angle-input');
+    angleInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+            commitSelectionAngleInput();
+            return;
+        }
+        if (event.key === 'Escape') {
+            const angleState = selectionAngleState();
+            angleInput.value = angleState.visible && !angleState.mixed ? String(angleState.degrees) : '';
+            return;
+        }
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault();
+            const trimmed = String(angleInput.value).trim();
+            const current = trimmed ? Number(trimmed) : NaN;
+            const angleState = selectionAngleState();
+            const base = Number.isFinite(current) ? current : (angleState.visible ? angleState.degrees : 0);
+            const step = event.key === 'ArrowUp' ? 1 : -1;
+            angleInput.value = String(((Math.round(base) + step) % 360 + 360) % 360);
+        }
     });
+    angleInput.addEventListener('change', commitSelectionAngleInput);
 }
 
 function deleteSelection() {
@@ -25895,6 +27041,9 @@ const paletteMatrix = [
 ];
 
 let activeColorTarget = null;
+/** Параметр контрола мультивыделения, для которого открыта палитра (ТЗ §3.7.6):
+ *  'color' | 'fill' | 'connector.animationColor'; null — обычные контролы. */
+let activeSelectionParam = null;
 let currentPaletteTab = 'standard';
 let favoritesEditMode = false;
 
@@ -26177,6 +27326,18 @@ function renderPaletteContent() {
             || state.connectorAnimationColor
             || state.stroke
             || '#000000';
+    }
+    // Палитра из контролов мультивыделения: галочка по общему значению выделения,
+    // в смешанном состоянии галочки нет (ТЗ §3.7.3).
+    if (activeSelectionParam) {
+        const reading = readCommonParameterValue(activeSelectionParam, selectionMultiObjects());
+        if (reading.mixed) {
+            activeColor = '';
+        } else if (activeSelectionParam === 'fill') {
+            activeColor = reading.value && reading.value.enabled ? (reading.value.color || 'transparent') : 'transparent';
+        } else {
+            activeColor = reading.value || 'transparent';
+        }
     }
 
     const isLightColor = (c) => ['#ffffff', '#fff', 'transparent', '#f1f5f9', '#f8fafc'].includes(c?.toLowerCase());
@@ -26510,8 +27671,18 @@ function openPalette(targetType, triggerElement) {
 
 // Расширенная обработка выбора цвета из палитры
 function applyColorSelection(color) {
-    const popover = $('#color-palette-popover'); 
+    const popover = $('#color-palette-popover');
     if (popover) popover.hidden = true;
+    // Контрол мультивыделения: значение уходит через реестр во все
+    // незаблокированные выделенные объекты; state.* и toolSettings не меняются
+    // (решение Q4, ТЗ §3.7.6). 'transparent' для заливки — выключение,
+    // для цвета маркера коннектора — null (адаптеры реестра).
+    if (activeSelectionParam) {
+        const param = activeSelectionParam;
+        activeSelectionParam = null;
+        applyCommonParameter(param, color, selectionMultiObjects());
+        return;
+    }
     // Крупное выделение лежит в кеше: цвет/заливка меняют пиксели, значит
     // нужно пометить его область (см. invalidateSelectionCacheRects).
     // Вторичный цвет — только состояние инструмента, объекты не трогает.
@@ -26550,10 +27721,16 @@ function applyColorSelection(color) {
             btn.style.backgroundColor = isTransparent ? 'transparent' : color;
         });
 
+        // История пишется один раз и только если цвет реально изменится (Д8).
+        const nextStroke = isTransparent ? '#000000' : color;
+        const strokeTargets = [...state.selectedIds]
+            .map(id => findObjectById(id)?.object)
+            .filter(Boolean);
+        if (strokeTargets.some(object => !selectionColorEqual(object.color, nextStroke))) remember();
         for (const id of state.selectedIds) {
             const entry = findObjectById(id);
             if (entry) {
-                entry.object.color = isTransparent ? '#000000' : color;
+                entry.object.color = nextStroke;
             }
         }
         updatePanels();
@@ -26562,16 +27739,23 @@ function applyColorSelection(color) {
         state.fill = isTransparent ? '#000000' : color;
         state.fillEnabled = !isTransparent;
 
-        $$('#fill-color-btn, .fill-color-preview').forEach(btn => { 
-            btn.style.backgroundColor = isTransparent ? 'transparent' : color; 
+        $$('#fill-color-btn, .fill-color-preview').forEach(btn => {
+            btn.style.backgroundColor = isTransparent ? 'transparent' : color;
             // Без заливки индикатор показывает шахматку, со заливкой — ровный цвет.
             btn.style.backgroundImage = isTransparent ? '' : 'none';
         });
 
+        // История пишется один раз и только если заливка реально изменится (Д8).
+        const nextFillColor = isTransparent ? '#000000' : color;
+        const fillTargets = [...state.selectedIds]
+            .map(id => findObjectById(id)?.object)
+            .filter(Boolean);
+        if (fillTargets.some(object => Boolean(object.fill) !== !isTransparent
+            || !selectionColorEqual(object.fillColor, nextFillColor))) remember();
         for (const id of state.selectedIds) {
             const entry = findObjectById(id);
             if (entry) {
-                entry.object.fillColor = isTransparent ? '#000000' : color;
+                entry.object.fillColor = nextFillColor;
                 entry.object.fill = !isTransparent;
             }
         }
@@ -26583,12 +27767,13 @@ function applyColorSelection(color) {
             btn.style.backgroundColor = color;
         });
 
-        for (const id of state.selectedIds) {
-            const entry = findObjectById(id);
-            if (entry && entry.object.type === 'text') {
-                remember();
-                entry.object.color = color;
-            }
+        // История пишется один раз на правку и только при реальном изменении (Д8).
+        const textTargets = [...state.selectedIds]
+            .map(id => findObjectById(id)?.object)
+            .filter(object => object && object.type === 'text');
+        if (textTargets.some(object => !selectionColorEqual(object.color, color))) remember();
+        for (const object of textTargets) {
+            object.color = color;
         }
         updatePanels();
         redraw();
@@ -26680,9 +27865,19 @@ $$('.toolbar-color-swap').forEach(button => button.addEventListener('click', eve
 }));
 
 document.addEventListener('click', (e) => {
-    const colorBtn = e.target.closest('#pen-color-btn, #line-color-btn, #stroke-color-btn, #fill-color-btn, #text-color-btn, #text-fill-color-btn, #object-text-color, #graph-stroke-color-btn, #graph-fill-color-btn, #graph-fn-color-btn, #connector-animation-color, [data-color-target], .color-dropdown-trigger, [id*="color-btn"]');
+    const colorBtn = e.target.closest('#pen-color-btn, #line-color-btn, #stroke-color-btn, #fill-color-btn, #text-color-btn, #text-fill-color-btn, #object-text-color, #graph-stroke-color-btn, #graph-fill-color-btn, #graph-fn-color-btn, #connector-animation-color, #selection-color-btn, #selection-fill-btn, #selection-connector-animation-color, [data-color-target], .color-dropdown-trigger, [id*="color-btn"]');
     if (colorBtn) {
         e.stopPropagation();
+        // Контролы мультивыделения: палитра маршрутизируется через
+        // applyCommonParameter (ТЗ §3.7.6), state.* не меняется.
+        if (colorBtn.id === 'selection-color-btn' || colorBtn.id === 'selection-fill-btn' || colorBtn.id === 'selection-connector-animation-color') {
+            activeSelectionParam = colorBtn.id === 'selection-color-btn' ? 'color'
+                : colorBtn.id === 'selection-fill-btn' ? 'fill'
+                    : 'connector.animationColor';
+            openPalette('selection-common', colorBtn);
+            return;
+        }
+        activeSelectionParam = null;
         let target = colorBtn.dataset.colorTarget || 'stroke';
         if (colorBtn.id === 'line-color-btn') target = 'line';
         if (colorBtn.id === 'fill-color-btn' || colorBtn.classList.contains('fill-trigger')) target = 'fill';
@@ -26699,6 +27894,8 @@ document.addEventListener('click', (e) => {
     if (!e.target.closest('#color-palette-popover')) {
         const popover = $('#color-palette-popover');
         if (popover) popover.hidden = true;
+        // Палитра закрыта без выбора — маршрутизация контрола мультивыделения сброшена.
+        activeSelectionParam = null;
     }
 });
 
@@ -26798,15 +27995,24 @@ document.addEventListener('DOMContentLoaded', () => {
     setupLineStyleTrigger($('#line-style-trigger-2'));
     setupLineStyleTrigger($('#line-style-trigger-3'));
     setupLineStyleTrigger($('#line-style-trigger-4'));
+    setupLineStyleTrigger($('#selection-style-trigger'));
 
     $$('.line-style-option').forEach(option => {
         option.addEventListener('click', (e) => {
             e.stopPropagation();
             const style = option.dataset.style;
-            state.lineStyle = style;
             $$('.line-style-option').forEach(opt => opt.classList.remove('active'));
             option.classList.add('active');
-            
+
+            // Мультивыделение: реестр пишет во все незаблокированные объекты;
+            // state.lineStyle и toolSettings не меняются (решение Q4, ТЗ §3.7.6).
+            if (selectionCommonModeActive()) {
+                if (lineStylePopover) lineStylePopover.hidden = true;
+                applyCommonParameter('lineStyle', style, selectionMultiObjects());
+                return;
+            }
+
+            state.lineStyle = style;
             const svgElement = option.querySelector('svg');
             if (svgElement && activeLineTriggerElement) {
                 const clonedSvg = svgElement.cloneNode(true);
@@ -26815,10 +28021,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 clonedSvg.querySelectorAll('path').forEach(p => p.setAttribute('stroke', 'currentColor'));
                 activeLineTriggerElement.replaceChildren(clonedSvg);
             }
-            
+
             if (lineStylePopover) lineStylePopover.hidden = true;
 
             invalidateSelectionCacheRects();
+            // История пишется один раз и только при реальном изменении (Д8).
+            const styleTargets = [...state.selectedIds]
+                .map(id => findObjectById(id)?.object)
+                .filter(Boolean);
+            if (styleTargets.some(object => !selectionStringEqual(object.style || 'solid', style))) remember();
             for (const id of state.selectedIds) {
                 const entry = findObjectById(id);
                 if (entry) entry.object.style = style;
@@ -26845,21 +28056,41 @@ document.addEventListener('DOMContentLoaded', () => {
             connectorCapPopover.style.top = `${rect.bottom + 6}px`;
             connectorCapPopover.style.zIndex = '99999';
             connectorCapPopover.hidden = !willShow;
+            // В мультивыделении подсветка — по общему значению (или ничего,
+            // если значения смешанные).
+            const capReading = selectionCommonModeActive()
+                ? readCommonParameterValue(target === 'end' ? 'connector.endCap' : 'connector.startCap', selectionMultiObjects())
+                : null;
             $$('.connector-cap-option').forEach(option => {
-                option.classList.toggle('active', option.dataset.cap === (target === 'end'
-                    ? (findSelectedObject()?.object?.endCap || state.connectorEndCap || 'arrow')
-                    : (findSelectedObject()?.object?.startCap || state.connectorStartCap || 'none')));
+                const isActive = capReading
+                    ? (!capReading.mixed && option.dataset.cap === capReading.value)
+                    : option.dataset.cap === (target === 'end'
+                        ? (findSelectedObject()?.object?.endCap || state.connectorEndCap || 'arrow')
+                        : (findSelectedObject()?.object?.startCap || state.connectorStartCap || 'none'));
+                option.classList.toggle('active', isActive);
             });
         });
     }
 
     setupConnectorCapTrigger($('#connector-start-cap'), 'start');
     setupConnectorCapTrigger($('#connector-end-cap'), 'end');
+    // Мультивыделение: те же триггеры и поповер наконечников, запись —
+    // через реестр во все выделенные коннекторы (см. .connector-cap-option).
+    setupConnectorCapTrigger($('#selection-connector-start-cap'), 'start');
+    setupConnectorCapTrigger($('#selection-connector-end-cap'), 'end');
 
     $$('.connector-cap-option').forEach(option => {
         option.addEventListener('click', (event) => {
             event.stopPropagation();
             const cap = option.dataset.cap;
+            // Мультивыделение: реестр пишет во все выделенные коннекторы,
+            // state.* не меняется (ТЗ §3.7.6).
+            if (selectionCommonModeActive()) {
+                const capParam = activeConnectorCapTarget === 'start' ? 'connector.startCap' : 'connector.endCap';
+                if (connectorCapPopover) connectorCapPopover.hidden = true;
+                applyCommonParameter(capParam, cap, selectionMultiObjects());
+                return;
+            }
             const selected = state.selectedIds.size === 1 ? findSelectedObject()?.object : null;
             if (selected?.type === 'connector') {
                 remember();
@@ -26878,12 +28109,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.addEventListener('pointerdown', event => {
         if (!connectorCapPopover || connectorCapPopover.hidden) return;
-        if (event.target.closest('#connector-cap-popover, #connector-start-cap, #connector-end-cap')) return;
+        if (event.target.closest('#connector-cap-popover, #connector-start-cap, #connector-end-cap, #selection-connector-start-cap, #selection-connector-end-cap')) return;
         connectorCapPopover.hidden = true;
     });
 
     $('#connector-swap-button')?.addEventListener('click', (event) => {
         event.stopPropagation();
+        // Мультивыделение: обмен направления у всех выделенных коннекторов
+        // (from ↔ to, включая привязки и waypoints), state.* не меняется.
+        if (selectionCommonModeActive()) {
+            applySelectionConnectorSwap(selectionMultiObjects());
+            return;
+        }
         const selected = state.selectedIds.size === 1 ? findSelectedObject()?.object : null;
         if (selected?.type === 'connector') {
             remember();
@@ -26915,6 +28152,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('#connector-label-toggle')?.addEventListener('change', (event) => {
         const enabled = event.target.checked;
+        // Мультивыделение: реестр пишет во все выделенные коннекторы.
+        if (selectionCommonModeActive()) {
+            applyCommonParameter('connector.labelEnabled', enabled, selectionMultiObjects());
+            return;
+        }
         state.connectorLabelEnabled = enabled;
         const selected = state.selectedIds.size === 1 ? findSelectedObject()?.object : null;
         persistConnectorSettings();
@@ -26936,6 +28178,11 @@ document.addEventListener('DOMContentLoaded', () => {
         button.addEventListener('click', (event) => {
             event.stopPropagation();
             const route = button.dataset.connectorRoute || 'smooth';
+            // Мультивыделение: реестр пишет во все выделенные коннекторы.
+            if (selectionCommonModeActive()) {
+                applyCommonParameter('connector.route', route, selectionMultiObjects());
+                return;
+            }
             state.connectorRoute = route;
             const selected = state.selectedIds.size === 1 ? findSelectedObject()?.object : null;
             if (selected?.type === 'connector') {
@@ -26951,6 +28198,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('#connector-animation-toggle')?.addEventListener('change', (event) => {
         const enabled = event.target.checked;
+        // Мультивыделение: реестр пишет во все выделенные коннекторы.
+        if (selectionCommonModeActive()) {
+            applyCommonParameter('connector.animated', enabled, selectionMultiObjects());
+            return;
+        }
         state.connectorAnimated = enabled;
         const selected = state.selectedIds.size === 1 ? findSelectedObject()?.object : null;
         if (selected?.type === 'connector') {
@@ -26971,6 +28223,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('#connector-animation-mode')?.addEventListener('change', (event) => {
         const mode = event.target.value === 'dashes' ? 'dashes' : 'marker';
+        // Мультивыделение: реестр пишет во все выделенные коннекторы.
+        if (selectionCommonModeActive()) {
+            applyCommonParameter('connector.animationMode', mode, selectionMultiObjects());
+            return;
+        }
         state.connectorAnimationMode = mode;
         const selected = state.selectedIds.size === 1 ? findSelectedObject()?.object : null;
         if (selected?.type === 'connector') {
@@ -26985,6 +28242,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('#connector-animation-marker')?.addEventListener('change', (event) => {
         const marker = event.target.value === 'dot' ? 'dot' : 'arrow';
+        // Мультивыделение: реестр пишет во все выделенные коннекторы.
+        if (selectionCommonModeActive()) {
+            applyCommonParameter('connector.animationMarker', marker, selectionMultiObjects());
+            return;
+        }
         state.connectorAnimationMarker = marker;
         const selected = state.selectedIds.size === 1 ? findSelectedObject()?.object : null;
         if (selected?.type === 'connector') {
@@ -26997,6 +28259,29 @@ document.addEventListener('DOMContentLoaded', () => {
         redraw();
     });
 
+    // Мультивыделение: контролы блока коннектора из #selection-common-group.
+    // Запись — через реестр во все выделенные коннекторы; state.* не меняется.
+    $('#selection-connector-swap')?.addEventListener('click', (event) => {
+        event.stopPropagation();
+        applySelectionConnectorSwap(selectionMultiObjects());
+    });
+
+    $('#selection-connector-label-toggle')?.addEventListener('change', (event) => {
+        applyCommonParameter('connector.labelEnabled', event.target.checked, selectionMultiObjects());
+    });
+
+    $('#selection-connector-animation-toggle')?.addEventListener('change', (event) => {
+        applyCommonParameter('connector.animated', event.target.checked, selectionMultiObjects());
+    });
+
+    $('#selection-connector-animation-mode')?.addEventListener('change', (event) => {
+        applyCommonParameter('connector.animationMode', event.target.value === 'dashes' ? 'dashes' : 'marker', selectionMultiObjects());
+    });
+
+    $('#selection-connector-animation-marker')?.addEventListener('change', (event) => {
+        applyCommonParameter('connector.animationMarker', event.target.value === 'dot' ? 'dot' : 'arrow', selectionMultiObjects());
+    });
+
     const thicknessPopover = $('#thickness-popover');
     const thicknessSteps = [1, 2, 3, 4, 5, 7, 10, 15, 20, 30, 50];
     const sliderWrap = $('#thickness-slider-wrap');
@@ -27006,6 +28291,20 @@ document.addEventListener('DOMContentLoaded', () => {
     function applyNewThickness(size, commit = true) {
         if (!thicknessSteps.includes(size)) {
             size = thicknessSteps.reduce((prev, curr) => Math.abs(curr - size) < Math.abs(prev - size) ? curr : prev);
+        }
+        // Мультивыделение: реестр пишет во все незаблокированные объекты;
+        // state.width и toolSettings не меняются (решение Q4, ТЗ §3.7.6).
+        if (selectionCommonModeActive()) {
+            applyCommonParameter('thickness', size, selectionMultiObjects());
+            const multiOptions = $$('.thickness-option');
+            const multiIndex = thicknessSteps.indexOf(size);
+            if (multiIndex !== -1 && thumb && sliderWrap && multiOptions[multiIndex]) {
+                const wrapRect = sliderWrap.getBoundingClientRect();
+                const optRect = multiOptions[multiIndex].getBoundingClientRect();
+                thumb.style.top = `${optRect.top + optRect.height / 2 - wrapRect.top}px`;
+            }
+            multiOptions.forEach(opt => opt.classList.toggle('active', Number(opt.dataset.size) === size));
+            return;
         }
         state.width = size;
         const options = $$('.thickness-option');
@@ -27045,7 +28344,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 thicknessPopover.hidden = !willShow;
 
                 if (!thicknessPopover.hidden) {
-                    applyNewThickness(state.width, false);
+                    // Триггер мультивыделения: при открытии не применяем
+                    // state.width ко всем выделенным, а подсвечиваем общее
+                    // значение (при смешанном — снимаем все .active).
+                    if (triggerElement.id === 'selection-thickness-trigger') {
+                        syncSelectionThicknessPopover();
+                    } else {
+                        applyNewThickness(state.width, false);
+                    }
                 }
             }
         });
@@ -27056,6 +28362,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupThicknessTrigger($('#thickness-trigger-line'));
     setupThicknessTrigger($('#thickness-trigger-shape'));
     setupThicknessTrigger($('#thickness-trigger-connector'));
+    setupThicknessTrigger($('#selection-thickness-trigger'));
 
     $$('.thickness-option').forEach(option => { option.addEventListener('click', (e) => { e.stopPropagation(); const size = Number(option.dataset.size); applyNewThickness(size); if (thicknessPopover) thicknessPopover.hidden = true; }); });
 
@@ -27428,6 +28735,250 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 });
+
+/* ============================================================
+   МУЛЬТЫВЫДЕЛЕНИЕ: обработчики контролов общих параметров
+   (ТЗ §3.7.6). Запись идёт через реестр applyCommonParameter:
+   remember() один раз и только при реальном изменении, только
+   незаблокированные цели, state.* и toolSettings не меняются
+   (решение Q4). Контролы живут в #selection-common-group.
+   ============================================================ */
+
+// Блок текста: шрифт, кегль, вирівнювання, ширина, інтервал, краї,
+// стиль, перенос — ті самі клампи/нормалізації, що й в одиночному UI.
+const selectionTextFontSelect = $('#selection-text-font');
+if (selectionTextFontSelect) {
+    selectionTextFontSelect.addEventListener('change', (event) => {
+        if (!selectionCommonModeActive()) return;
+        const objects = selectionMultiObjects();
+        if (applyCommonParameter('text.font', event.target.value, objects)) {
+            for (const object of objects) {
+                if (object.type === 'text' && !object.locked) fitTextObjectWidth(object);
+            }
+            redraw();
+        }
+    });
+}
+
+const selectionTextSizeInput = $('#selection-text-size');
+if (selectionTextSizeInput) {
+    selectionTextSizeInput.addEventListener('input', (event) => {
+        if (!selectionCommonModeActive()) return;
+        const newSize = Math.max(8, Math.min(240, Number(event.target.value) || 32));
+        const objects = selectionMultiObjects();
+        if (applyCommonParameter('text.size', newSize, objects)) {
+            for (const object of objects) {
+                if (object.type === 'text' && !object.locked) {
+                    snapTextToRuling(object); // базова лінія має лишитись на лінійці зошита
+                    fitTextObjectWidth(object);
+                }
+            }
+            redraw();
+        }
+    });
+}
+
+const selectionTextAlignSelect = $('#selection-text-align');
+if (selectionTextAlignSelect) {
+    selectionTextAlignSelect.addEventListener('change', (event) => {
+        if (!selectionCommonModeActive()) return;
+        applyCommonParameter('text.align', event.target.value, selectionMultiObjects());
+    });
+}
+
+const selectionTextAutoWidthToggle = $('#selection-text-auto-width');
+if (selectionTextAutoWidthToggle) {
+    selectionTextAutoWidthToggle.addEventListener('change', (event) => {
+        if (!selectionCommonModeActive()) return;
+        const objects = selectionMultiObjects();
+        if (applyCommonParameter('text.autoWidth', event.target.checked, objects)) {
+            for (const object of objects) {
+                if (object.type === 'text' && !object.locked) {
+                    if (object.autoWidth) {
+                        fitTextObjectToContent(object);
+                        object.height = 0; // ширина за текстом: висоту визначає вміст (ТЗ §3.7.6)
+                    }
+                    invalidateObjectBounds(object);
+                }
+            }
+            redraw();
+        }
+    });
+}
+
+// Міжрядковий інтервал: на «Косій»/«Лінійці» для рукописного тексту —
+// цілі рядки зошита, інакше — множник 0.6–3 (як в одиночному UI).
+const selectionTextLineHeightInput = $('#selection-text-line-height');
+if (selectionTextLineHeightInput) {
+    selectionTextLineHeightInput.addEventListener('input', (event) => {
+        if (!selectionCommonModeActive()) return;
+        const objects = selectionMultiObjects().filter(object => object.type === 'text' && !object.locked);
+        if (!objects.length) return;
+        if (objects.every(object => textUsesRuling(object))) {
+            const rows = Math.max(1, Math.min(3, Math.round(Number(event.target.value) || 1)));
+            if (applyCommonParameter('text.lineRows', rows, objects)) {
+                for (const object of objects) fitTextObjectWidth(object);
+                redraw();
+            }
+            return;
+        }
+        const value = Math.max(0.6, Math.min(3, Number(event.target.value) || 1));
+        if (applyCommonParameter('text.lineHeight', value, objects)) {
+            for (const object of objects) fitTextObjectWidth(object);
+            redraw();
+        }
+    });
+}
+
+const selectionTextCornersToggle = $('#selection-text-corners');
+if (selectionTextCornersToggle) {
+    selectionTextCornersToggle.addEventListener('change', (event) => {
+        if (!selectionCommonModeActive()) return;
+        applyCommonParameter('text.textCorners', event.target.checked ? 'rounded' : 'sharp', selectionMultiObjects());
+    });
+}
+
+// Рукописний / друкований стиль: стандарт режиму для кожного об'єкта
+// окремо (та сама логика, що й toggleHandwritingSelected, для всіх).
+const selectionTextHandwritingToggle = $('#selection-text-handwriting');
+if (selectionTextHandwritingToggle) {
+    selectionTextHandwritingToggle.addEventListener('change', (event) => {
+        if (!selectionCommonModeActive()) return;
+        const nextHandwriting = event.target.checked;
+        const objects = selectionMultiObjects().filter(object => object.type === 'text' && !object.locked);
+        if (!objects.some(object => Boolean(object.handwriting) !== nextHandwriting)) return;
+        remember();
+        for (const object of objects) {
+            object.handwriting = nextHandwriting;
+            const targetSize = nextHandwriting ? handwritingStandardSize() : TEXT_MODE_PRESETS.printed.size;
+            const previousSize = nextHandwriting ? TEXT_MODE_PRESETS.printed.size : TEXT_MODE_PRESETS.handwriting.size;
+            if (Math.abs(Number(object.size) - previousSize) < 0.01) object.size = targetSize;
+            const target = nextHandwriting ? TEXT_MODE_PRESETS.handwriting : TEXT_MODE_PRESETS.printed;
+            const previous = nextHandwriting ? TEXT_MODE_PRESETS.printed : TEXT_MODE_PRESETS.handwriting;
+            if ((Number(object.lineHeight) || 1) === previous.lineHeight) object.lineHeight = target.lineHeight;
+            if (nextHandwriting && !(Number(object.lineRows) >= 1)) object.lineRows = 1;
+            if (nextHandwriting) snapTextToRuling(object);
+            fitTextObjectWidth(object);
+        }
+        invalidateSelectionCacheRects();
+        updatePanels();
+        redraw();
+        scheduleBoardSave();
+    });
+}
+
+const selectionTextHyphenateToggle = $('#selection-text-hyphenate');
+if (selectionTextHyphenateToggle) {
+    selectionTextHyphenateToggle.addEventListener('change', (event) => {
+        if (!selectionCommonModeActive()) return;
+        const objects = selectionMultiObjects();
+        if (applyCommonParameter('text.hyphenate', event.target.checked, objects)) {
+            for (const object of objects) {
+                if (object.type === 'text' && !object.locked) fitTextObjectWidth(object);
+            }
+            redraw();
+        }
+    });
+}
+
+// Блок эмодзи: размер; глиф выбирается в каталоге (см. обработчик #emoji-catalog).
+const selectionEmojiSizeInput = $('#selection-emoji-size');
+if (selectionEmojiSizeInput) {
+    selectionEmojiSizeInput.addEventListener('input', (event) => {
+        if (!selectionCommonModeActive()) return;
+        applyCommonParameter('emoji.size', Number(event.target.value), selectionMultiObjects());
+    });
+}
+
+const selectionEmojiPreview = $('#selection-emoji-preview');
+if (selectionEmojiPreview) {
+    selectionEmojiPreview.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const menu = $('#emoji-menu');
+        if (!menu) return;
+        const opening = menu.hidden;
+        closeAllPopovers();
+        if (!opening) return;
+        menu.hidden = false;
+        positionEmojiFlyout(menu, selectionEmojiPreview);
+        selectionEmojiPreview.classList.add('active');
+        selectionEmojiPreview.setAttribute('aria-expanded', 'true');
+    });
+}
+
+// Блок графика: масштаб (цикли як #graph-scale-btn), відображення функції,
+// перемикачі одиничного кола.
+const selectionGraphUnitButton = $('#selection-graph-unit');
+if (selectionGraphUnitButton) {
+    selectionGraphUnitButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (!selectionCommonModeActive()) return;
+        const objects = selectionMultiObjects().filter(object => object.type === 'graph' && !object.locked);
+        if (!objects.length) return;
+        // У окружности unit — это радиус, поэтому шаги крупнее сетки плоскости.
+        const allUnitCircle = objects.every(object => object.mode === 'unit-circle');
+        const steps = allUnitCircle ? [80, 120, 160] : [16, 32, 48, 64];
+        const defaultUnit = allUnitCircle ? 160 : 32;
+        const reading = readCommonParameterValue('graph.unit', objects);
+        const currentUnit = reading.mixed ? defaultUnit : (Number(reading.value) || defaultUnit);
+        const knownIndex = steps.indexOf(currentUnit);
+        const nextIdx = knownIndex >= 0
+            ? (knownIndex + 1) % steps.length
+            : Math.max(0, steps.findIndex(step => step > currentUnit));
+        const nextUnit = steps[nextIdx] || steps[0];
+        if (!applyCommonParameter('graph.unit', nextUnit, objects)) return;
+        // Полотно растёт вместе с радиусом, чтобы подписи всегда помещались.
+        for (const object of objects) {
+            if (object.type !== 'graph' || object.mode !== 'unit-circle') continue;
+            const layout = window.UnitCircleLayout;
+            const side = layout
+                ? UnitCircleLayout.canvasSide(object.unit, unitCircleSettings(object))
+                : 2 * (object.unit + 86);
+            const centerX = object.x + object.width / 2;
+            const centerY = object.y + object.height / 2;
+            object.width = side;
+            object.height = side;
+            object.x = centerX - side / 2;
+            object.y = centerY - side / 2;
+        }
+        invalidateSelectionCacheRects();
+        redraw();
+    });
+}
+
+const selectionGraphShowExpression = $('#selection-graph-show-expression');
+if (selectionGraphShowExpression) {
+    selectionGraphShowExpression.addEventListener('change', (event) => {
+        if (!selectionCommonModeActive()) return;
+        applyCommonParameter('graph.showExpression', event.target.checked, selectionMultiObjects());
+    });
+}
+
+// Переключатели показа единичной окружности: после записи радиус
+// пересчитывается по реальным границам (как в одиночных тумблерах).
+$$('#selection-common-group input[data-param^="graph.uc."]').forEach(input => {
+    input.addEventListener('change', (event) => {
+        if (!selectionCommonModeActive()) return;
+        const objects = selectionMultiObjects();
+        if (!applyCommonParameter(input.dataset.param, event.target.checked, objects)) return;
+        for (const object of objects) {
+            if (object.type === 'graph' && object.mode === 'unit-circle' && !object.locked) {
+                object.unit = Math.round(unitCircleGeometry(object).radius);
+            }
+        }
+        invalidateSelectionCacheRects();
+        redraw();
+    });
+});
+
+// Центр круга: showCenter всем незаблокированным кругам выделения.
+const selectionCircleCenterToggle = $('#selection-circle-center-toggle');
+if (selectionCircleCenterToggle) {
+    selectionCircleCenterToggle.addEventListener('change', (event) => {
+        if (!selectionCommonModeActive()) return;
+        applyCommonParameter('circleCenter', event.target.checked, selectionMultiObjects());
+    });
+}
 
 // Подписи доступности у элементах, которые обход i18n пропускает (canvas,
 // contenteditable, поля с пользовательским текстом): переводим их отдельно.

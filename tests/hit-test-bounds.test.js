@@ -113,7 +113,11 @@ const EXPORTED = [
     'objectBounds', 'objectCenter', 'rotatePoint', 'toObjectSpace', 'unionWorldRects',
     'arcBounds', 'arcStartAngle', 'arcSweepRadians',
     'findObjectAt', 'objectHit', 'distanceToSegment', 'pointInPolygon',
-    'connectorBounds'
+    'connectorBounds',
+    // Модель ориентированных границ (ТЗ §3.2): хит-тест фильтрует по мировому
+    // AABB повёрнутого объекта, поэтому нужна вся цепочка OBB-помощников.
+    'objectWorldBounds', 'objectOrientedBounds', 'objectLocalBounds',
+    'frameCorners', 'normalizeAngleRad', 'solidMeshBounds'
 ];
 
 const constMatch = appSource.match(/const HIT_TEST_NO_STROKE_PAD = new Set\(\[[^\]]*\]\);/);

@@ -106,7 +106,7 @@ sandbox.textLayout = (object) => {
 const EXPORTED = [
     'textAutoWidth', 'textWidthAnchor', 'setTextObjectWidth', 'fitTextObjectToContent',
     'naturalTextWidth', 'textMinimumWidth', 'wrapTextLines', 'resizeTextObject',
-    'objectBounds', 'objectCenter', 'rotatePoint', 'toObjectSpace'
+    'objectBounds', 'objectCenter', 'objectLocalBounds', 'rotatePoint', 'toObjectSpace'
 ];
 const script = EXPORTED.map(extractFunction).join('\n\n');
 vm.runInContext(script + '\nthis.__api = { ' + EXPORTED.join(', ') + ' };', sandbox);

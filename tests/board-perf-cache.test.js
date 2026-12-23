@@ -94,13 +94,19 @@ const EXPORTED = [
     'selectionCacheMode', 'selectionInStaticCache', 'staticSelectionKey',
     'staticObjectCount', 'collectStaticObjects', 'invalidateSelectionCacheRects',
     'staticObjectHash', 'hashStaticValue', 'hashStaticNumber', 'hashStaticString',
-    'thinStrokePointsPass', 'invalidateObjectBounds', 'simplifyStrokePoints'
+    'thinStrokePointsPass', 'invalidateObjectBounds', 'strokeRenderRoute',
+    'smoothStrokePointsForRender', 'resampleStrokePointsForRender',
+    'strokeCornerAngle', 'brushPointPressure'
 ];
 
 const script = [
     extractConst('LARGE_SELECTION_CACHE_THRESHOLD'),
     extractConst('STATIC_HASH_MAX_DEPTH'),
     extractConst('STATIC_HASH_FRACTION_SCALE'),
+    extractConst('STROKE_MICRO_CORNER_ARM'),
+    extractConst('STROKE_RENDER_SPACING'),
+    // var (а не const): test читає marks з хоста через sandbox-вlasність.
+    extractConst('strokeRenderRouteMarks').replace('const ', 'var '),
     EXPORTED.map(extractFunction).join('\n\n')
 ].join('\n');
 vm.runInContext(script + '\nthis.__api = { ' + EXPORTED.join(', ') + ' };', sandbox);
@@ -227,8 +233,10 @@ test('source guard: виділені об’єкти малюються окре
         'триггер толщины линий подключён к общему поповеру');
     assert.ok(extractFunction('applyNewThickness').includes('invalidateSelectionCacheRects()'),
         'applyNewThickness должен помечать кеш выделения');
-    const colorAt = appSource.indexOf('function applyColorSelection(');
-    assert.ok(appSource.slice(colorAt, colorAt + 700).includes('invalidateSelectionCacheRects()'),
+    // тіло перевіряється повністю: ранні гілки (напр. маршрутизація
+    // контролів мультивыделения через applyCommonParameter) добавляють
+    // коментарі перед першим invalidateSelectionCacheRects().
+    assert.ok(extractFunction('applyColorSelection').includes('invalidateSelectionCacheRects()'),
         'applyColorSelection должен помечать кеш выделения');
 });
 
@@ -290,8 +298,8 @@ test('source guard: хеш больше не сериализует объект
 console.log('\nidle stroke thinning');
 
 function longStroke(id, count = 64, radius = 10) {
-    // Окружность: RDP реально убирает примерно половину точек (но не больше
-    // 3/4 — иначе simplifyStrokePoints вернёт исходный массив).
+    // Окружность: канонічний маршрут рендеру рівномірний (3 px), тому
+    // прорежування залишає значно менше точок, ніж вхідний массив.
     const points = [];
     for (let index = 0; index < count; index++) {
         const angle = (index / count) * Math.PI * 2;
@@ -337,11 +345,48 @@ test('лимит обрывает проход и просит продолже�
     assert.strictEqual(sandbox.simplifiedStrokeObjects.has(sandbox.state.layers[0].objects[2]), true);
 });
 
+test('прорежування зберігає канонічний маршрут: форма рендеру інваріантна', () => {
+    const stroke = longStroke('route1', 120);
+    const raw = stroke.points.map(point => ({ x: point.x, y: point.y, p: point.p }));
+    sandbox.state.layers = [{ id: 'l', visible: true, objects: [stroke] }];
+    sandbox.simplifiedStrokeObjects = new WeakSet();
+    sandbox.staticCacheIds = new Set(['route1']);
+    sandbox.staticCacheObjectBounds = new Map();
+    sandbox.dirtyRects.length = 0;
+
+    api.thinStrokePointsPass();
+    const route = stroke.points;
+    assert.ok(sandbox.strokeRenderRouteMarks.has(route), 'маршрут позначено для пропуску конвеєра');
+    assert.ok(route.length < 120, 'прорежування не зменшило обсяг даних: ' + route.length);
+    assert.ok(Math.abs(route[0].x - raw[0].x) < 1e-9 && Math.abs(route[0].y - raw[0].y) < 1e-9,
+        'початок маршруту зсунуто');
+    const lastRaw = raw[raw.length - 1];
+    const lastRoute = route[route.length - 1];
+    assert.ok(Math.abs(lastRoute.x - lastRaw.x) < 1e-9 && Math.abs(lastRoute.y - lastRaw.y) < 1e-9,
+        'кінець маршруту зсунуто');
+    // Ідемпотентність: повторний конвеєр майже не зсуває форму (інакше
+    // рендер після прорежування відрізнявся б від рендеру до нього).
+    const route2 = api.strokeRenderRoute(route);
+    let maxShift = 0;
+    for (let index = 0; index < route.length; index++) {
+        let best = Infinity;
+        for (let other = 0; other < route2.length; other++) {
+            const dx = route[index].x - route2[other].x;
+            const dy = route[index].y - route2[other].y;
+            best = Math.min(best, dx * dx + dy * dy);
+        }
+        maxShift = Math.max(maxShift, Math.sqrt(best));
+    }
+    assert.ok(maxShift < 0.6, 'повторний конвеєр зсуває форму на ' + maxShift);
+});
+
 test('source guard: прореживание в remember переиспользует общий проход', () => {
     const remember = extractFunction('remember');
     assert.ok(remember.includes('thinStrokePointsPass()'), 'remember должен звать общий проход');
     assert.ok(!/simplifyStrokePoints\(object\.points, 0\.15\)/.test(remember),
         'дублирующей копии прореживания в remember быть не должно');
+    assert.ok(extractFunction('thinStrokePointsPass').includes('strokeRenderRoute(object.points)'),
+        'прорежування має зберігати канонічний маршрут рендеру');
     const loadAt = appSource.indexOf('async function loadBoardImpl(');
     const thinAt = appSource.indexOf('scheduleIdleStrokeThinning();');
     assert.ok(loadAt > 0 && thinAt > loadAt, 'прореживание в простое ставится после загрузки доски');

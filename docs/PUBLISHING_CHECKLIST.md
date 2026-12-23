@@ -94,6 +94,18 @@ Status of each item before the first public push.
       same build-2 installer with `<!-- kallisto-version:1.2.1 -->` so
       installations of the original 1.2.1 (build 1) can update to the fixed
       1.2.1 in place; the bridge tag does not block a future real `v1.2.2`.
+- [x] Release `v1.2.2` published on 24.12.2026: multi-selection with an
+      oriented group frame, the «Rotation angle» field and common parameters
+      for the selection; stroke shape invariance across the zoom preview, the
+      exact cache and thinning (quantised-input smoothing, canonical render
+      route `strokeRenderRoute`); plus the 23.12 fixes (board view preview on
+      exit, per-board tool-settings policy, real n-th roots).
+      `Kallisto-Setup-1.2.2.exe` is 128 869 659 bytes, SHA-256
+      `6c63073fb9c6252b57493e51d5bbb156df05a811edf6e1cffa69ea566dcfef49`
+      (`dist/latest.yml` matches); all three assets were attached through the
+      GitHub upload endpoint (`tools/upload-release-asset.js`), and the tag
+      `v1.2.2` was created on the public mirror HEAD (8fa8fd0).
+      `kallistoBuild` was reset to 1 for the new version.
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no

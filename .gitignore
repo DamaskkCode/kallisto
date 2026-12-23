@@ -12,6 +12,7 @@
 # Производные и служебные каталоги
 /.codegraph/
 /.playwright-cli/
+/.opencode/
 /verification/
 
 # Прочее

@@ -3,7 +3,7 @@
  *
  * Публичная копия ведёт отдельную историю (английские сообщения, теги релизов),
  * поэтому вместо git-merge здесь простая зеркальная сверка файлов:
- *   1) обход дерева рабочей копии без .git/node_modules/dist/.codegraph/Folders;
+ *   1) обход дерева рабочей копии без .git/node_modules/dist/.codegraph/.opencode/Folders;
  *   2) сверка SHA-256: изменённые и новые файлы копируются;
  *   3) файлы, которых в рабочей копии уже нет, удаляются из публичной копии.
  *
@@ -22,7 +22,7 @@ const SRC = args[0] || 'F:\\Whiteboard';
 const DST = args[1] || 'F:\\Whiteboard-github';
 const APPLY = process.argv.includes('--apply');
 
-const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', '.codegraph', 'Folders', '.playwright-cli']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', '.codegraph', '.opencode', 'Folders', '.playwright-cli']);
 
 function walk(dir, base, out) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

@@ -68,6 +68,12 @@ function evaluateExplicit(source, x) {
     return mathContext.evaluateAst(parsed.ast, x);
 }
 
+const managerMathContext = vm.createContext({});
+vm.runInContext(
+    section(managerSource, 'function previewEvaluateAst', '/** Мини-версия marching squares'),
+    managerMathContext
+);
+
 console.log('1) Математика графиков:');
 test('log_{1/2} x вычисляется с дробным основанием', () => {
     assertClose(evaluateExplicit('y = log_{1/2} x', 4), -2);
@@ -435,6 +441,60 @@ test('\\frac{1}{x} = 0.25 при x = 4', () => {
 });
 test('\\sqrt[3]{x} = 2 при x = 8', () => {
     assertClose(evaluateExplicit('y = \\sqrt[3]{x}', 8), 2);
+});
+test('\\sqrt[3]{x} = -2 при x = -8 (нечётная степень)', () => {
+    assertClose(evaluateExplicit('y = \\sqrt[3]{x}', -8), -2);
+    assertClose(evaluateExplicit('y = \\sqrt[3]{x}', -27), -3);
+});
+test('\\sqrt[3]{x+1} сохраняет знак при отрицательных x', () => {
+    assertClose(evaluateExplicit('y = \\sqrt[3]{x+1}', -9), -2);
+    assertClose(evaluateExplicit('y = \\sqrt[3]{x+1}', 7), 2);
+});
+test('\\sqrt[3]{-x} = -2 при x = 8', () => {
+    assertClose(evaluateExplicit('y = \\sqrt[3]{-x}', 8), -2);
+});
+test('\\sqrt[5]{x} = -2 при x = -32', () => {
+    assertClose(evaluateExplicit('y = \\sqrt[5]{x}', -32), -2);
+});
+test('\\sqrt[4]{x} считает положительные и не даёт отрицательные x', () => {
+    assertClose(evaluateExplicit('y = \\sqrt[4]{x}', 16), 2);
+    assert(!Number.isFinite(evaluateExplicit('y = \\sqrt[4]{x}', -16)),
+        'чётный корень из отрицательного числа должен быть NaN');
+});
+test('\\sqrt[2]{x} = 3 при x = 9 и NaN при x = -9', () => {
+    assertClose(evaluateExplicit('y = \\sqrt[2]{x}', 9), 3);
+    assert(!Number.isFinite(evaluateExplicit('y = \\sqrt[2]{x}', -9)),
+        'чётный корень из отрицательного числа должен быть NaN');
+});
+test('nthroot(n, x) вычисляется как корень n-й степени', () => {
+    assertClose(evaluateExplicit('y = nthroot(3, -8)', 0), -2);
+    assertClose(evaluateExplicit('y = nthroot(4, 16)', 0), 2);
+    assert(!Number.isFinite(evaluateExplicit('y = nthroot(4, -16)', 0)),
+        'чётный корень из отрицательного числа должен быть NaN');
+});
+test('nthroot требует ровно два аргумента', () => {
+    for (const formula of ['y = nthroot(3)', 'y = nthroot(3, x, 1)', 'y = nthroot x']) {
+        let error = null;
+        try { evaluateExplicit(formula, 8); } catch (caught) { error = caught; }
+        assert(error, 'ожидалась ошибка разбора: ' + formula);
+        assert(error.message.includes('два аргумента'), 'ожидалось сообщение об аргументах: ' + formula);
+    }
+});
+test('график \\sqrt[3]{x} строится по обе стороны оси Y', () => {
+    const parsed = mathContext.parseGraphFormula('y = \\sqrt[3]{x}');
+    const points = mathContext.graphSamples({ x: 0, y: 0, width: 640, height: 400, unit: 32 }, parsed.ast)
+        .filter(Boolean);
+    assert(points.some(point => point.x < 320), 'нет точек при отрицательных x');
+    assert(points.some(point => point.x > 320), 'нет точек при положительных x');
+});
+test('превью менеджера понимает nthroot для отрицательных x', () => {
+    const odd = mathContext.parseGraphFormula('y = \\sqrt[3]{x}');
+    assertClose(managerMathContext.previewEvaluateAst(odd.ast, -8), -2);
+    assertClose(managerMathContext.previewEvaluateAst(odd.ast, 8), 2);
+    const even = mathContext.parseGraphFormula('y = \\sqrt[4]{x}');
+    assertClose(managerMathContext.previewEvaluateAst(even.ast, 16), 2);
+    assert(Number.isNaN(managerMathContext.previewEvaluateAst(even.ast, -16)),
+        'превью: чётный корень из отрицательного числа должен быть NaN');
 });
 test('\\sqrt{x} = 3 при x = 9', () => {
     assertClose(evaluateExplicit('y = \\sqrt{x}', 9), 3);

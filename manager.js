@@ -1370,6 +1370,18 @@
         if (node.type === 'variable') return node.name === 'y' ? y : x;
         if (node.type === 'unary') return node.op === '-' ? -previewEvaluateAst(node.value, x, y) : previewEvaluateAst(node.value, x, y);
         if (node.type === 'function') {
+            if (node.name === 'nthroot') {
+                const args = node.arguments || [];
+                if (args.length !== 2) return NaN;
+                const n = Number(previewEvaluateAst(args[0], x, y));
+                const value = Number(previewEvaluateAst(args[1], x, y));
+                if (!Number.isFinite(n) || n === 0 || !Number.isFinite(value)) return NaN;
+                if (value < 0) {
+                    if (!Number.isInteger(n) || Math.abs(n % 2) !== 1) return NaN;
+                    return -Math.pow(-value, 1 / n);
+                }
+                return Math.pow(value, 1 / n);
+            }
             const value = previewEvaluateAst(node.argument, x, y);
             const functions = { sin: Math.sin, cos: Math.cos, tan: Math.tan, cot: x => Math.cos(x) / Math.sin(x), sec: x => 1 / Math.cos(x), csc: x => 1 / Math.sin(x), arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan, asin: Math.asin, acos: Math.acos, atan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, sqrt: Math.sqrt, abs: Math.abs, log: Math.log, ln: Math.log, lg: Math.log10, exp: Math.exp };
             return functions[node.name] ? functions[node.name](value) : NaN;

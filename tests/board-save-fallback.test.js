@@ -135,6 +135,7 @@ function loadApp(options) {
         boardSaveGeneration: 0,
         boardSavePromise: null,
         boardSavePromiseGeneration: -1,
+        persistedBoardViewKey: null,
         boardSaveTimer: null,
         boardSaveIdleId: null,
         saveStateRequest: 0,
@@ -170,6 +171,7 @@ function loadApp(options) {
         section(APP_SOURCE, 'function findBoardInStructure', 'function findBoardAndFolder'),
         section(APP_SOURCE, 'function findBoardAndFolder', 'function persistCurrentBoard'),
         section(APP_SOURCE, 'function persistCurrentBoard', '/** Название открытой доски'),
+        section(APP_SOURCE, 'function boardViewKey', 'function cancelScheduledBoardSave'),
         section(APP_SOURCE, 'function cancelScheduledBoardSave', 'function resetBoardSaveTracking'),
         section(APP_SOURCE, 'function resetBoardSaveTracking', '/** Отложенная запись текущей доски'),
         section(APP_SOURCE, 'function flushBoardSave', "window.addEventListener('pagehide'")
@@ -224,6 +226,40 @@ test('регресс: flushBoardSave не показывает «Сохране�
         'ложного «Сохранено» быть не должно, состояния: ' + app.saveStates.join(', '));
     assert(app.saveStates.indexOf('fallback') >= 0,
         'ожидалось состояние fallback, состояния: ' + app.saveStates.join(', '));
+});
+
+test('flushBoardSave записывает камеру и viewport, даже если содержимое не менялось', async () => {
+    const app = loadApp();
+    app.ctx.state.camera = { x: -120, y: 45, zoom: 1.75 };
+    app.ctx.persistedBoardViewKey = 'stale-view';
+    const saved = await app.ctx.flushBoardSave('test');
+    assert(saved === true, 'запись вида должна завершиться успешно');
+    const record = app.idb.get('board-1');
+    assert(record && record.data.camera, 'камера не записана в доску');
+    assert(record.data.camera.x === -120 && record.data.camera.y === 45
+        && record.data.camera.zoom === 1.75, 'записана не актуальная камера: ' + JSON.stringify(record.data.camera));
+    assert(record.data.viewport && record.data.viewport.width === 1200
+        && record.data.viewport.height === 800, 'viewport не записан: ' + JSON.stringify(record.data.viewport));
+    assert(app.ctx.persistedBoardViewKey === app.ctx.currentBoardViewKey(),
+        'ключ сохранённого вида не обновился');
+});
+
+test('flushBoardSave пропускает чистую доску с тем же видом', async () => {
+    const app = loadApp();
+    app.ctx.boardSaveRevision = 1;
+    app.ctx.persistedBoardRevision = 1;
+    app.ctx.persistedBoardViewKey = app.ctx.currentBoardViewKey();
+    const saved = await app.ctx.flushBoardSave('test');
+    assert(saved === true, 'flush должен вернуть true');
+    assert(app.saveLog.length === 0, 'чистая доска с тем же видом не должна перезаписываться');
+});
+
+test('кнопка возврата в менеджер ждёт завершения flushBoardSave', () => {
+    const start = APP_SOURCE.indexOf("document.querySelector('.back-to-manager')");
+    assert(start >= 0, 'обработчик .back-to-manager не найден');
+    const block = APP_SOURCE.slice(start, APP_SOURCE.indexOf('const contextMenu =', start));
+    assert(block.includes('async event'), 'обработчик возврата должен быть асинхронным');
+    assert(block.includes('await flushBoardSave('), 'возврат не дожидается сохранения вида');
 });
 
 test('регресс: чтение доски берёт более новую аварийную копию из localStorage', () => {

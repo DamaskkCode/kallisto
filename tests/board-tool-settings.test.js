@@ -2,9 +2,10 @@
  * Память настроек инструментов на каждую доску + обмен цветов в режиме выбора.
  *
  * Модель:
- *   - неколірні налаштування інструментів (ширина, шрифт, рукописний режим,
- *     розмір фігур, наконечники тощо) зберігаються в даних конкретної дошки
- *     (поле toolSettings) і повертаються при її відкритті;
+ *   - при повторному вході на дошку налаштування відновлюються вибірково:
+ *     кисть (pen) зберігає всі неколірні поля (включно з lineStyle),
+ *     лінія/полілінія/крива — лише lastTool, текст — лише textHandwriting;
+ *     решта інструментів (shape, connector, laser, emoji) — як раніше;
  *   - кольори в дошку не пишуться: перший колір задає тема полотна, другий
  *     відновлює applyStoredSecondaryColor();
  *   - стрілка обміну кольорів працює і в режимі «Вибору» з виділеним
@@ -194,6 +195,8 @@ function loadStoredToolSettings() {
         'let boardStoredToolSettingsPresent = false;',
         'const TOOL_SETTINGS_KEYS = (' + extractConst('TOOL_SETTINGS_KEYS') + ');',
         'const TOOL_SETTINGS_COLOR_FIELDS = (' + extractConst('TOOL_SETTINGS_COLOR_FIELDS') + ');',
+        'const BOARD_TOOL_SETTINGS_FIELDS = (' + extractConst('BOARD_TOOL_SETTINGS_FIELDS') + ');',
+        extractFunction('isBoardStoredToolField'),
         extractFunction('isLineTool'),
         extractFunction('applyStoredToolSettings'),
         'this.__api = { applyStoredToolSettings, isPresent: () => boardStoredToolSettingsPresent };'
@@ -248,12 +251,65 @@ function loadSnapshot() {
     vm.runInContext([
         'const TOOL_SETTINGS_KEYS = (' + extractConst('TOOL_SETTINGS_KEYS') + ');',
         'const TOOL_SETTINGS_COLOR_FIELDS = (' + extractConst('TOOL_SETTINGS_COLOR_FIELDS') + ');',
+        'const BOARD_TOOL_SETTINGS_FIELDS = (' + extractConst('BOARD_TOOL_SETTINGS_FIELDS') + ');',
+        extractFunction('isBoardStoredToolField'),
         extractFunction('getToolSettingsKey'),
         extractFunction('getCurrentToolSettings'),
         extractFunction('syncCurrentToolSettings'),
         extractFunction('boardToolSettingsSnapshot')
     ].join('\n\n'), context);
     return { state, api: sandbox };
+}
+
+// ---------- Песочница для resetToolSettingsOnBoardEntry ----------
+
+function loadBoardEntryReset() {
+    const calls = [];
+    const state = {
+        tool: 'text',
+        lastLineTool: 'curve',
+        penAssist: 'shapes',
+        stroke: '#000000',
+        fill: '#000000',
+        fillEnabled: false,
+        secondaryColor: '#d83200',
+        toolSettings: {
+            pen: { stroke: '#000000', secondaryColor: '#d83200', width: 9, lineStyle: 'wavy', brushType: 'marker' },
+            line: { stroke: '#000000', secondaryColor: '#d83200', width: 7, lineStyle: 'dashed', lastTool: 'curve' },
+            text: { stroke: '#000000', textHandwriting: true, textSize: 48, textLineHeight: 1.5, textCorners: 'round', textFill: '#ffffff' },
+            shape: { shapeSize: 120, stroke: '#000000' }
+        }
+    };
+    const sandbox = {
+        state,
+        calls,
+        console,
+        shapeTools: new Set(['rectangle', 'circle']),
+        solidTools: new Set(['cube']),
+        defaultBoardInk: () => '#000000',
+        defaultBoardSecondary: () => '#d83200',
+        isNeutralBoardColor: (color) => ['#000000', '#ffffff', '#fff', '#000'].includes(String(color || '').toLowerCase()),
+        persistToolSettings: () => calls.push('persist'),
+        updateLineToolButton: () => calls.push('lineButton')
+    };
+    const context = vm.createContext(sandbox);
+    vm.runInContext([
+        'let boardStoredToolSettingsPresent = true;',
+        'const TWO_COLOR_TOOL_KEYS = (' + extractConst('TWO_COLOR_TOOL_KEYS') + ');',
+        'const DEFAULT_SECONDARY_TOOL_COLOR = (' + extractConst('DEFAULT_SECONDARY_TOOL_COLOR') + ');',
+        'const TOOL_SETTINGS_KEYS = (' + extractConst('TOOL_SETTINGS_KEYS') + ');',
+        'const TOOL_SETTINGS_COLOR_FIELDS = (' + extractConst('TOOL_SETTINGS_COLOR_FIELDS') + ');',
+        'const BOARD_TOOL_SETTINGS_FIELDS = (' + extractConst('BOARD_TOOL_SETTINGS_FIELDS') + ');',
+        extractFunction('isBoardStoredToolField'),
+        extractFunction('isLineTool'),
+        extractFunction('normalizeLineTool'),
+        extractFunction('getToolSettingsKey'),
+        extractFunction('getDefaultToolSettings'),
+        extractFunction('applyToolSettingsToState'),
+        extractFunction('resetToolSettingsOnBoardEntry'),
+        'this.__api = { resetToolSettingsOnBoardEntry, setPresent: value => { boardStoredToolSettingsPresent = value; } };'
+    ].join('\n\n'), context);
+    return { state, calls, api: sandbox.__api };
 }
 
 console.log('Обмен цветов (swapActiveColors):');
@@ -298,22 +354,28 @@ test('прямой инструмент «Лінія» обменивает цв
 
 console.log('\nНастройки инструментов на доску:');
 
-test('applyStoredToolSettings переносит неколірні поля и не трогает цвета', () => {
+test('applyStoredToolSettings переносит только разрешённые поля и не трогает цвета', () => {
     const runtime = loadStoredToolSettings();
     runtime.api.applyStoredToolSettings({
         toolSettings: {
-            text: { textHandwriting: true, textSize: 48, stroke: '#ff0000', secondaryColor: '#00ff00' },
-            line: { width: 7, lastTool: 'curve' }
+            pen: { width: 9, lineStyle: 'wavy', stroke: '#ff0000', secondaryColor: '#00ff00' },
+            text: { textHandwriting: true, textSize: 48, textLineHeight: 1.5, stroke: '#ff0000', secondaryColor: '#00ff00' },
+            line: { width: 7, lineStyle: 'dashed', lastTool: 'curve' }
         }
     });
     const ts = runtime.state.toolSettings;
     assert(ts.text.textHandwriting === true, 'textHandwriting не перенесён');
-    assert(ts.text.textSize === 48, 'textSize не перенесён');
+    assert(!('textSize' in ts.text), 'textSize не должен переноситься на доску');
+    assert(!('textLineHeight' in ts.text), 'textLineHeight не должен переноситься на доску');
     assert(ts.text.stroke === '#123456', 'чужой первый цвет перезаписал цвет');
     assert(ts.text.secondaryColor === '#abcdef', 'чужой второй цвет перезаписал цвет');
-    assert(ts.line.width === 7, 'ширина линии не перенесена');
+    assert(ts.line.lastTool === 'curve', 'lastTool линии не перенесён');
+    assert(!('width' in ts.line), 'ширина линии не должна переноситься на доску');
+    assert(!('lineStyle' in ts.line), 'штрих линии не должен переноситься на доску');
     assert(ts.line.secondaryColor === '#d83200', 'второй цвет линии перезаписан');
-    assert(!('width' in ts.pen), 'настройки отсутствующего в доске инструмента просочились');
+    assert(ts.pen.width === 9, 'ширина кисти не перенесена');
+    assert(ts.pen.lineStyle === 'wavy', 'штрих кисти не перенесён');
+    assert(ts.pen.stroke === '#000000', 'чужой цвет кисти перезаписал цвет');
     assert(runtime.state.lastLineTool === 'curve', 'lastLineTool не восстановлен');
     assert(runtime.api.isPresent() === true, 'флаг наличия настроек доски не выставлен');
     assert(runtime.calls.includes('applyState'), 'настройки не применены к state');
@@ -329,16 +391,52 @@ test('applyStoredToolSettings без поля toolSettings оставляет с
 
 test('boardToolSettingsSnapshot синхронизирует текущий инструмент и вырезает цвета', () => {
     const runtime = loadSnapshot();
+    runtime.state.toolSettings.pen = { width: 5, lineStyle: 'wavy', brushType: 'marker', stroke: '#000000' };
+    runtime.state.toolSettings.line = { width: 7, lineStyle: 'dashed', lastTool: 'curve', stroke: '#000000' };
     const snapshot = runtime.api.boardToolSettingsSnapshot();
     assert(snapshot.text.textHandwriting === true, 'текущий textHandwriting не попал в снимок');
-    assert(snapshot.text.textSize === 48, 'текущий textSize не попал в снимок');
+    assert(!('textSize' in snapshot.text), 'textSize не должен попадать в снимок доски');
+    assert(snapshot.pen.width === 5, 'ширина кисти не попала в снимок');
+    assert(snapshot.pen.lineStyle === 'wavy', 'штрих кисти не попал в снимок');
+    assert(snapshot.pen.brushType === 'marker', 'тип кисти не попал в снимок');
+    assert(snapshot.line.lastTool === 'curve', 'lastTool линии не попал в снимок');
+    assert(!('width' in snapshot.line) && !('lineStyle' in snapshot.line),
+        'ширина/штрих линии не должны попадать в снимок доски');
     const colorFields = ['stroke', 'secondaryColor', 'fill', 'fillEnabled', 'textFill', 'textFillEnabled', 'connectorAnimationColor'];
     for (const [key, settings] of Object.entries(snapshot)) {
         for (const field of colorFields) {
             assert(!(field in settings), `поле цвета ${field} попало в снимок (${key})`);
         }
     }
-    assert(snapshot.text.lineStyle === 'solid', 'неколірні поля потеряны');
+});
+
+test('resetToolSettingsOnBoardEntry: кисть хранит штрих, линия и текст сбрасываются к дефолтам', () => {
+    const runtime = loadBoardEntryReset();
+    runtime.api.resetToolSettingsOnBoardEntry();
+    const ts = runtime.state.toolSettings;
+    assert(ts.pen.width === 9 && ts.pen.lineStyle === 'wavy' && ts.pen.brushType === 'marker',
+        'настройки кисти потеряны: ' + JSON.stringify(ts.pen));
+    assert(ts.line.width === 3 && ts.line.lineStyle === 'solid',
+        'настройки линии не сброшены к дефолтам: ' + JSON.stringify(ts.line));
+    assert(ts.line.lastTool === 'curve', 'выбранный инструмент группы линий потерян: ' + ts.line.lastTool);
+    assert(ts.text.textHandwriting === true, 'рукописный режим текста не сохранён');
+    assert(ts.text.textSize === 32 && ts.text.textLineHeight === 1 && ts.text.textCorners === 'sharp',
+        'остальные настройки текста не сброшены: ' + JSON.stringify(ts.text));
+    assert(ts.shape.shapeSize === 120, 'настройки фигур не должны меняться');
+    assert(runtime.state.textHandwriting === true, 'textHandwriting не применён к активному тексту');
+    assert(runtime.state.textSize === 32, 'textSize активного текста не сброшен');
+    assert(runtime.calls.includes('persist') && runtime.calls.includes('lineButton'),
+        'reset не обновляет сохранение/кнопку линий');
+});
+
+test('resetToolSettingsOnBoardEntry: старая доска без toolSettings начинает с дефолтов', () => {
+    const runtime = loadBoardEntryReset();
+    runtime.api.setPresent(false);
+    runtime.api.resetToolSettingsOnBoardEntry();
+    const ts = runtime.state.toolSettings;
+    assert(ts.pen.width === 3 && ts.pen.lineStyle === 'solid', 'кисть не сброшена к дефолтам');
+    assert(ts.text.textHandwriting === false && ts.text.textSize === 32, 'текст не сброшен к дефолтам');
+    assert(runtime.state.textHandwriting === false, 'активный текст сохранил рукописный режим старой доски');
 });
 
 test('настройки инструментов пишутся в четыре сериализатора и восстанавливаются на четырёх путях', () => {
@@ -355,7 +453,7 @@ test('настройки инструментов пишутся в четыре
 test('вход на доску сохраняет настройки доски, а старым доскам даёт дефолты', () => {
     const resetBlock = section('function resetToolSettingsOnBoardEntry(', 'function syncCurrentToolSettings(');
     assert(resetBlock.includes('boardStoredToolSettingsPresent'), 'reset не учитывает наличие настроек доски');
-    assert(resetBlock.includes('TOOL_SETTINGS_COLOR_FIELDS'), 'reset не отделяет цвета');
+    assert(resetBlock.includes('isBoardStoredToolField'), 'reset не фильтрует поля по политике');
     assert(resetBlock.includes('defaults.lastTool = lastLineTool'), 'reset не переносит lastTool');
     assert(resetBlock.includes('state.lastLineTool = lastLineTool'), 'reset не сохраняет lastLineTool');
 });

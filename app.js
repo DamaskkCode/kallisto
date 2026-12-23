@@ -1997,6 +1997,23 @@ const TOOL_SETTINGS_KEYS = ['pen', 'line', 'shape', 'connector', 'laser', 'text'
  * окрема логіка другого кольору, тому в дошку вони не пишуться.
  */
 const TOOL_SETTINGS_COLOR_FIELDS = ['stroke', 'secondaryColor', 'fill', 'fillEnabled', 'textFill', 'textFillEnabled', 'connectorAnimationColor'];
+/**
+ * Поля, які переживають повторний вхід на дошку, за інструментами.
+ * Кисть (pen) зберігає всі неколірні поля (включно з lineStyle);
+ * у групи ліній — лише вибраний інструмент, у тексту — лише рукописний режим.
+ * Інструменти без обмеження (shape, connector, laser, emoji) зберігають усе.
+ */
+const BOARD_TOOL_SETTINGS_FIELDS = {
+    line: ['lastTool'],
+    text: ['textHandwriting']
+};
+
+/** Чи поле налаштувань інструмента зберігається в даних дошки. */
+function isBoardStoredToolField(key, field) {
+    if (TOOL_SETTINGS_COLOR_FIELDS.includes(field)) return false;
+    const allowed = BOARD_TOOL_SETTINGS_FIELDS[key];
+    return allowed ? allowed.includes(field) : true;
+}
 /** Чи мала поточна дошка власні налаштування інструментів (поле toolSettings). */
 let boardStoredToolSettingsPresent = false;
 
@@ -2027,7 +2044,7 @@ function resetToolSettingsOnBoardEntry() {
         // із toolSettings лише коли дошку відкрито з її збереженими даними.
         if (old && hasBoardSettings) {
             for (const field of Object.keys(old)) {
-                if (TOOL_SETTINGS_COLOR_FIELDS.includes(field)) continue;
+                if (!isBoardStoredToolField(key, field)) continue;
                 const value = old[field];
                 if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
                     defaults[field] = value;
@@ -2090,7 +2107,8 @@ function syncCurrentToolSettings() {
 
 /**
  * Налаштування інструментів для запису в дошку (без кольорів).
- * Кожна дошка зберігає свій рукописний режим, ширину, шрифт, наконечники тощо.
+ * Набір полів обмежений isBoardStoredToolField(): кисть зберігає всі
+ * неколірні поля, лінія — lastTool, текст — лише textHandwriting.
  */
 function boardToolSettingsSnapshot() {
     syncCurrentToolSettings();
@@ -2101,7 +2119,7 @@ function boardToolSettingsSnapshot() {
         if (!src || typeof src !== 'object') continue;
         const copy = {};
         for (const field of Object.keys(src)) {
-            if (TOOL_SETTINGS_COLOR_FIELDS.includes(field)) continue;
+            if (!isBoardStoredToolField(key, field)) continue;
             const value = src[field];
             if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
                 copy[field] = value;
@@ -2273,7 +2291,7 @@ function applyStoredToolSettings(data) {
         const src = stored[key];
         if (src && typeof src === 'object') {
             for (const field of Object.keys(src)) {
-                if (TOOL_SETTINGS_COLOR_FIELDS.includes(field)) continue;
+                if (!isBoardStoredToolField(key, field)) continue;
                 const value = src[field];
                 if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
                     next[field] = value;
@@ -2961,6 +2979,9 @@ let persistedBoardRevision = 0;
 let boardSaveGeneration = 0;
 let boardSavePromise = null;
 let boardSavePromiseGeneration = -1;
+// Ключ видимой области (камера + размер сцены), записанной в последний раз.
+// Нужен, чтобы панорамирование/масштаб попадали в превью менеджера при выходе.
+let persistedBoardViewKey = null;
 // Пока доска не загружена, сохранять нельзя: иначе beforeunload/pagehide
 // может записать пустое/старое состояние поверх ещё не прочитанной доски.
 let boardReady = false;
@@ -3146,6 +3167,7 @@ function startDraftSession() {
     updatePanels();
     resizeCanvas();
     redraw();
+    persistedBoardViewKey = currentBoardViewKey();
 }
 
 /**
@@ -3242,6 +3264,29 @@ function promoteDraftToBoard() {
     return board;
 }
 
+/** Ключ видимой области доски: камера и размер сцены. */
+function boardViewKey(camera, viewport) {
+    const cam = camera && typeof camera === 'object' ? camera : {};
+    const vp = viewport && typeof viewport === 'object' ? viewport : {};
+    const width = Number(vp.width) >= 100 ? Math.round(Number(vp.width)) : 0;
+    const height = Number(vp.height) >= 100 ? Math.round(Number(vp.height)) : 0;
+    return [
+        Number(cam.x) || 0,
+        Number(cam.y) || 0,
+        Number(cam.zoom) || 1,
+        width,
+        height
+    ].join('|');
+}
+
+/** Ключ текущей видимой области: то, что уйдёт в camera/viewport доски. */
+function currentBoardViewKey() {
+    const viewport = typeof stage !== 'undefined' && stage
+        ? { width: stage.clientWidth, height: stage.clientHeight }
+        : null;
+    return boardViewKey(state.camera, viewport);
+}
+
 /** Отменяет отложенный таймер и уже поставленный idle callback. */
 function cancelScheduledBoardSave() {
     if (boardSaveTimer) {
@@ -3261,6 +3306,7 @@ function resetBoardSaveTracking() {
     boardSaveGeneration++;
     boardSaveRevision = 0;
     persistedBoardRevision = 0;
+    persistedBoardViewKey = null;
     // Старый ответ записи не должен переключать индикатор новой доски.
     saveStateRequest++;
 }
@@ -3305,7 +3351,8 @@ function flushBoardSave(reason = 'manual') {
         return boardSavePromise;
     }
 
-    const initiallyClean = persistedBoardRevision >= boardSaveRevision;
+    const initiallyClean = persistedBoardRevision >= boardSaveRevision
+        && persistedBoardViewKey === currentBoardViewKey();
 
     let promise;
     promise = (async () => {
@@ -3318,7 +3365,8 @@ function flushBoardSave(reason = 'manual') {
                     await window.WBStorage.flushBoardWrites();
                 }
                 if (generation !== boardSaveGeneration) return true;
-                if (persistedBoardRevision >= boardSaveRevision) {
+                if (persistedBoardRevision >= boardSaveRevision
+                    && persistedBoardViewKey === currentBoardViewKey()) {
                     wbPerfLog('save flush skipped', {
                         reason,
                         persistedBoardRevision,
@@ -3329,8 +3377,12 @@ function flushBoardSave(reason = 'manual') {
             }
 
             while (generation === boardSaveGeneration
-                && persistedBoardRevision < boardSaveRevision) {
+                && (persistedBoardRevision < boardSaveRevision
+                    || persistedBoardViewKey !== currentBoardViewKey())) {
                 const targetRevision = boardSaveRevision;
+                // Вид запоминаем до записи: если камеру сдвинут во время
+                // сохранения, цикл ниже увидит новое отличие и повторит запись.
+                const targetViewKey = currentBoardViewKey();
                 const started = performance.now();
                 wbPerfLog('save start', {
                     reason,
@@ -3356,7 +3408,9 @@ function flushBoardSave(reason = 'manual') {
                 if (generation !== boardSaveGeneration) return true;
 
                 persistedBoardRevision = Math.max(persistedBoardRevision, targetRevision);
-                if (persistedBoardRevision === boardSaveRevision) {
+                persistedBoardViewKey = targetViewKey;
+                if (persistedBoardRevision === boardSaveRevision
+                    && persistedBoardViewKey === currentBoardViewKey()) {
                     // 'saved' — обычное сохранение; 'draft' — только черновик;
                     // 'fallback' — содержимое записано во временное хранилище,
                     // потому что база браузера недоступна.
@@ -10194,8 +10248,10 @@ function cleanLatex(latex) {
     }
     s = s.replace(/\\frac\s*([a-zA-Z0-9])\s*([a-zA-Z0-9])/g, '(($1)/($2))');
 
-    // 6. Корни \sqrt{x} -> sqrt(x) и \sqrt[n]{x} -> ((x)^(1/(n)))
-    s = s.replace(/\\sqrt\[([^\]]+)\]\{([^{}]+)\}/g, '(($2)^(1/($1)))');
+    // 6. Корни: \sqrt{x} -> sqrt(x), \sqrt[n]{x} -> nthroot(n, x).
+    // Степень 1/n в JS даёт NaN для отрицательных x при нечётном n,
+    // поэтому корень считает отдельная функция nthroot.
+    s = s.replace(/\\sqrt\[([^\]]+)\]\{([^{}]+)\}/g, 'nthroot(($1), ($2))');
     s = s.replace(/\\sqrt\{([^{}]+)\}/g, 'sqrt($1)');
 
     // 7. Убираем служебные скобки LaTeX \left( \right)
@@ -10228,7 +10284,7 @@ function cleanLatex(latex) {
 const GRAPH_FORMULA_FUNCTIONS = new Set([
     'sin', 'cos', 'tan', 'cot', 'sec', 'csc',
     'arcsin', 'arccos', 'arctan', 'asin', 'acos', 'atan',
-    'sinh', 'cosh', 'tanh', 'sqrt', 'abs', 'log', 'ln', 'lg', 'exp',
+    'sinh', 'cosh', 'tanh', 'sqrt', 'nthroot', 'abs', 'log', 'ln', 'lg', 'exp',
     'min', 'max'
 ]);
 
@@ -10302,6 +10358,8 @@ function parseExpression(source) {
                 if (!isGraphFunctionName(name)) fail('Функция {name}() не поддерживается.', { name });
                 if (name === 'min' || name === 'max') {
                     if (args.length < 2) fail('Функции {name}() нужны два аргумента.', { name });
+                } else if (name === 'nthroot') {
+                    if (args.length !== 2) fail('Функции {name}() нужны два аргумента.', { name });
                 } else if (args.length > 1) {
                     fail('Функция {name}() принимает один аргумент.', { name });
                 }
@@ -10349,6 +10407,7 @@ function parseExpression(source) {
 
     /** Функция без скобок и степень функции: sin^2 x = (sin x)^2. */
     function parseFunctionWithoutParentheses(name) {
+        if (name === 'nthroot') fail('Функции {name}() нужны два аргумента.', { name });
         if (tokens[index] === '^') {
             index++;
             const exponent = parsePower();
@@ -10393,6 +10452,22 @@ function parseExpression(source) {
     return ast;
 }
 
+/**
+ * Действительный корень n-й степени.
+ * Для нечётного целого n отрицательные значения сохраняют знак
+ * (кубический корень из -8 равен -2), для чётного n — NaN.
+ */
+function realNthRoot(value, degree) {
+    const n = Number(degree);
+    const x = Number(value);
+    if (!Number.isFinite(n) || n === 0 || !Number.isFinite(x)) return NaN;
+    if (x < 0) {
+        if (!Number.isInteger(n) || Math.abs(n % 2) !== 1) return NaN;
+        return -Math.pow(-x, 1 / n);
+    }
+    return Math.pow(x, 1 / n);
+}
+
 function evaluateAst(node, x, y) {
     if (node.type === 'number') return node.value;
     if (node.type === 'variable') return node.name === 'y' ? y : x;
@@ -10401,6 +10476,11 @@ function evaluateAst(node, x, y) {
         if (node.name === 'min' || node.name === 'max') {
             const values = (node.arguments || [node.argument]).map((argument) => evaluateAst(argument, x, y));
             return node.name === 'min' ? Math.min(...values) : Math.max(...values);
+        }
+        if (node.name === 'nthroot') {
+            const args = node.arguments || [];
+            if (args.length !== 2) return NaN;
+            return realNthRoot(evaluateAst(args[1], x, y), evaluateAst(args[0], x, y));
         }
         const value = evaluateAst(node.argument, x, y);
         const functions = { sin: Math.sin, cos: Math.cos, tan: Math.tan, cot: x => Math.cos(x) / Math.sin(x), sec: x => 1 / Math.cos(x), csc: x => 1 / Math.sin(x), arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan, asin: Math.asin, acos: Math.acos, atan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, sqrt: Math.sqrt, abs: Math.abs, log: Math.log, ln: Math.log, lg: Math.log10, exp: Math.exp };
@@ -24046,7 +24126,11 @@ async function loadBoardImpl(boardId) {
                     graphDataNeedsSave = true;
                 }
                 for (const fn of object.functions) {
-                    if (fn.ast || fn.implicit || !fn.expression) continue;
+                    if (!fn.expression) continue;
+                    // Старые AST корня строились как x^(1/n) и теряли
+                    // отрицательные x при нечётной степени — пересобираем.
+                    const needsRootRebuild = /\\sqrt\s*\[/.test(fn.expression);
+                    if (!needsRootRebuild && (fn.ast || fn.implicit)) continue;
                     try {
                         const parsed = parseGraphFormula(fn.expression);
                         if (parsed.implicit) {
@@ -24056,10 +24140,13 @@ async function loadBoardImpl(boardId) {
                             fn.ast = null;
                         } else {
                             fn.ast = parsed.ast;
+                            fn.implicit = false;
+                            fn.left = null;
+                            fn.right = null;
                         }
                         graphDataNeedsSave = true;
                     } catch (error) {
-                        fn.ast = null;
+                        if (!needsRootRebuild) fn.ast = null;
                     }
                 }
                 if (object.functions[0]?.ast) {
@@ -24134,6 +24221,11 @@ async function loadBoardImpl(boardId) {
     updatePanels();
     redraw();
 
+    // Если размер сцены или камера отличаются от записанных в доске,
+    // flush при выходе обновит camera/viewport для превью менеджера.
+    persistedBoardViewKey = boardData && boardData.camera
+        ? boardViewKey(boardData.camera, boardData.viewport)
+        : null;
     boardReady = true;
     hideDraftBanner();
     // Нормализация коннекторов/миграция могли запланировать запись ещё до
@@ -24220,12 +24312,18 @@ if (initialBoardId) {
 document.addEventListener('DOMContentLoaded', () => {
     const backBtn = document.querySelector('.back-to-manager');
     if (backBtn) {
-        backBtn.addEventListener('click', event => {
-            flushBoardSave();
+        backBtn.addEventListener('click', async event => {
+            event.preventDefault();
+            // Менеджер читає камеру й viewport из сохранённой доски, поэтому
+            // уходим только после завершения записи актуального вида.
+            try {
+                await flushBoardSave('back-to-manager');
+            } catch (error) {
+                console.error('[WB SAVE] Не удалось сохранить доску перед выходом', error);
+            }
             // Повертаємось туди, звідки відкрито дошку: в папку, якщо заходили з
             // папки, або на загальну сторінку «Все доски», якщо з початкової.
             const backFolder = localStorage.getItem('whiteboard-back-folder') || '';
-            event.preventDefault();
             window.location.href = backFolder
                 ? `manager.html?folder=${encodeURIComponent(backFolder)}`
                 : 'manager.html';

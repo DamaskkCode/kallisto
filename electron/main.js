@@ -1107,6 +1107,41 @@ function normalizePrintPageSize(value) {
     return name.length === 1 ? name : name.charAt(0) + name.slice(1).toLowerCase();
 }
 
+/** Одноразова GPU-діагностика при запуску: синхронно — стан фіч, асинхронно — повна інформація. */
+function logGpuDiagnostics() {
+  try {
+    paths.log(USER_DATA_DIR, `gpu featureStatus ${JSON.stringify(app.getGPUFeatureStatus())}`);
+  } catch (error) {
+    paths.log(USER_DATA_DIR, `gpu featureStatus error ${error && error.message ? error.message : error}`);
+  }
+
+  try {
+    app.getGPUInfo('complete').then(info => {
+      try {
+        const summary = {};
+        if (info && info.featureStatus) summary.featureStatus = info.featureStatus;
+        if (Array.isArray(info && info.gpuDevice)) {
+          summary.adapters = info.gpuDevice.map(device => ({
+            vendorId: device.vendorId,
+            deviceId: device.deviceId,
+            deviceString: device.deviceString,
+            driverVendor: device.driverVendor,
+            driverVersion: device.driverVersion
+          }));
+        }
+        if (info && info.auxAttributes) summary.auxAttributes = info.auxAttributes;
+        paths.log(USER_DATA_DIR, `gpu info ${JSON.stringify(summary)}`);
+      } catch (error) {
+        paths.log(USER_DATA_DIR, `gpu info error ${error && error.message ? error.message : error}`);
+      }
+    }).catch(error => {
+      paths.log(USER_DATA_DIR, `gpu info error ${error && error.message ? error.message : error}`);
+    });
+  } catch (error) {
+    paths.log(USER_DATA_DIR, `gpu info error ${error && error.message ? error.message : error}`);
+  }
+}
+
 // ==================== Запуск ====================
 
 if (!app.requestSingleInstanceLock()) {
@@ -1126,6 +1161,9 @@ if (!app.requestSingleInstanceLock()) {
     // Раскладка профиля на диске (Этап 2.3): profile/, backups/, logs/.
     paths.ensureProfileDirs(USER_DATA_DIR);
     paths.log(USER_DATA_DIR, `startup v${app.getVersion()} userData=${USER_DATA_DIR}`);
+
+    // Одноразова GPU-діагностика (неблокує createWindow).
+    logGpuDiagnostics();
 
     // Оформление системной рамки и полосы меню под тему доски — до создания окна,
     // чтобы при запуске не мелькала светлая полоса.

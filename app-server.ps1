@@ -82,15 +82,15 @@ function Get-ContentType([string]$path) {
     return 'application/octet-stream'
 }
 
-function Write-Response($stream, [string]$statusText, [string]$contentType, [byte[]]$body, [bool]$isHead, [string]$extraHeaders = '') {
+function Write-Response($stream, [string]$statusText, [string]$contentType, [byte[]]$body, [bool]$isHead, [string]$extraHeaders = '', [string]$cacheControl = 'no-store, max-age=0', [string]$connection = 'close') {
     $headers = "HTTP/1.1 $statusText`r`n" +
         "Content-Type: $contentType`r`n" +
         "Content-Length: $($body.Length)`r`n" +
-        "Cache-Control: no-store, max-age=0`r`n" +
+        "Cache-Control: $cacheControl`r`n" +
         "Referrer-Policy: strict-origin-when-cross-origin`r`n" +
         "X-Content-Type-Options: nosniff`r`n" +
         $extraHeaders +
-        "Connection: close`r`n`r`n"
+        "Connection: $connection`r`n`r`n"
 
     $headerBytes = [System.Text.Encoding]::ASCII.GetBytes($headers)
     $stream.Write($headerBytes, 0, $headerBytes.Length)
@@ -109,62 +109,149 @@ try {
 
             $stream = $client.GetStream()
             $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::ASCII, $false, 1024, $true)
-            $requestLine = $reader.ReadLine()
-            if ([string]::IsNullOrWhiteSpace($requestLine)) { continue }
 
-            # Заголовки читаем до пустой строки и больше не трогаем:
-            # Range-запросы приложению не нужны.
-            $line = $null
-            do {
-                $line = $reader.ReadLine()
-            } while ($null -ne $line -and $line -ne '')
+            # Keep-alive: в одному TCP-з'єднанні оброблюємо запити доти, доки
+            # клієнт не закрив з'єднання, не стався таймаут чи помилка.
+            # Сервер однопотічний, тому не чекаємо наступний запит довго:
+            # якщо в черзі вже є інше з'єднання або клієнт не надіслав запит
+            # за коротке вікно — закриваємо це (HTTP/1.1 це дозволяє).
+            $served = 0
+            while ($true) {
+                if ($served -gt 0) {
+                    $waitUntil = [System.Environment]::TickCount + 50
+                    while (-not $stream.DataAvailable -and -not $listener.Pending() -and
+                        [System.Environment]::TickCount -lt $waitUntil) {
+                        Start-Sleep -Milliseconds 2
+                    }
+                    if (-not $stream.DataAvailable) { break }
+                }
+                $requestLine = $reader.ReadLine()
+                if ([string]::IsNullOrWhiteSpace($requestLine)) {
+                    # $null/порожній рядок на початку запиту — клієнт закрив
+                    # з'єднання: виходимо з внутрішнього циклу.
+                    break
+                }
 
-            $parts = $requestLine -split ' '
-            if ($parts.Length -lt 2) { continue }
+                # Заголовки запиту збираємо в hashtable (ім'я — в нижньому
+                # регістрі, значення — Trim()): потрібні If-None-Match (304),
+                # Content-Length (тіло запиту) і Connection (keep-alive).
+                $requestHeaders = @{}
+                $line = $null
+                do {
+                    $line = $reader.ReadLine()
+                    if ($null -ne $line -and $line -ne '') {
+                        $colon = $line.IndexOf(':')
+                        if ($colon -gt 0) {
+                            $headerName = $line.Substring(0, $colon).Trim().ToLowerInvariant()
+                            $requestHeaders[$headerName] = $line.Substring($colon + 1).Trim()
+                        }
+                    }
+                } while ($null -ne $line -and $line -ne '')
 
-            $method = $parts[0].ToUpperInvariant()
-            $target = $parts[1]
-            $isHead = $method -eq 'HEAD'
+                $parts = $requestLine -split ' '
+                if ($parts.Length -lt 2) { break }
+                $served++
 
-            $path = ($target -split '\?')[0]
-            try { $path = [System.Uri]::UnescapeDataString($path) } catch { }
+                $method = $parts[0].ToUpperInvariant()
+                $target = $parts[1]
+                $isHead = $method -eq 'HEAD'
 
-            if ($path -eq '/health') {
-                $body = [System.Text.Encoding]::UTF8.GetBytes('ok')
-                Write-Response $stream '200 OK' 'text/plain; charset=utf-8' $body $isHead
-                continue
+                # HTTP/1.1 за замовчуванням тримає з'єднання відкритим; HTTP/1.0
+                # і явний «Connection: close» клієнта — закриваємо після відповіді.
+                $httpVersion = 'HTTP/1.0'
+                if ($requestLine -match 'HTTP/(\d\.\d)\s*$') { $httpVersion = 'HTTP/' + $Matches[1] }
+                $keepAlive = ($httpVersion -eq 'HTTP/1.1')
+                if ($keepAlive -and $requestHeaders.ContainsKey('connection') -and
+                    $requestHeaders['connection'] -match 'close') {
+                    $keepAlive = $false
+                }
+                $connectionHeader = 'close'
+                if ($keepAlive) { $connectionHeader = 'keep-alive' }
+
+                # Тіло запиту (POST): читаємо рівно стільки байтів, щоб поток
+                # стояв на початку наступного запиту. Читаємо через той самий
+                # StreamReader: у його буфері може вже бути частина тіла (або
+                # навіть наступний запит), тож читання через $stream пропустило
+                # б ці байти. ASCII-декодування порозрядно, тому кількість
+                # символів дорівнює кількості байтів.
+                if ($requestHeaders.ContainsKey('content-length')) {
+                    [int]$contentLength = 0
+                    if ([int]::TryParse($requestHeaders['content-length'], [ref]$contentLength) -and $contentLength -gt 0) {
+                        [char[]]$bodyChars = [char[]]::new($contentLength)
+                        $read = 0
+                        while ($read -lt $contentLength) {
+                            $got = $reader.Read($bodyChars, $read, $contentLength - $read)
+                            if ($got -le 0) { break }
+                            $read += $got
+                        }
+                    }
+                }
+
+                $path = ($target -split '\?')[0]
+                try { $path = [System.Uri]::UnescapeDataString($path) } catch { }
+
+                if ($path -eq '/health') {
+                    $body = [System.Text.Encoding]::UTF8.GetBytes('ok')
+                    Write-Response $stream '200 OK' 'text/plain; charset=utf-8' $body $isHead -connection $connectionHeader
+                    if (-not $keepAlive) { break }
+                    continue
+                }
+
+                $relative = $path.TrimStart('/')
+                if ([string]::IsNullOrWhiteSpace($relative)) { $relative = 'manager.html' }
+
+                $full = [System.IO.Path]::GetFullPath((Join-Path $root $relative))
+                $rootWithSlash = $root.TrimEnd('\') + '\'
+                if (-not $full.StartsWith($rootWithSlash, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $body = [System.Text.Encoding]::UTF8.GetBytes('Forbidden')
+                    Write-Response $stream '403 Forbidden' 'text/plain; charset=utf-8' $body $isHead -connection $connectionHeader
+                    if (-not $keepAlive) { break }
+                    continue
+                }
+
+                if ((Test-Path -LiteralPath $full -PathType Container)) {
+                    $full = Join-Path $full 'index.html'
+                }
+                if (-not (Test-Path -LiteralPath $full -PathType Leaf) -and
+                    [string]::IsNullOrEmpty([System.IO.Path]::GetExtension($full))) {
+                    $full = "$full.html"
+                }
+
+                if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
+                    $body = [System.Text.Encoding]::UTF8.GetBytes('Not found')
+                    Write-Response $stream '404 Not Found' 'text/plain; charset=utf-8' $body $isHead -connection $connectionHeader
+                    if (-not $keepAlive) { break }
+                    continue
+                }
+
+                $fileInfo = [System.IO.FileInfo]::new($full)
+                $etag = '"{0}-{1}"' -f $fileInfo.LastWriteTimeUtc.Ticks, $fileInfo.Length
+
+                # GET/HEAD з If-None-Match, що збігається з поточним ETag,
+                # отримує 304 без тіла: байти файла при цьому не читаються.
+                # Значення може прийти списком через кому — порівнюємо кожне
+                # після Trim.
+                $etagMatch = $false
+                if (($method -eq 'GET' -or $isHead) -and $requestHeaders.ContainsKey('if-none-match')) {
+                    foreach ($candidate in ($requestHeaders['if-none-match'] -split ',')) {
+                        if ($candidate.Trim() -ceq $etag) { $etagMatch = $true; break }
+                    }
+                }
+
+                if ($etagMatch) {
+                    Write-Response $stream '304 Not Modified' (Get-ContentType $full) ([byte[]]@()) $isHead "ETag: $etag`r`n" 'no-cache' -connection $connectionHeader
+                    if (-not $keepAlive) { break }
+                    continue
+                }
+
+                $bytes = [System.IO.File]::ReadAllBytes($full)
+                Write-Response $stream '200 OK' (Get-ContentType $full) $bytes $isHead "ETag: $etag`r`n" 'no-cache' -connection $connectionHeader
+                if (-not $keepAlive) { break }
             }
-
-            $relative = $path.TrimStart('/')
-            if ([string]::IsNullOrWhiteSpace($relative)) { $relative = 'manager.html' }
-
-            $full = [System.IO.Path]::GetFullPath((Join-Path $root $relative))
-            $rootWithSlash = $root.TrimEnd('\') + '\'
-            if (-not $full.StartsWith($rootWithSlash, [System.StringComparison]::OrdinalIgnoreCase)) {
-                $body = [System.Text.Encoding]::UTF8.GetBytes('Forbidden')
-                Write-Response $stream '403 Forbidden' 'text/plain; charset=utf-8' $body $isHead
-                continue
-            }
-
-            if ((Test-Path -LiteralPath $full -PathType Container)) {
-                $full = Join-Path $full 'index.html'
-            }
-            if (-not (Test-Path -LiteralPath $full -PathType Leaf) -and
-                [string]::IsNullOrEmpty([System.IO.Path]::GetExtension($full))) {
-                $full = "$full.html"
-            }
-
-            if (-not (Test-Path -LiteralPath $full -PathType Leaf)) {
-                $body = [System.Text.Encoding]::UTF8.GetBytes('Not found')
-                Write-Response $stream '404 Not Found' 'text/plain; charset=utf-8' $body $isHead
-                continue
-            }
-
-            $bytes = [System.IO.File]::ReadAllBytes($full)
-            Write-Response $stream '200 OK' (Get-ContentType $full) $bytes $isHead
         }
         catch {
-            # Один оборванный запрос не должен останавливать сервер.
+            # Один обірваний запит чи таймаут не має зупиняти сервер:
+            # з'єднання закрито, слухач приймає наступне.
         }
         finally {
             if ($null -ne $client) { $client.Close() }

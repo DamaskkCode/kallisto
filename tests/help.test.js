@@ -7,7 +7,8 @@
  *  - каждая карточка ссылается на существующую живую демонстрацию;
  *  - настоящие панели и геометрия есть для обеих тем и трёх языков;
  *  - меню «⋮», нативное меню и словарь знают пункт «Руководство»;
- *  - обе страницы подключают help.css/help-content.js/help-spots.js/help.js.
+ *  - обе страницы подключают help.css statically, а help-content.js/
+ *    help-spots.js/help.js/about.js грузит лениво chrome.js.
  */
 'use strict';
 
@@ -385,14 +386,22 @@ test('словарь: «Руководство» переведено на тр�
     assert(entry.uk === 'Довідка' && entry.en === 'Guide' && entry.ru === 'Руководство', 'переводы точные');
 });
 
-test('страницы: help.css, help-content.js, help-spots.js и help.js подключены на обеих', () => {
+test('страницы: help.css подключён на обеих; help/about-скрипты грузятся лениво из chrome.js', () => {
+    const chromeSrc = read('chrome.js');
     for (const page of ['index.html', 'manager.html']) {
         const src = read(page);
         assert(/help\.css/.test(src), page + ': стили');
-        assert(/help-content\.js/.test(src), page + ': контент');
-        assert(/help-spots\.js/.test(src), page + ': геометрия');
-        assert(/help\.js/.test(src), page + ': движок');
+        // Скрипты руководства и «О программе» больше не статические теги —
+        // их грузит chrome.js по требованию (ensureHelp/ensureAbout).
+        assert(!/<script src="help-content\.js/.test(src), page + ': контент не статический');
+        assert(!/<script src="help-spots\.js/.test(src), page + ': геометрия не статическая');
+        assert(!/<script src="help\.js/.test(src), page + ': движок не статический');
+        assert(!/<script src="about\.js"/.test(src), page + ': about не статический');
     }
+    assert(/help-content\.js\?v=/.test(chromeSrc), 'chrome.js: контент грузится лениво');
+    assert(/help-spots\.js\?v=/.test(chromeSrc), 'chrome.js: геометрия грузится лениво');
+    assert(/help\.js\?v=/.test(chromeSrc), 'chrome.js: движок грузится лениво');
+    assert(/about\.js/.test(chromeSrc), 'chrome.js: about грузится лениво');
 });
 
 test('упаковка: electron-builder берёт help/**/* в установщик', () => {

@@ -601,7 +601,15 @@
         if (guideButton) {
             guideButton.addEventListener('click', () => {
                 dialog.close();
-                if (window.WBHelp && typeof window.WBHelp.open === 'function') window.WBHelp.open();
+                // Руководство грузится отложенно: WBEnsureHelp (chrome.js)
+                // скачивает скрипты и открывает диалог после их загрузки.
+                if (window.WBEnsureHelp) {
+                    window.WBEnsureHelp()
+                        .then(() => {
+                            if (window.WBHelp && typeof window.WBHelp.open === 'function') window.WBHelp.open();
+                        })
+                        .catch((error) => console.error('[About]', error));
+                }
             });
         }
 

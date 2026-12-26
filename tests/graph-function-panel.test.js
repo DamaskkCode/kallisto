@@ -164,6 +164,7 @@ vm.runInContext([
     'let graphCardOverlayGraph = null;',
     'let graphCardOverlayOwnerId = null;',
     extractFunction('animationUiDue'),
+    extractFunction('rebuildObjectIndex'),
     extractFunction('findObjectById'),
     extractFunction('findSelectedObject'),
     extractFunction('selectedGraph'),
@@ -197,6 +198,7 @@ function resetBoard(objects, selectedId, selectedIds) {
     listContainer.replaceChildren();
     sandbox.graphCardOverlayGraph = null;
     sandbox.graphCardOverlayOwnerId = null;
+    sandbox.activeObjectIndex = null;
 }
 
 function panelRows() {

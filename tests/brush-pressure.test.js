@@ -85,12 +85,6 @@ function extractConst(name) {
     throw new Error('не найден конец константы ' + name);
 }
 
-function extractConstScalar(name) {
-    const match = appSource.match(new RegExp('const ' + name + ' = [^;]+;'));
-    if (!match) throw new Error('не найдена скалярная константа ' + name);
-    return match[0];
-}
-
 function load(names, extra = {}) {
     const sandbox = Object.assign({
         console,
@@ -100,17 +94,18 @@ function load(names, extra = {}) {
     const context = vm.createContext(sandbox);
     // Таблица пресетов нужна почти всем проверкам давления.
     vm.runInContext(extractConst('BRUSH_PRESETS'), context);
-    // Константы рендер-конвейера использует згладжування маршруту.
-    vm.runInContext(extractConstScalar('STROKE_MICRO_CORNER_ARM'), context);
-    vm.runInContext(extractConstScalar('STROKE_RENDER_SPACING'), context);
-    // var (а не const): test читає marks з хоста через властивість контексту.
-    vm.runInContext(extractConstScalar('strokeRenderRouteMarks').replace('const ', 'var '), context);
     for (const name of names) {
         if (name === 'BRUSH_PRESETS') continue;
         vm.runInContext(extractFunction(name), context);
     }
     return context;
 }
+
+const GEOMETRY_FUNCTIONS = [
+    'simplifyPolylineRdp', 'strokeCornerAngle', 'strokeStableCornerAngle',
+    'centripetalBezierControls', 'brushPointPressure',
+    'simplifyStrokePointsAdaptive', 'fitStrokeBezierSegments'
+];
 
 console.log('Давление кисти:');
 
@@ -191,7 +186,7 @@ test('все 4 пресета заданы с толщиной и прозрач
 });
 
 test('острый угол сохраняется (есть line-сегмент)', () => {
-    const ctx = load(['simplifyPolylineRdp', 'strokeCornerAngle', 'brushPointPressure', 'simplifyStrokePointsAdaptive', 'fitStrokeBezierSegments']);
+    const ctx = load(GEOMETRY_FUNCTIONS);
     const points = [];
     for (let x = 0; x <= 40; x++) points.push({ x, y: 0, p: 1 });
     for (let y = 1; y <= 40; y++) points.push({ x: 40, y, p: 1 });
@@ -201,7 +196,7 @@ test('острый угол сохраняется (есть line-сегмент
 });
 
 test('плавная дуга даёт bezier-сегменты', () => {
-    const ctx = load(['simplifyPolylineRdp', 'strokeCornerAngle', 'brushPointPressure', 'simplifyStrokePointsAdaptive', 'fitStrokeBezierSegments']);
+    const ctx = load(GEOMETRY_FUNCTIONS);
     const points = [];
     for (let index = 0; index <= 30; index++) {
         const angle = Math.PI * index / 30;
@@ -213,7 +208,7 @@ test('плавная дуга даёт bezier-сегменты', () => {
 });
 
 test('давление попадает в сегменты (p переносится)', () => {
-    const ctx = load(['simplifyPolylineRdp', 'strokeCornerAngle', 'brushPointPressure', 'simplifyStrokePointsAdaptive', 'fitStrokeBezierSegments']);
+    const ctx = load(GEOMETRY_FUNCTIONS);
     const points = [];
     for (let index = 0; index <= 12; index++) {
         points.push({ x: index * 10, y: Math.sin(index / 3) * 4, p: 0.2 + index * 0.05 });
@@ -223,180 +218,67 @@ test('давление попадает в сегменты (p переноси�
     assert(first && typeof first.from.p === 'number', 'давление не перенесено в сегменты');
 });
 
-console.log('\nЗгладжування квантованого входу (рендер):');
-
-test('сходовий квантований вхід не дає кутів >= 0.61 рад після ФНЧ', () => {
-    const ctx = load(['strokeCornerAngle', 'brushPointPressure', 'smoothStrokePointsForRender']);
-    // Миша рапортує діагональ «сходами» вздовж осей: кожна внутрішня
-    // точка — поворот 90°, і до ФНЧ кисть трактує їх як навмисні кути.
+test('сходинка миші не вважається кутом: усі сегменти bezier', () => {
+    const ctx = load(GEOMETRY_FUNCTIONS);
     const points = [];
-    let x = 0;
-    let y = 0;
-    points.push({ x, y, p: 1 });
-    for (let step = 0; step < 8; step++) {
-        x += 2; points.push({ x, y, p: 1 });
-        y += 1; points.push({ x, y, p: 1 });
+    for (let index = 0; index < 20; index++) {
+        const step = Math.floor(index / 2);
+        points.push(index % 2 === 0
+            ? { x: step, y: step, p: 1 }
+            : { x: step + 1, y: step, p: 1 });
     }
-    const cornersBefore = points.filter((point, index) => {
-        if (index === 0 || index === points.length - 1) return false;
-        return ctx.strokeCornerAngle(points[index - 1], point, points[index + 1]) >= 0.61;
-    }).length;
-    assert(cornersBefore >= 10, 'сходи мусять давати багато кутів, отримано ' + cornersBefore);
-    const smoothed = ctx.smoothStrokePointsForRender(points);
-    const cornersAfter = smoothed.filter((point, index) => {
-        if (index === 0 || index === smoothed.length - 1) return false;
-        return ctx.strokeCornerAngle(smoothed[index - 1], point, smoothed[index + 1]) >= 0.61;
-    }).length;
-    assert(cornersAfter === 0, 'після ФНЧ кутів >= 0.61 не лишилось, отримано ' + cornersAfter);
+    const segments = ctx.fitStrokeBezierSegments(points, 1.2);
+    assert(segments.length > 0, 'сегменты не построены');
+    assert(segments.every(segment => segment.kind === 'bezier'),
+        'сходинки не должны перетворюватися на line-сегменти');
 });
 
-test('ФНЧ зберігає кінці та згладжує тиск за тією самною формулою', () => {
-    const ctx = load(['strokeCornerAngle', 'brushPointPressure', 'smoothStrokePointsForRender']);
-    const points = [
-        { x: 1, y: 2, p: 0.3 }, { x: 3, y: 4, p: 0.7 },
-        { x: 5, y: 6, p: 0.9 }, { x: 7, y: 8, p: 1 }
+test('фінальний рендер не викидає дрібні точки (без RDP)', () => {
+    const ctx = load(GEOMETRY_FUNCTIONS);
+    const points = [];
+    for (let index = 0; index <= 30; index++) {
+        points.push({ x: index * 5, y: Math.sin(index) * 0.4, p: 1 });
+    }
+    const segments = ctx.fitStrokeBezierSegments(points, 1.2);
+    assert(segments.length === points.length - 1, 'усі вузли мають лишитися');
+    assert(segments.every(segment => segment.kind === 'bezier'), 'дрібні хвилі не є кутами');
+});
+
+console.log('\nВходной стабилизатор и отличия пресетов:');
+
+test('стабілізатор миші прибирає сходинки, стилус не змінює', () => {
+    const ctx = load(['brushPresetSettings', 'startBrushStabilizer', 'stabilizeBrushScreenPoint'], {
+        state: { brushType: 'paint', brushStabilizer: null }
+    });
+    ctx.startBrushStabilizer({ x: 0, y: 0 }, 'mouse');
+    const raw = [
+        { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 1 },
+        { x: 2, y: 2 }, { x: 3, y: 2 }, { x: 3, y: 3 }
     ];
-    const smoothed = ctx.smoothStrokePointsForRender(points);
-    assert(smoothed.length === points.length, 'довжина змінилась');
-    assert(smoothed[0] === points[0] && smoothed[3] === points[3],
-        'кінці мусять лишитись тими самими обʼєктами');
-    // 3-tap ФНЧ для тиску: (0.3 + 2·0.7 + 0.9) / 4 = 0.65 і (0.7 + 2·0.9 + 1) / 4 = 0.875.
-    assert(Math.abs(smoothed[1].p - 0.65) < 1e-9, 'тиск не згладжено: ' + smoothed[1].p);
-    assert(Math.abs(smoothed[2].p - 0.875) < 1e-9, 'тиск не згладжено: ' + smoothed[2].p);
-    assert(smoothed[1].x === 3 && smoothed[1].y === 4,
-        'середня точка на прямій не мусить зсуватись');
-});
-
-test('шум тиску 0.35/0.46 стає рівним після ФНЧ', () => {
-    const ctx = load(['strokeCornerAngle', 'brushPointPressure', 'smoothStrokePointsForRender']);
-    const points = [];
-    for (let index = 0; index <= 20; index++) {
-        points.push({ x: index * 2, y: index, p: index % 2 ? 0.46 : 0.35 });
+    for (const sample of raw) {
+        const point = ctx.stabilizeBrushScreenPoint(sample, 'mouse');
+        assert(Math.abs(point.x - point.y) <= 0.75,
+            'сходинка не згладжена: ' + point.x + ',' + point.y);
     }
-    const smoothed = ctx.smoothStrokePointsForRender(points);
-    // Кінці ФНЧ не чіпає — порівнюємо лише сусідні внутрішні значення.
-    let maxJump = 0;
-    for (let index = 2; index < smoothed.length - 1; index++) {
-        maxJump = Math.max(maxJump, Math.abs(smoothed[index].p - smoothed[index - 1].p));
-    }
-    assert(maxJump < 0.05, 'стрибки ширини лишились: ' + maxJump);
+    ctx.startBrushStabilizer({ x: 0, y: 0 }, 'pen');
+    const penRaw = { x: 1, y: 0 };
+    const pen = ctx.stabilizeBrushScreenPoint(penRaw, 'pen');
+    assert(pen === penRaw && pen.x === 1 && pen.y === 0, 'стилус не має згладжуватися');
+    ctx.startBrushStabilizer({ x: 0, y: 0 }, 'mouse');
+    const fast = ctx.stabilizeBrushScreenPoint({ x: 20, y: 0 }, 'mouse');
+    assert(fast.x === 20 && fast.y === 0, 'швидкий рух не має відставати');
 });
 
-test('мікро-кут з плечем < 2 px видаляється, справжній кут — ні', () => {
-    const ctx = load(['strokeCornerAngle', 'brushPointPressure', 'smoothStrokePointsForRender']);
-    // Зубчастий «спайк» з плечем 1 px усередині довгих прямих ділянок.
-    const points = [
-        { x: 0, y: 0, p: 1 }, { x: 10, y: 0, p: 1 }, { x: 20, y: 0, p: 1 },
-        { x: 21, y: 1, p: 1 }, { x: 22, y: 0, p: 1 }, { x: 30, y: 0, p: 1 },
-        { x: 40, y: 0, p: 1 }
-    ];
-    const smoothed = ctx.smoothStrokePointsForRender(points);
-    // Stage 1 знімає сам спайк і обидві суміжні вершини з коротким плечем:
-    // лишаються чотири вершини прямої, жодної відхиленої по Y.
-    assert(smoothed.length === 4, 'спайк з короткими плечима мусе зникнути, лишилось ' + smoothed.length);
-    assert(smoothed.every(point => point.y === 0), 'відхилений по Y пункт лишився');
-    // Справжній кут 90° з плечима 10 px лишається.
-    const cornerPoints = [
-        { x: 0, y: 0, p: 1 }, { x: 10, y: 0, p: 1 }, { x: 20, y: 0, p: 1 },
-        { x: 20, y: 10, p: 1 }, { x: 20, y: 20, p: 1 }
-    ];
-    const kept = ctx.smoothStrokePointsForRender(cornerPoints);
-    assert(kept.length === 5, 'справжній кут не мусе видалятись, лишилось ' + kept.length);
-});
-
-test('масив коротший 3 точок (або null) повертається як є', () => {
-    const ctx = load(['smoothStrokePointsForRender']);
-    const two = [{ x: 0, y: 0, p: 1 }, { x: 1, y: 1, p: 1 }];
-    assert(ctx.smoothStrokePointsForRender(two) === two, 'короткий масив мусить повертатись тим самим обʼєктом');
-    assert(ctx.smoothStrokePointsForRender(null) === null, 'null повертається як є');
-});
-
-test('справжній прямий кут після ФНЧ лишається кутом', () => {
-    const ctx = load(['strokeCornerAngle', 'brushPointPressure', 'smoothStrokePointsForRender']);
-    // Кут 90° з плечима по 2 точки: ФНЧ підтягує вершину, але поворот
-    // лишається вищим за ворота 0.61 рад — навмисний кут не «зʼїжджає».
-    const points = [
-        { x: 0, y: 0, p: 1 }, { x: 10, y: 0, p: 1 }, { x: 20, y: 0, p: 1 },
-        { x: 20, y: 10, p: 1 }, { x: 20, y: 20, p: 1 }
-    ];
-    const smoothed = ctx.smoothStrokePointsForRender(points);
-    const corner = ctx.strokeCornerAngle(smoothed[1], smoothed[2], smoothed[3]);
-    assert(corner >= 0.61, 'прямий кут мусить зберегтись як кут, отримано ' + corner);
-});
-
-test('ресемплінг тримає хорди рівними і зберігає кінці', () => {
-    const ctx = load(['resampleStrokePointsForRender']);
-    const points = [];
-    for (let index = 0; index <= 60; index++) {
-        points.push({ x: index * 0.5, y: Math.sin(index / 4) * 2, p: 1 });
-    }
-    const resampled = ctx.resampleStrokePointsForRender(points, 3);
-    assert(resampled[0] === points[0], 'початок мусить лишитись тим самим обʼєктом');
-    assert(resampled[resampled.length - 1] === points[points.length - 1], 'кінець мусить лишитись тим самим обʼєктом');
-    // Хорда через вершину полілінії коротша за дугу, тому допускаємо
-    // [2.5, 3]: рівномірність важливіша за точність до сотих.
-    for (let index = 1; index < resampled.length - 2; index++) {
-        const step = Math.hypot(resampled[index].x - resampled[index - 1].x,
-            resampled[index].y - resampled[index - 1].y);
-        assert(step <= 3.001 && step >= 2.5, 'крок ' + step + ' не рівномірний');
-    }
-    assert(resampled.length >= 8 && resampled.length < points.length,
-        'ресемплінг мусить бути щільнішим за сходовий вхід, отримано ' + resampled.length);
-});
-
-test('ресемплінг коротких масивів зберігає вхід', () => {
-    const ctx = load(['resampleStrokePointsForRender']);
-    const one = [{ x: 0, y: 0, p: 1 }];
-    assert(ctx.resampleStrokePointsForRender(one, 3) === one, 'одна точка повертається як є');
-    assert(ctx.resampleStrokePointsForRender(null, 3) === null, 'null повертається як є');
-    const two = [{ x: 0, y: 0, p: 1 }, { x: 1, y: 1, p: 1 }];
-    const resampled = ctx.resampleStrokePointsForRender(two, 3);
-    assert(resampled.length === 2 && resampled[0] === two[0] && resampled[1] === two[1],
-        'два пункти зберігаються без змін');
-});
-
-test('ФНЧ + ресемплінг обмежує довжину хорд на швидкісному штриху', () => {
-    const ctx = load(['strokeCornerAngle', 'brushPointPressure',
-        'smoothStrokePointsForRender', 'resampleStrokePointsForRender']);
-    // Сходовий вхід з довгими прямими ділянками: після конвеєра жодна хорда
-    // не перевищує крок ресемплінгу — довгих «склеєних» ліній не лишається.
-    const points = [];
-    let x = 0;
-    let y = 0;
-    points.push({ x, y, p: 1 });
-    for (let step = 0; step < 40; step++) {
-        for (let sub = 0; sub < 6; sub++) {
-            x += 2; points.push({ x, y, p: 1 });
-            y += 1; points.push({ x, y, p: 1 });
-        }
-    }
-    const route = ctx.resampleStrokePointsForRender(ctx.smoothStrokePointsForRender(points), 3);
-    let maxStep = 0;
-    for (let index = 1; index < route.length; index++) {
-        maxStep = Math.max(maxStep, Math.hypot(route[index].x - route[index - 1].x,
-            route[index].y - route[index - 1].y));
-    }
-    assert(maxStep <= 3.01, 'максимальна хорда ' + maxStep + ' перевищує крок ресемплінгу');
-});
-
-test('сходи в конвеєрі сегментів дають line-сегменти, згладжені — лише bezier', () => {
-    const names = ['simplifyPolylineRdp', 'strokeCornerAngle', 'brushPointPressure',
-        'simplifyStrokePointsAdaptive', 'fitStrokeBezierSegments', 'smoothStrokePointsForRender'];
-    const ctx = load(names);
-    const points = [];
-    let x = 0;
-    let y = 0;
-    points.push({ x, y, p: 1 });
-    for (let step = 0; step < 8; step++) {
-        x += 2; points.push({ x, y, p: 1 });
-        y += 1; points.push({ x, y, p: 1 });
-    }
-    const rawSegments = ctx.fitStrokeBezierSegments(points, 1.2);
-    const smoothSegments = ctx.fitStrokeBezierSegments(ctx.smoothStrokePointsForRender(points), 1.2);
-    assert(rawSegments.some(segment => segment.kind === 'line'),
-        'сходовий вхід має давати line-сегмент (кути)');
-    assert(!smoothSegments.some(segment => segment.kind === 'line'),
-        'згладжений вхід не має давати line-сегментів');
+test('«Мазок кистью» и «Карандаш» визуально разведены', () => {
+    const ctx = load(['brushPresetSettings']);
+    const paint = ctx.brushPresetSettings('paint');
+    const pencil = ctx.brushPresetSettings('pencil');
+    assert(paint.widthScale >= pencil.widthScale * 1.8,
+        'мазок должен быть заметно шире карандаша');
+    assert(paint.opacity > pencil.opacity,
+        'мазок должен быть плотнее карандаша');
+    assert(paint.grain === 0 && pencil.grain > 0,
+        'карандаш должен иметь зерно, мазок — нет');
 });
 
 console.log('\nSource guards:');
@@ -404,10 +286,13 @@ console.log('\nSource guards:');
 test('brushPressure реально вызывается при вводе', () => {
     const calls = appSource.split('brushPressure(').length - 1;
     assert(calls >= 2, 'ожидалось определение + вызов(ы), найдено ' + calls);
-    assert(/appendStrokePoint\(world, brushPressure\(sample, world\)\)/.test(appSource),
-        'coalesced-сэмплы не measures давление');
-    assert(/appendStrokePoint\(fallbackWorld, brushPressure\(event, fallbackWorld\)\)/.test(appSource),
-        'обычный сэмпл не measures давление');
+    const body = extractFunction('appendPointerStrokeSamples');
+    assert(body.includes('brushPressure(sample, rawWorld)'),
+        'coalesced-сэмплы не меряют давление');
+    assert(body.includes('brushPressure(event, fallbackWorld)'),
+        'обычный сэмпл не меряет давление');
+    assert(body.includes('stabilizeBrushScreenPoint('),
+        'сэмплы не проходят через входной стабилизатор');
 });
 
 test('рендер использует object.brush и пресеты', () => {
@@ -430,60 +315,6 @@ test('стили линии (волна/каллиграфия/пунктир) �
 test('старые штрихи без давления рисуются старым рендером', () => {
     assert(/function strokeHasPressure/.test(appSource), 'нет функции strokeHasPressure');
     assert(/strokeHasPressure\(points\)/.test(appSource), 'старая проверка давления не используется в рендере');
-});
-
-test('рендер штриха проходить через ФНЧ перед детекцією кутів', () => {
-    assert(/function smoothStrokePointsForRender/.test(appSource), 'немає функції згладжування');
-    assert(/smoothStrokePointsForRender\(\s*resampleStrokePointsForRender\(\s*smoothStrokePointsForRender\(points\),\s*STROKE_RENDER_SPACING\s*\)\s*\)/
-        .test(appSource),
-        'strokeRenderRoute не будує маршрут як ФНЧ + ресемплінг + ФНЧ');
-    assert(/function resampleStrokePointsForRender/.test(appSource), 'немає функції ресемплінгу');
-});
-
-test('форма інваріантна: кеш, preview і прорежування рендерять один і той самий маршрут', () => {
-    assert(/strokeRenderRouteMarks\.has\(points\)/.test(extractFunction('brushStrokePaths')),
-        'brushStrokePaths не пропускає конвеєр для позначених маршрутів');
-    assert(/strokeRenderRoute\(object\.points\)/.test(extractFunction('thinStrokePointsPass')),
-        'прорежування не зберігає канонічний маршрут рендеру');
-    const previewStep = extractFunction('stepZoomPreviewBuild');
-    assert(previewStep.includes('drawObject(object)') && !previewStep.includes('previewRenderObject'),
-        "preview зуму має малювати точний об'єкт, а не спрощену копію");
-    assert(!/staticCacheRenderObject|previewRenderObject/.test(appSource),
-        'спрощення за масштабом (previewRenderObject/staticCacheRenderObject) має бути прибране');
-});
-
-test('канонічний маршрут інваріантний: рендер не змінюється після прорежування', () => {
-    const ctx = load(['strokeCornerAngle', 'brushPointPressure',
-        'smoothStrokePointsForRender', 'resampleStrokePointsForRender', 'strokeRenderRoute']);
-    // Квантований вхід зі згладженням: як реальний штрих мишею.
-    const points = [];
-    let x = 0;
-    let y = 0;
-    points.push({ x, y, p: 0.5 });
-    for (let step = 0; step < 60; step++) {
-        x += 2; points.push({ x, y, p: step % 2 ? 0.4 : 0.6 });
-        y += 1; points.push({ x, y, p: step % 2 ? 0.6 : 0.4 });
-    }
-    const route = ctx.strokeRenderRoute(points);
-    assert(ctx.strokeRenderRouteMarks.has(route), 'маршрут не позначено для пропуску конвеєра');
-    assert(route.length < points.length, 'маршрут не зменшив обсяг даних');
-    assert(route[0].x === points[0].x && route[0].y === points[0].y, 'початок зсунуто');
-    const lastIn = points[points.length - 1];
-    const lastOut = route[route.length - 1];
-    assert(lastOut.x === lastIn.x && lastOut.y === lastIn.y, 'кінець зсунуто');
-    // Ідемпотентність: повторний прохід конвеєра ледве чіпає форму.
-    const route2 = ctx.strokeRenderRoute(route);
-    let maxShift = 0;
-    for (let index = 0; index < route.length; index++) {
-        let best = Infinity;
-        for (let other = 0; other < route2.length; other++) {
-            const dx = route[index].x - route2[other].x;
-            const dy = route[index].y - route2[other].y;
-            best = Math.min(best, dx * dx + dy * dy);
-        }
-        maxShift = Math.max(maxShift, Math.sqrt(best));
-    }
-    assert(maxShift < 0.6, 'повторний конвеєр зсуває форму на ' + maxShift);
 });
 
 test('в popover «Штрих» нет пресетов кисти (стили линии не тронуты)', () => {

@@ -94,19 +94,13 @@ const EXPORTED = [
     'selectionCacheMode', 'selectionInStaticCache', 'staticSelectionKey',
     'staticObjectCount', 'collectStaticObjects', 'invalidateSelectionCacheRects',
     'staticObjectHash', 'hashStaticValue', 'hashStaticNumber', 'hashStaticString',
-    'thinStrokePointsPass', 'invalidateObjectBounds', 'strokeRenderRoute',
-    'smoothStrokePointsForRender', 'resampleStrokePointsForRender',
-    'strokeCornerAngle', 'brushPointPressure'
+    'thinStrokePointsPass', 'invalidateObjectBounds', 'simplifyStrokePoints'
 ];
 
 const script = [
     extractConst('LARGE_SELECTION_CACHE_THRESHOLD'),
     extractConst('STATIC_HASH_MAX_DEPTH'),
     extractConst('STATIC_HASH_FRACTION_SCALE'),
-    extractConst('STROKE_MICRO_CORNER_ARM'),
-    extractConst('STROKE_RENDER_SPACING'),
-    // var (а не const): test читає marks з хоста через sandbox-вlasність.
-    extractConst('strokeRenderRouteMarks').replace('const ', 'var '),
     EXPORTED.map(extractFunction).join('\n\n')
 ].join('\n');
 vm.runInContext(script + '\nthis.__api = { ' + EXPORTED.join(', ') + ' };', sandbox);
@@ -298,8 +292,8 @@ test('source guard: хеш больше не сериализует объект
 console.log('\nidle stroke thinning');
 
 function longStroke(id, count = 64, radius = 10) {
-    // Окружность: канонічний маршрут рендеру рівномірний (3 px), тому
-    // прорежування залишає значно менше точок, ніж вхідний массив.
+    // Окружность: RDP реально убирает примерно половину точек (но не больше
+    // 3/4 — иначе simplifyStrokePoints вернёт исходный массив).
     const points = [];
     for (let index = 0; index < count; index++) {
         const angle = (index / count) * Math.PI * 2;
@@ -332,6 +326,26 @@ test('повторный проход ничего не делает (кажды
     assert.strictEqual(sandbox.dirtyRects.length, 0, 'второй проход не должен помечать кеш');
 });
 
+test('новый штрих помечен и не меняется после рисования', () => {
+    const stroke = longStroke('fresh');
+    const originalPoints = stroke.points;
+    sandbox.state.layers = [{ id: 'l', visible: true, objects: [stroke] }];
+    sandbox.simplifiedStrokeObjects = new WeakSet();
+    sandbox.simplifiedStrokeObjects.add(stroke);
+    sandbox.staticCacheIds = new Set(['fresh']);
+    sandbox.dirtyRects.length = 0;
+    const more = api.thinStrokePointsPass();
+    assert.strictEqual(more, false);
+    assert.strictEqual(stroke.points, originalPoints, 'точки нового штриха не должны подменяться');
+    assert.strictEqual(sandbox.dirtyRects.length, 0, 'кеш не должен перерисовываться');
+});
+
+test('source guard: новый штрих помечается в pointerUp', () => {
+    const body = extractFunction('pointerUp');
+    assert.ok(body.includes('simplifiedStrokeObjects.add(finishedStroke)'),
+        'завершённый штрих должен помечаться, чтобы не прореживаться в простое');
+});
+
 test('лимит обрывает проход и просит продолжения', () => {
     sandbox.state.layers = [{ id: 'l', visible: true, objects: [longStroke('a'), longStroke('b'), longStroke('c')] }];
     sandbox.simplifiedStrokeObjects = new WeakSet();
@@ -345,53 +359,62 @@ test('лимит обрывает проход и просит продолже�
     assert.strictEqual(sandbox.simplifiedStrokeObjects.has(sandbox.state.layers[0].objects[2]), true);
 });
 
-test('прорежування зберігає канонічний маршрут: форма рендеру інваріантна', () => {
-    const stroke = longStroke('route1', 120);
-    const raw = stroke.points.map(point => ({ x: point.x, y: point.y, p: point.p }));
-    sandbox.state.layers = [{ id: 'l', visible: true, objects: [stroke] }];
-    sandbox.simplifiedStrokeObjects = new WeakSet();
-    sandbox.staticCacheIds = new Set(['route1']);
-    sandbox.staticCacheObjectBounds = new Map();
-    sandbox.dirtyRects.length = 0;
-
-    api.thinStrokePointsPass();
-    const route = stroke.points;
-    assert.ok(sandbox.strokeRenderRouteMarks.has(route), 'маршрут позначено для пропуску конвеєра');
-    assert.ok(route.length < 120, 'прорежування не зменшило обсяг даних: ' + route.length);
-    assert.ok(Math.abs(route[0].x - raw[0].x) < 1e-9 && Math.abs(route[0].y - raw[0].y) < 1e-9,
-        'початок маршруту зсунуто');
-    const lastRaw = raw[raw.length - 1];
-    const lastRoute = route[route.length - 1];
-    assert.ok(Math.abs(lastRoute.x - lastRaw.x) < 1e-9 && Math.abs(lastRoute.y - lastRaw.y) < 1e-9,
-        'кінець маршруту зсунуто');
-    // Ідемпотентність: повторний конвеєр майже не зсуває форму (інакше
-    // рендер після прорежування відрізнявся б від рендеру до нього).
-    const route2 = api.strokeRenderRoute(route);
-    let maxShift = 0;
-    for (let index = 0; index < route.length; index++) {
-        let best = Infinity;
-        for (let other = 0; other < route2.length; other++) {
-            const dx = route[index].x - route2[other].x;
-            const dy = route[index].y - route2[other].y;
-            best = Math.min(best, dx * dx + dy * dy);
-        }
-        maxShift = Math.max(maxShift, Math.sqrt(best));
-    }
-    assert.ok(maxShift < 0.6, 'повторний конвеєр зсуває форму на ' + maxShift);
-});
-
 test('source guard: прореживание в remember переиспользует общий проход', () => {
     const remember = extractFunction('remember');
     assert.ok(remember.includes('thinStrokePointsPass()'), 'remember должен звать общий проход');
     assert.ok(!/simplifyStrokePoints\(object\.points, 0\.15\)/.test(remember),
         'дублирующей копии прореживания в remember быть не должно');
-    assert.ok(extractFunction('thinStrokePointsPass').includes('strokeRenderRoute(object.points)'),
-        'прорежування має зберігати канонічний маршрут рендеру');
     const loadAt = appSource.indexOf('async function loadBoardImpl(');
     const thinAt = appSource.indexOf('scheduleIdleStrokeThinning();');
     assert.ok(loadAt > 0 && thinAt > loadAt, 'прореживание в простое ставится после загрузки доски');
     assert.ok(extractFunction('scheduleIdleStrokeThinning').includes('thinStrokePointsPass(300)'),
         'порция прореживания должна быть ограничена');
+});
+
+// ---------- 4. Подпись членства статического кеша ----------
+
+console.log('static membership signature');
+
+sandbox.boardContentRevision = 0;
+sandbox.state.page = { mode: 'infinite', size: '', count: 1, index: 0, margins: false };
+
+const SIG_EXPORTED = ['staticMembershipSignature', 'staticCacheLayerKeyValue', 'staticCachePageKeyValue'];
+vm.runInContext(SIG_EXPORTED.map(extractFunction).join('\n\n')
+    + '\nthis.__sig = { ' + SIG_EXPORTED.join(', ') + ' };', sandbox);
+const sigApi = sandbox.__sig;
+
+test('подпись меняется при ревизии, выделении, видимости/порядке слоёв, странице, черновике и числе объектов', () => {
+    setBoard(makeObjects(3));
+    const base = sigApi.staticMembershipSignature();
+    assert.strictEqual(sigApi.staticMembershipSignature(), base, 'неизменное состояние даёт ту же подпись');
+
+    sandbox.boardContentRevision++;
+    assert.notStrictEqual(sigApi.staticMembershipSignature(), base, 'boardContentRevision');
+    sandbox.boardContentRevision--;
+
+    sandbox.state.selectedIds = new Set(['o0']);
+    assert.notStrictEqual(sigApi.staticMembershipSignature(), base, 'выделение');
+    sandbox.state.selectedIds = new Set();
+
+    sandbox.state.layers[0].visible = false;
+    assert.notStrictEqual(sigApi.staticMembershipSignature(), base, 'видимость слоя');
+    sandbox.state.layers[0].visible = true;
+
+    const first = sandbox.state.layers[0];
+    sandbox.state.layers = [{ id: 'l2', name: 'L2', visible: true, objects: [] }, first];
+    assert.notStrictEqual(sigApi.staticMembershipSignature(), base, 'порядок слоёв');
+    sandbox.state.layers = [first];
+
+    sandbox.state.page.mode = 'document';
+    assert.notStrictEqual(sigApi.staticMembershipSignature(), base, 'режим страницы');
+    sandbox.state.page.mode = 'infinite';
+
+    sandbox.state.draft = { id: 'd1', type: 'stroke', points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] };
+    assert.notStrictEqual(sigApi.staticMembershipSignature(), base, 'черновик');
+    sandbox.state.draft = null;
+
+    setBoard(makeObjects(4));
+    assert.notStrictEqual(sigApi.staticMembershipSignature(), base, 'число объектов');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

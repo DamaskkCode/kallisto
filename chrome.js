@@ -66,6 +66,65 @@
         }
     ];
 
+    // ==================== Відкладене завантаження довідки та «Програми» ====================
+
+    // При запуску сторінки жоден із цих скриптів не потрібен одразу: керівництво
+    // і діалог «Програму» відкриваються за запитом. Кожен скрипт завантажується
+    // один раз; повторні виклики отримують той самий проміс (той самий патерн,
+    // що й резервне завантаження MathLive в index.html).
+    const loadedScripts = new Map();
+
+    /** Завантажує скрипт один раз; після помилки наступна спроба повторить завантаження. */
+    function loadScriptOnce(src) {
+        if (loadedScripts.has(src)) return loadedScripts.get(src);
+        const loading = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = src;
+            script.addEventListener('load', () => resolve(src));
+            script.addEventListener('error', () => {
+                loadedScripts.delete(src);
+                reject(new Error('Не вдалося завантажити скрипт: ' + src));
+            });
+            document.head.appendChild(script);
+        });
+        loadedScripts.set(src, loading);
+        return loading;
+    }
+
+    /** Проміс розблоковується після DOMContentLoaded (а одразу, якщо сторінка вже готова). */
+    function whenPageReady() {
+        if (document.readyState !== 'loading') return Promise.resolve();
+        return new Promise((resolve) => {
+            document.addEventListener('DOMContentLoaded', () => resolve(), { once: true });
+        });
+    }
+
+    let helpLoading = null;
+    /** Керівництво: спершу контент і геометрія точок, потім help.js (він ініціалізує діалог). */
+    function ensureHelp() {
+        if (!helpLoading) {
+            helpLoading = loadScriptOnce('help-content.js?v=20261205-help5')
+                .then(() => loadScriptOnce('help-spots.js?v=20261205-help5'))
+                .then(() => loadScriptOnce('help.js?v=20261205-help5'));
+            // Після помилки скидаємо кеш, щоб наступна дія повторила спробу.
+            helpLoading.catch(() => { helpLoading = null; });
+        }
+        return helpLoading;
+    }
+
+    let aboutLoading = null;
+    /** «Програму»: about.js завантажується незалежно від керівництва. */
+    function ensureAbout() {
+        if (!aboutLoading) {
+            aboutLoading = whenPageReady().then(() => loadScriptOnce('about.js'));
+            aboutLoading.catch(() => { aboutLoading = null; });
+        }
+        return aboutLoading;
+    }
+
+    // Кнопка «Відкрити керівництво» в about.js користується тим самим завантажувачем.
+    window.WBEnsureHelp = ensureHelp;
+
     // ==================== Хост и локализация ====================
 
     function host() { return window.KallistoHost; }
@@ -173,8 +232,24 @@
     /**
      * Действие меню уходит в главный процесс тем же диспетчером, что и
      * нативное меню, — чтобы «⋮» и системное меню вели себя одинаково.
+     *
+     * «Руководство» и «О программе» — исключение: их скрипты грузятся отложенно
+     * (см. ensureHelp/ensureAbout), поэтому действие обрабатывается здесь и не
+     * уходит в главный процесс — диалог откроется после загрузки своего скрипта.
      */
     function doAction(action) {
+        if (action === 'help') {
+            ensureHelp()
+                .then(() => { if (window.WBHelp) window.WBHelp.open(); })
+                .catch((error) => console.error('[Kallisto]', error));
+            return;
+        }
+        if (action === 'about') {
+            ensureAbout()
+                .then(() => { if (window.WBAbout) window.WBAbout.open(); })
+                .catch((error) => console.error('[Kallisto]', error));
+            return;
+        }
         const send = hostMethod('menu');
         if (!send) return;
         try { send(action); } catch (error) { console.error('[KallistoHost]', error); }
@@ -264,12 +339,18 @@
                 if (window.WBTheme && typeof window.WBTheme.toggle === 'function') window.WBTheme.toggle();
                 break;
             case 'about':
-                // Диалог «О программе» общий для обеих страниц (about.js).
-                if (window.WBAbout) window.WBAbout.open();
+                // Диалог «О программе» общий для обеих страниц (about.js);
+                // его скрипт грузится отложенно и диалог откроется после загрузки.
+                ensureAbout()
+                    .then(() => { if (window.WBAbout) window.WBAbout.open(); })
+                    .catch((error) => console.error('[Kallisto]', error));
                 break;
             case 'help':
-                // Руководство общее для доски и рабочего стола (help.js).
-                if (window.WBHelp) window.WBHelp.open();
+                // Руководство общее для доски и рабочего стола (help.js);
+                // его скрипты грузятся отложенно и диалог откроется после загрузки.
+                ensureHelp()
+                    .then(() => { if (window.WBHelp) window.WBHelp.open(); })
+                    .catch((error) => console.error('[Kallisto]', error));
                 break;
             case 'new-board':
                 // На холсте списка досок нет — уходим в менеджер сразу к диалогу.
@@ -338,6 +419,18 @@
             buildMenuDOM();
             updateFrameLabels(byId('win-max').classList.contains('is-maximized'));
         });
+
+        // F1 до завантаження help.js: саму гарячу клавішу обробляє help.js
+        // (bindGlobal), але доки скрипт не завантажено, натискати нікому — за
+        // F1 завантажуємо керівництво і відкриваємо його. Після завантаження
+        // help.js цей обробник пропускає натискання (він обробляє F1 сам).
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'F1' || window.WBHelp) return;
+            e.preventDefault();
+            ensureHelp()
+                .then(() => { if (window.WBHelp) window.WBHelp.open(); })
+                .catch((error) => console.error('[Kallisto]', error));
+        }, true);
     }
 
     function init() {
@@ -346,6 +439,19 @@
         wire();
         updateFrameLabels(false);
         bridgeHostMessages();
+
+        // Прогрів у простої на дошці: керівництво завантажується заздалегідь,
+        // щоб F1 і меню «⋮» відкривали його без очікування скриптів. На
+        // першому запуску підказка з'являється з самого help.js вже після
+        // його завантаження, тому прогріт потрібен і для неї.
+        if (isBoardPage()) {
+            const idle = typeof window.requestIdleCallback === 'function'
+                ? window.requestIdleCallback.bind(window)
+                : (fn) => setTimeout(fn, 2500);
+            idle(() => {
+                ensureHelp().catch((error) => console.error('[Kallisto]', error));
+            }, { timeout: 5000 });
+        }
     }
 
     if (document.readyState === 'loading') {

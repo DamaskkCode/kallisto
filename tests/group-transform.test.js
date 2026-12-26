@@ -237,7 +237,7 @@ const GROUP_FUNCTIONS = [
     'unitCircleSettings', 'unitCircleGeometry', 'normalizeUnitCircleAngle',
     'connectorRawEndpointResolved', 'connectorResolveEndpoints', 'connectorAnchorWorldPoint',
     'connectorWaypointsWorld', 'connectorWorldToWaypoint',
-    'findObjectById', 'allObjectEntries', 'findSelectedObject',
+    'findObjectById', 'rebuildObjectIndex', 'allObjectEntries', 'findSelectedObject',
     'resizeCursorUrl', 'transformHandleCursor'
 ];
 

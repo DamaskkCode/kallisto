@@ -359,12 +359,10 @@
   <script src="local-backup-core.js"></script>
   <!-- Кастомная рамка окна: меню ⋮, управление окном, название, перетаскивание -->
   <script src="chrome.js"></script>
-  <!-- Общий диалог «О программе»: витрина возможностей, версия и обновления -->
-  <script src="about.js"></script>
-  <!-- Руководство: разделы, живые демонстрации, прогресс и экскурс по доске -->
-  <script src="help-content.js?v=20261205-help5"></script>
-  <script src="help-spots.js?v=20261205-help5"></script>
-  <script src="help.js?v=20261205-help5"></script>
+  <!-- Диалог «О программе» и скрипты руководства (about.js, help-content.js,
+       help-spots.js, help.js) больше не статические: их грузит chrome.js
+       по требованию — при открытии руководства/«О программе» или в простое
+       (ensureHelp/ensureAbout в chrome.js). -->
   <script>
     // Kallisto host (Этап 1–2): связывает нативное меню main-процесса с интерфейсом
     // и синхронизирует профиль (тема/язык/масштаб) в settings.json.

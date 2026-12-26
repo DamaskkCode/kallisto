@@ -31,23 +31,12 @@
         })();
     </script>
 
-    <!-- MathLive для ввода формул (дроби, степени) -->
-    <link rel="stylesheet" href="vendor/mathlive/mathlive-fonts.css">
     <link rel="stylesheet" href="chrome.css?v=20261212-about4">
     <link rel="stylesheet" href="help.css?v=20261205-help5">
-    <script defer src="vendor/mathlive/mathlive.min.js"></script>
-    <script>
-      // Резерв для браузерного режима: если локальная копия MathLive недоступна,
-      // подтягиваем ту же закреплённую версию с CDN. Позднее определение
-      // custom element безопасно: приложение ждёт MathLive через whenMathLiveReady().
-      window.addEventListener('DOMContentLoaded', function () {
-        if (window.MathLive) return;
-        var fallback = document.createElement('script');
-        fallback.src = 'https://unpkg.com/mathlive@0.111.4';
-        fallback.defer = true;
-        document.head.appendChild(fallback);
-      });
-    </script>
+    <!-- MathLive для ввода формул (дроби, степени) больше не статический:
+         его грузит app.js по необходимости — ensureMathLive() при видимом
+         графике или выбранном графике с функциями (локальная копия, при
+         ошибке — закреплённая версия с unpkg CDN). -->
 </head>
 <body>
     <!-- Кастомная рамка окна: меню ⋮ слева, фирменный знак/перетаскивание по
@@ -1480,12 +1469,10 @@
     <script src="local-backup-core.js"></script>
     <!-- Кастомная рамка окна: меню ⋮, управление окном, название, перетаскивание -->
     <script src="chrome.js"></script>
-  <!-- Общий диалог «О программе»: витрина возможностей, версия и обновления -->
-  <script src="about.js"></script>
-  <!-- Руководство: разделы, живые демонстрации, прогресс и экскурс по доске -->
-  <script src="help-content.js?v=20261205-help5"></script>
-  <script src="help-spots.js?v=20261205-help5"></script>
-  <script src="help.js?v=20261205-help5"></script>
+    <!-- Диалог «О программе» и скрипты руководства (about.js, help-content.js,
+         help-spots.js, help.js) больше не статические: их грузит chrome.js
+         по требованию — при открытии руководства/«О программе», первом запуске
+         или в простое (ensureHelp/ensureAbout в chrome.js). -->
     <script>
       document.addEventListener('DOMContentLoaded', () => {
         if (typeof syncBoardTitleToDom === 'function') {

@@ -297,6 +297,25 @@ test('текст на своей заливке остаётся читаемы�
     assert(objects[0].textFillColor === '#000000', 'подложка текста не потемнела');
     assert(objects[0].color === '#ffffff', 'текст не стал светлым на тёмной подложке');
 });
+test('текст без підкладки («transparent») перекрашується темою', () => {
+    // Дефолт створення тексту (app.js): textFillColor = 'transparent' — рядок,
+    // але НЕ колір; контраст до нього не обчислюється, тому фон = полотно.
+    const objects = [
+        { color: '#ffffff', textFillColor: 'transparent', textFillEnabled: false },
+        { color: '#000000', textFillColor: 'transparent', textFillEnabled: false }
+    ];
+    adapt(objects, 'dark');
+    assert(objects[0].color === '#ffffff', 'білий текст на темному фоні мав лишитись білим');
+    assert(objects[1].color === '#ffffff', 'чорний текст не став білим на темному фоні');
+    adapt(objects, 'light');
+    assert(objects[0].color === '#000000', 'білий текст не став чорним на світлому фоні');
+    assert(objects[1].color === '#000000', 'чорний текст змінився без потреби');
+});
+test('нерозпарсений рядок підкладки не блокує перекраску тексту', () => {
+    const objects = [{ color: '#ffffff', textFillColor: 'none' }];
+    adapt(objects, 'light');
+    assert(objects[0].color === '#000000', 'текст не перекрашився через рядок «none»');
+});
 test('слепой реверс нейтральных цветов больше не используется', () => {
     assert(!appSource.includes('invertNeutralBoardColor'), 'остался слепой реверс цветов');
     assert(appSource.includes('adaptObjectColorsToTheme'), 'нет адаптации цветов по контрасту');

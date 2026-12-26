@@ -125,6 +125,7 @@ function loadInsert() {
         }
     });
     const context = vm.createContext(sandbox);
+    vm.runInContext(extractFunction('mutableObjectPoints'), context);
     vm.runInContext(extractFunction('insertVertexForHandle'), context);
     return { context, calls };
 }
@@ -136,6 +137,7 @@ function loadRemove() {
         invalidateObjectBounds: () => {}
     });
     const context = vm.createContext(sandbox);
+    vm.runInContext(extractFunction('mutableObjectPoints'), context);
     vm.runInContext(extractFunction('removeDeformVertex'), context);
     return context;
 }

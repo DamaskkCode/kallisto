@@ -12,6 +12,18 @@ let ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 const $ = (selector) => document.querySelector(selector); // Утилиты для быстрого поиска элементов в DOM
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
+// R2: URL цього файлу. document.currentScript валідний лише під час синхронного
+// виконання скрипту, тому фіксуємо сразу при завантаженні. Потрібен для генерації
+// воркер-бандлу: fetch власного джерела app.js і витяг з нього рендер-замкнення.
+const appScriptSrc = (function () {
+    try {
+        const current = document.currentScript;
+        return current && current.src ? current.src : null;
+    } catch (error) {
+        return null;
+    }
+})();
+
 /* --- МНОЖИТЕЛЬ РАСТЕРИЗАЦИИ ПОЛОТНА ---
 
  * Сколько битмапных пикселей приходится на один CSS-пиксель доски.
@@ -43,6 +55,47 @@ function interfaceZoomFactor() {
 function computeRenderScale() {
     return (window.devicePixelRatio || 1) * interfaceZoomFactor();
 }
+
+// --- R1: тайловий статичний кеш (прототип за флагом ?cache=tiles) ---
+// Замість одного великого бітмапа staticCacheCanvas — сітка тайлів 512×512 CSS-px,
+// прив'язана до світових координат. Кожен тайл растеризується в тому самому масштабі,
+// що й екран (zoom × renderScale), тому вивід строго 1:1 і цілопіксельний.
+// За замовчуванням флаг вимкнений: tileCacheEnabled=false — старий шлях кеша працює
+// неторкнутий. При помилці — автоматичний fallback (tileCacheBroken) + console.warn.
+const TILE_CACHE_CSS_SIZE = 512;                    // розмір тайла в CSS-px (екранний простір)
+const TILE_CACHE_BLEED_PX = 4;                      // запас на швах тайлів (пристроєвих px): напівпрозорі краї, обводки, тіні
+const TILE_CACHE_MEMORY_BUDGET = 160 * 1024 * 1024; // ліміт LRU для суми всіх тайлів (байти; орієнтир ТЗ 128–192 МБ)
+const TILE_CACHE_SYNC_BUDGET_MS = 8;                // бюджет синхронної перебудови малого набору брудних тайлів
+const TILE_CACHE_BUILD_BUDGET_MS = 6;               // бюджет однієї порції фонової збірки (rAF)
+const TILE_CACHE_SYNC_MAX_TILES = 3;                // максимум брудних тайлів для синхронної перебудови за кадр
+
+function tileCacheFlagEnabled(search, storage) {
+    try {
+        if (new URLSearchParams(search || '').get('cache') === 'tiles') return true;
+        const stored = storage ? storage.getItem('kallisto.cache.tiles') : null;
+        return String(stored || '') === '1';
+    } catch (error) {
+        return false;
+    }
+}
+// --- R2: фоновий рендер тайлів у Worker через OffscreenCanvas (прототип) ---
+// Флаг ?renderer=offscreen автоматично ввімикає тайловий режим: саме тайли
+// є носієм фонової збірки (у старому шляху — єдиний бітмап staticCacheCanvas).
+// За замовчуванням обидва флаги вимкн.; при помилці воркера — console.warn
+// і автоматичний fallback на R1-шлях (offscreenBroken).
+function offscreenRendererFlagEnabled(search, storage) {
+    try {
+        if (new URLSearchParams(search || '').get('renderer') === 'offscreen') return true;
+        const stored = storage ? storage.getItem('kallisto.renderer.offscreen') : null;
+        return String(stored || '') === '1';
+    } catch (error) {
+        return false;
+    }
+}
+const offscreenRendererEnabled = offscreenRendererFlagEnabled(window.location.search, window.localStorage);
+const tileCacheEnabled = tileCacheFlagEnabled(window.location.search, window.localStorage) || offscreenRendererEnabled;
+let tileCacheBroken = false;
+let tileCache = null;
 
 // --- ДИАГНОСТИКА ЗАПУСКА (ТОЛЬКО ПО ?wbperf=1) ---
 // Не меняет интерфейс и данные: помогает отличить обычное переключение вкладки,
@@ -224,8 +277,39 @@ if (WB_PERF_ENABLED) {
         },
         reset() {
             wbPerfStats.clear();
+        },
+        // Тільки читає розміри полотно: нічого не створює, не перераховує кеші.
+        canvasMemory() {
+            const items = [
+                { name: 'main', element: canvas },
+                { name: 'staticCache', element: staticCacheCanvas },
+                { name: 'zoomPreview', element: zoomPreviewCanvas },
+                { name: 'zoomPreviewBuild', element: zoomPreviewBuildCanvas }
+            ];
+            const canvases = items.map(({ name, element }) => {
+                const width = element ? (element.width || 0) : 0;
+                const height = element ? (element.height || 0) : 0;
+                return { name, width, height, bytes: width * height * 4 };
+            });
+            // Тайловий кеш (R1): тайли — не один елемент, тому рахуємо їхні байти напряму.
+            if (tileCacheEnabled) {
+                canvases.push({ name: 'tileCache', width: 0, height: 0, bytes: tileCache ? tileCache.bytes : 0 });
+            }
+            return { canvases, totalBytes: canvases.reduce((sum, item) => sum + item.bytes, 0) };
         }
     };
+
+    // Можливості оточення — один раз при запуску. Тільки typeof-перевірки:
+    // getContext('webgl'/'webgpu') не викликаємо, щоб не створювати зайвих контекстів.
+    wbPerfLog('capabilities', {
+        offscreenCanvas: typeof OffscreenCanvas !== 'undefined',
+        worker: typeof Worker !== 'undefined',
+        webgl2: typeof WebGL2RenderingContext !== 'undefined',
+        webgpu: !!(navigator && navigator.gpu),
+        createImageBitmap: typeof createImageBitmap === 'function',
+        renderScale: typeof renderScale !== 'undefined' ? renderScale : null,
+        tileCache: tileCacheEnabled
+    });
 }
 
 // --- ВРЕМЕННЫЙ СЛОЙ ЛАЗЕРА ---
@@ -246,7 +330,7 @@ let laserFrameRequested = false;
 const staticCacheCanvas = document.createElement('canvas');
 const staticCacheCtx = staticCacheCanvas.getContext('2d', { alpha: true });
 const STATIC_CACHE_MARGIN_CSS = 256; // Запас навколо екрана (CSS px) — дозволяє панорамувати без перебудови
-const STATIC_CACHE_PIXEL_BUDGET = 36e6; // Ліміт пам'яті кеша (≈144 МБ)
+const STATIC_CACHE_PIXEL_BUDGET = 16e6; // Бюджет ОДНОГО офскрин-бітмапа (≈64 МБ), а не всього кеша: три бітмапи — не більше ≈192 МБ
 
 let staticCacheBounds = null; // Межі кеша у світових координатах
 let staticCacheOrigin = { x: 0, y: 0 }; // Лівий верхній кут кеша в пристроєвих пікселях полотна
@@ -282,9 +366,10 @@ const TEXT_CACHE_INK_PAD_RATIO = 1;
 // відсікання вони потрібні щокадру. Тому кешуємо їх за ідентичністю об'єкта.
 const objectBoundsMemo = new WeakMap(); // object -> { epoch, bounds }
 let objectBoundsEpoch = 0; // зміна епохи робить усі збережені межі недійсними
-// Розкладка тексту рахується важко, тому живуть в окремому WeakMap-кеші.
-// Ключ — сам об'єкт + ідентичність підпису текстових властивостей; видалені
-// об'єкти звільняє GC.
+// Спрощені для preview точки штриха й розкладка тексту рахуються важко, тому
+// живуть в окремих WeakMap-кешах. Ключ — сам об'єкт + ідентичність точок /
+// підпис текстових властивостей; видалені об'єкти звільняє GC.
+let strokeSimplifyMemo = new WeakMap(); // object -> { points, toleranceKey, simplified }
 // Контур штриха зі змінною товщиною («wavy») не залежить від камери, тому
 // будуємо Path2D один раз на масив точок і ширину. Інакше кожен кадр зуму,
 // перебудова кеша й панорамування заново роздували 8× тисячі точок і
@@ -313,6 +398,7 @@ function markBoardMutated() {
 /** Повна інвалідація мемо меж (після масової заміни об'єктів, наприклад undo). */
 function invalidateAllObjectBounds() {
     objectBoundsEpoch++;
+    strokeSimplifyMemo = new WeakMap();
     textLayoutMemo = new WeakMap();
 }
 
@@ -320,6 +406,7 @@ function invalidateAllObjectBounds() {
 function invalidateObjectBounds(object) {
     if (!object) return;
     objectBoundsMemo.delete(object);
+    strokeSimplifyMemo.delete(object);
 }
 
 // Асинхронные картинки, постеры видео и Apple-эмодзи могут прийти пачками.
@@ -346,6 +433,10 @@ function scheduleStaticAssetRefresh(reason = 'asset') {
             staticAssetRefreshReasons.clear();
             isStaticCacheValid = false;
             cancelDeferredCacheBuild();
+            // R2: оновлені ресурси (картинки/постери/емодзі) спершу пушимо у воркер —
+            // isStaticCacheValid=false вище викличе жорстке скидання, і тайли
+            // перебудовуватимуться у воркера вже з новими ресурсами.
+            if (offscreenActive() && tileCache) offscreenPushAssets(tileCache);
             wbPerfLog('static cache asset refresh', { reasons });
             redraw();
         });
@@ -420,6 +511,10 @@ const ZOOM_PREVIEW_OBJECTS_PER_FRAME = 160; // запобіжник для ду�
 // останній redraw() викликає їх без обмежень, тому стан UI завжди актуальний.
 const ANIMATION_UI_THROTTLE_MS = 80;
 let lastStatusUpdateAt = 0;
+// Кеші останніх записів у DOM: однакове значення не переписуємо щоразу.
+let lastStatusCountText = null;
+let lastStatusZoomValue = null;
+let lastStatusPageKey = null;
 let lastGraphCardOverlayAt = 0;
 let lastGraphExpressionOverlayAt = 0;
 let lastInlineVideoOverlayAt = 0;
@@ -431,10 +526,11 @@ function animationUiDue(lastAt) {
     return performance.now() - lastAt >= ANIMATION_UI_THROTTLE_MS;
 }
 
-// MathLive подключается тегом `defer`, а app.js успевает выполнить loadBoard()
-// раньше. Созданный до регистрации кастомного элемента <math-field> получает
-// пустое внутреннее значение, поэтому легенда на доске выглядела пропавшей
-// после перезапуска. Ждём регистрации элемента и только потом строим разметку.
+// MathLive теперь грузится отложенно (ensureMathLive() ниже): тегов в
+// index.html больше нет, і дошка без графіків його не завантажує взагалі.
+// Створений до реєстрації кастомного элемента <math-field> отримує порожнє
+// внутрішнє значення, тому легенда на дошці виглядала зниклою після
+// перезапуску. Чекаємо реєстрації элемента і тільки потім будуємо разметку.
 let mathLiveReadyHooked = false;
 function mathLiveDefined() {
     return typeof window.customElements !== 'undefined' && Boolean(window.customElements.get('math-field'));
@@ -462,15 +558,85 @@ if (typeof window.customElements?.whenDefined === 'function') {
         .catch(() => {});
 }
 
+// Відкладене завантаження MathLive: спершу локальна копия, за її помилки —
+// закріплена версія з CDN (та сама, що раніше прописана в fallback-скрипті
+// index.html). Після помилки кеш проміса скидається, але наступна спроба —
+// не частіше MATHLIVE_RETRY_MS: перемальовування не мають бити у недіючий
+// сервер щоразу.
+const MATHLIVE_LOCAL_CSS = 'vendor/mathlive/mathlive-fonts.css';
+const MATHLIVE_LOCAL_JS = 'vendor/mathlive/mathlive.min.js';
+const MATHLIVE_FALLBACK_JS = 'https://unpkg.com/mathlive@0.111.4';
+const MATHLIVE_RETRY_MS = 2500;
+let mathLiveLoadPromise = null;
+let mathLiveFailedAt = 0;
+
+/** Завантажує MathLive один раз; якщо завантаження вже йде — повертає той самий проміс. */
+function ensureMathLive() {
+    if (mathLiveDefined()) return Promise.resolve();
+    if (mathLiveLoadPromise) return mathLiveLoadPromise;
+    const loading = new Promise((resolve, reject) => {
+        let settled = false;
+        const succeed = () => {
+            if (settled) return;
+            settled = true;
+            disableMathLiveSounds();
+            resolve();
+        };
+        const fail = (error) => {
+            if (settled) return;
+            settled = true;
+            mathLiveLoadPromise = null; // кеш скинуто — наступна спроба можлива
+            mathLiveFailedAt = performance.now();
+            error.mathLiveLogged = true; // помилку логуємо одного разу за епізод
+            console.warn('[MathLive]', error);
+            reject(error);
+        };
+        const loadFallback = (reason) => {
+            const fallback = document.createElement('script');
+            fallback.src = MATHLIVE_FALLBACK_JS;
+            fallback.addEventListener('load', () => {
+                if (mathLiveDefined()) succeed();
+                else fail(new Error('MathLive завантажено, але <math-field> не зареєстровано'));
+            });
+            fallback.addEventListener('error', () => fail(reason));
+            document.head.appendChild(fallback);
+        };
+        if (!document.querySelector('link[href="' + MATHLIVE_LOCAL_CSS + '"]')) {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = MATHLIVE_LOCAL_CSS;
+            document.head.appendChild(link);
+        }
+        const script = document.createElement('script');
+        script.src = MATHLIVE_LOCAL_JS;
+        script.addEventListener('error', () => {
+            loadFallback(new Error('Не вдалося завантажити ' + MATHLIVE_LOCAL_JS));
+        });
+        script.addEventListener('load', () => {
+            if (mathLiveDefined()) succeed();
+            else loadFallback(new Error(MATHLIVE_LOCAL_JS + ' завантажено, але <math-field> не зареєстровано'));
+        });
+        document.head.appendChild(script);
+    });
+    mathLiveLoadPromise = loading;
+    return loading;
+}
+
 function whenMathLiveReady(callback) {
     if (mathLiveDefined()) { disableMathLiveSounds(); callback(); return; }
     if (mathLiveReadyHooked || typeof window.customElements?.whenDefined !== 'function') return;
+    // Захист від retry-шторму: після помилки — не частіше ніж раз на 2,5 с.
+    if (mathLiveFailedAt && performance.now() - mathLiveFailedAt < MATHLIVE_RETRY_MS) return;
     mathLiveReadyHooked = true;
-    window.customElements.whenDefined('math-field').then(() => {
+    ensureMathLive().then(() => {
         mathLiveReadyHooked = false;
         disableMathLiveSounds();
         callback();
-    }).catch(() => { mathLiveReadyHooked = false; });
+    }).catch((error) => {
+        mathLiveReadyHooked = false;
+        // Помилку ensureMathLive вже залогував одного разу (mathLiveLogged).
+        if (error && !error.mathLiveLogged) console.warn('[MathLive]', error);
+    });
 }
 
 // Поріг, після якого велике виділення вигідніше тримати в статичному кеші:
@@ -702,6 +868,10 @@ function mergeStaticCacheDirtyRects(rects, scale) {
  * всі статичні об'єкти у звичайному z-порядку. Решта кеша не чіпається.
  */
 function flushStaticCacheDirty() {
+    return wbPerfTime('cache.flushDirty', flushStaticCacheDirtyImpl);
+}
+
+function flushStaticCacheDirtyImpl() {
     if (!staticCacheDirtyRects.length) return;
     const rects = staticCacheDirtyRects;
     staticCacheDirtyRects = [];
@@ -751,7 +921,7 @@ function flushStaticCacheDirty() {
                 || objectBounds.x + objectBounds.width < left - cullPadding
                 || objectBounds.y > bottom + cullPadding
                 || objectBounds.y + objectBounds.height < top - cullPadding) continue;
-            drawObject(object);
+            drawObject(staticCacheRenderObject(object));
         }
         cacheCtx.restore();
     }
@@ -772,7 +942,7 @@ function paintStaticCacheObject(object) {
     isRenderingStaticCache = true;
     staticCacheCtx.save();
     staticCacheCtx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
-    drawObject(object);
+    drawObject(staticCacheRenderObject(object));
     staticCacheCtx.restore();
     ctx = previousCtx;
     isRenderingStaticCache = false;
@@ -1017,6 +1187,10 @@ function drawCacheBitmap(cacheCanvas, bounds, cacheScale) {
  * повній перебудові, але коштує частки мілісекунди замість повного рендера.
  */
 function scrollStaticCacheToCamera(scale) {
+    return wbPerfTime('cache.scroll', () => scrollStaticCacheToCameraImpl(scale));
+}
+
+function scrollStaticCacheToCameraImpl(scale) {
     staticCacheLastStrips = [];
     if (!isStaticCacheValid || !staticCacheCanvas.width || !staticCacheCanvas.height || !staticCacheBounds) return false;
     if (staticCacheScale !== scale
@@ -1103,7 +1277,7 @@ function scrollStaticCacheToCamera(scale) {
                 || bounds.x + bounds.width < worldX - cullPadding
                 || bounds.y > worldY + worldH + cullPadding
                 || bounds.y + bounds.height < worldY - cullPadding) continue;
-            drawObject(object);
+            drawObject(staticCacheRenderObject(object));
         }
         cacheCtx.restore();
     }
@@ -1113,6 +1287,7 @@ function scrollStaticCacheToCamera(scale) {
 }
 
 function updateStaticCacheImpl() {
+    lastStaticMembershipSignature = null;
     cancelDeferredCacheBuild();
     staticCacheDirtyRects = [];
     staticCacheLastStrips = [];
@@ -1191,7 +1366,7 @@ function updateStaticCacheImpl() {
             || bounds.y > staticCacheBounds.y + staticCacheBounds.height + cullPadding
             || bounds.y + bounds.height < staticCacheBounds.y - cullPadding
         )) continue;
-        drawObject(object);
+        drawObject(staticCacheRenderObject(object));
     }
     isRenderingStaticCache = false;
 
@@ -1204,11 +1379,55 @@ function updateStaticCache() {
     return wbPerfTime('staticCache.update', updateStaticCacheImpl);
 }
 
-// Усі стадії рендеру (точний кеш, preview зуму, відкладена добудова) малюють
- // об'єкт із тими самими точками: жодного RDP-спрощення за масштабом тут
- // немає, бо воно змінювало форму штриха між стадіями («сходи» під час зуму
- // та інша форма після його завершення). Shape-інваріантність забезпечує
- // канонічний маршрут рендеру (strokeRenderRoute) і кеш Path2D.
+/**
+ * Готує копію штриха зі спрощеними точками для preview. Спрощення RDP залежить
+ * від масштабу, тому кешуємо його за об'єктом і близкістю допуску: повторні
+ * кадри зуму не перераховують тисячі точок заново. Допуск квантизуємо до пів
+ * октави (а не 1/16, як раніше): декілька щелчків колеса поспіль уживаються
+ * одного спрощення, і разом із кешем Path2D це прибирає фризи на щільних
+ * штрихах.
+ */
+const ZOOM_PREVIEW_TOLERANCE_PX = 0.25; // пристроєвих пікселів; лише для LOD-копії під час зуму/кешу
+
+// Нижче цього зуму точний кеш малює штрихи з тим самим субпіксельним
+// спрощенням, що й preview: на 25–50% різниця невидима (допуск 0.3 px), а
+// растеризація щільних «хвилястих» штрихів дешевша в рази — без фризу в
+// момент, коли анімація зуму зупиняється.
+const STATIC_CACHE_SIMPLIFY_BELOW_ZOOM = 0.5;
+
+function previewRenderObject(object, tolerance) {
+    // Крива за вузлами не проходить субпіксельне спрощення: вузли — це дані
+    // користувача, а не шум кисті. (Перевірка дублює isNodeCurve, щоб функція
+    // лишалася самодостатньою — її витягують у тести.)
+    if (object.type === 'curve' && !object.brush) return object;
+    if ((object.type !== 'stroke' && object.type !== 'curve')
+        || !Array.isArray(object.points) || object.points.length <= 2) return object;
+    const toleranceKey = Math.ceil(Math.log2(Math.max(1e-9, tolerance)) * 2) / 2;
+    const cached = strokeSimplifyMemo.get(object);
+    if (cached && cached.points === object.points && cached.toleranceKey === toleranceKey) {
+        if (cached.simplified.length >= 2 && cached.simplified.length < object.points.length) {
+            return { ...object, points: cached.simplified };
+        }
+        return object;
+    }
+    const simplified = simplifyPolylineRdp(object.points, Math.pow(2, toleranceKey));
+    strokeSimplifyMemo.set(object, { points: object.points, toleranceKey, simplified });
+    if (simplified.length >= 2 && simplified.length < object.points.length) {
+        return { ...object, points: simplified };
+    }
+    return object;
+}
+
+/**
+ * Об'єкт для растру в статичний кеш. На малих масштабах беремо субпіксельне
+ * спрощення preview: воно не видиме оком, але прибирає дорогу растеризацію
+ * тисяч точок у щільних штрихах.
+ */
+function staticCacheRenderObject(object) {
+    if (state.camera.zoom >= STATIC_CACHE_SIMPLIFY_BELOW_ZOOM) return object;
+    const scale = Math.max(1e-5, state.camera.zoom * (renderScale));
+    return previewRenderObject(object, ZOOM_PREVIEW_TOLERANCE_PX / scale);
+}
 
 /** Зупиняє лише незавершену фонову збірку; готовий preview на екрані лишається. */
 function cancelZoomPreviewBuild() {
@@ -1222,7 +1441,19 @@ function cancelZoomPreviewBuild() {
 /** Повністю викидає preview (вміст дошки або розмір полотна змінилися). */
 function invalidateZoomPreview() {
     cancelZoomPreviewBuild();
+    releaseZoomPreviewCanvases();
+}
+
+/** Звільняє бітмапи preview: обнуляє розміри канвасів і пов'язаний стан. */
+function releaseZoomPreviewCanvases() {
+    zoomPreviewCanvas.width = 0;
+    zoomPreviewCanvas.height = 0;
+    zoomPreviewBuildCanvas.width = 0;
+    zoomPreviewBuildCanvas.height = 0;
     zoomPreviewReady = false;
+    zoomPreviewBounds = null;
+    zoomPreviewScale = 0;
+    zoomPreviewViewport = { width: 0, height: 0 };
 }
 
 /**
@@ -1244,6 +1475,11 @@ function buildZoomPreview(targetZoom) {
     const margin = staticCacheMargin(ratio);
     const cacheWidth = width + margin * 2;
     const cacheHeight = height + margin * 2;
+    // Не влізає в бюджет пам'яті — не виділяємо бітмапи, відкидаємо preview.
+    if (cacheWidth * cacheHeight > STATIC_CACHE_PIXEL_BUDGET) {
+        invalidateZoomPreview();
+        return false;
+    }
     const camera = zoomAnimation
         ? {
             x: zoomAnimation.anchor.x - zoomAnimation.world.x * targetZoom,
@@ -1280,6 +1516,7 @@ function buildZoomPreview(targetZoom) {
         viewport: { width, height },
         selectionKey: staticSelectionKey(),
         contentRevision: boardContentRevision,
+        tolerance: ZOOM_PREVIEW_TOLERANCE_PX / scale,
         cullPadding: 48 / targetZoom
     };
     scheduleZoomPreviewBuildStep();
@@ -1319,6 +1556,10 @@ function commitZoomPreviewBuild(build) {
 }
 
 function stepZoomPreviewBuild(budgetMs = ZOOM_PREVIEW_BUDGET_MS) {
+    return wbPerfTime('zoomPreview.buildStep', () => stepZoomPreviewBuildImpl(budgetMs));
+}
+
+function stepZoomPreviewBuildImpl(budgetMs = ZOOM_PREVIEW_BUDGET_MS) {
     const build = zoomPreviewBuild;
     if (!build) return;
     if (build.contentRevision !== boardContentRevision
@@ -1352,7 +1593,7 @@ function stepZoomPreviewBuild(budgetMs = ZOOM_PREVIEW_BUDGET_MS) {
 
             if (build.drawIndex >= build.items.length) break;
             const object = build.items[build.drawIndex++];
-            drawObject(object);
+            drawObject(previewRenderObject(object, build.tolerance));
             drawn++;
             if (drawn >= ZOOM_PREVIEW_OBJECTS_PER_FRAME) break;
         }
@@ -1561,7 +1802,7 @@ function stepDeferredCacheBuild(budgetMs = 4) {
         const object = build.items[build.index];
         build.index++;
         drawn++;
-        drawObject(object);
+        drawObject(staticCacheRenderObject(object));
         if (performance.now() - started >= budgetMs) break;
     }
 
@@ -1572,6 +1813,7 @@ function stepDeferredCacheBuild(budgetMs = 4) {
         deferredCacheBuild = null;
         isStaticCacheValid = true;
         redraw();
+        lastStaticMembershipSignature = null;
     } else {
         scheduleDeferredCacheBuildStep();
     }
@@ -1587,6 +1829,1927 @@ function deferredCacheBuildUsable(selectionKey) {
         || staticCacheViewport.height !== canvas.height
         || Math.abs(staticCacheScale - scale) > 0.01) return false;
     return true;
+}
+
+// ==========================================
+// R1: механізм тайлового кеша (?cache=tiles)
+// ==========================================
+//
+// Екран покрито сіткою тайлів у світових координатах (кожен — 512×512 CSS-px).
+// Тайл растеризується в масштабі екрана (zoom × renderScale) — вивід строго 1:1.
+// Ключ тайла (за ТЗ): col, row, scale, boardContentRevision, staticSelectionKey(),
+// staticCacheLayerKeyValue(), staticCachePageKeyValue().
+//
+// Інвалідація:
+// - Жорстка (повна перебудова): зміна scale/ratio, порядку шарів/сторінки або
+//   зовнішня isStaticCacheValid=false (undo/бекап/ресурс/завантаження дошки).
+//   Кадри тайлового режиму самі лишають valid=true, тому false — лише зовнішня подія.
+// - М'яка (локальна): revision/виділення — брудними стають лише тайли, що перетинають
+//   dirty-прямокутники (queueStaticCacheDirty), як flushStaticCacheDirty старого шляху.
+//
+// Bleed (TILE_CACHE_BLEED_PX): растр тайла покриває ячейку, розширену на bleed, тому
+// напівпрозорі краї та тіні не обрізаються на швах; композиція кліпує точними прямокутниками
+// ячейок — кожен піксель екрана малює рівно один тайл (без подвійного напівпрозорого).
+//
+// Пам'ять: LRU за байтами (TILE_CACHE_MEMORY_BUDGET); WBPerf.canvasMemory() рахує тайли.
+// Фонова збірка — порціями (rAF, TILE_CACHE_BUILD_BUDGET_MS); малий набір брудних тайлів
+// (≤ TILE_CACHE_SYNC_MAX_TILES) перебудовується синхронно в кадрі — відповідник локального
+// перемальовування старого шляху, щоб малювання/правка не додавали затримки.
+
+/** Чиста: параметри тайлів від масштабу та renderScale. Ділення на нуль виключено. */
+function tileCacheParams(scale, ratio) {
+    const safeScale = Math.max(1e-6, Number(scale) || 0);
+    const safeRatio = Math.max(1e-6, Number(ratio) || 1);
+    const tileDevice = Math.max(64, Math.round(TILE_CACHE_CSS_SIZE * safeRatio));
+    return {
+        tileDevice,
+        tileWorld: tileDevice / safeScale,
+        bleedDevice: TILE_CACHE_BLEED_PX,
+        bleedWorld: TILE_CACHE_BLEED_PX / safeScale
+    };
+}
+
+/** Чиста: розмір раstra одного тайла (ячейка + bleed з обох боків). */
+function tileCacheRasterSize(params) {
+    return params.tileDevice + params.bleedDevice * 2;
+}
+
+/** Чиста: світовий прямокутник ячейки сітки. */
+function tileCacheCellWorldRect(col, row, params) {
+    return {
+        x: col * params.tileWorld,
+        y: row * params.tileWorld,
+        width: params.tileWorld,
+        height: params.tileWorld
+    };
+}
+
+/** Чиста: діапазон col/row (inclusive) ячейок, що перетинають світовий прямокутник. */
+function tileCacheCellsForRect(rect, params) {
+    if (!rect || !params || !(params.tileWorld > 0)) return null;
+    if (!(rect.width > 0) && !(rect.height > 0)) return null;
+    // Камера з нульовим масштабом дає NaN/Infinity межі — такий прямокутник
+    // неможливо розкласти по сітці, краще визнати його «порожнім» (null).
+    if (!Number.isFinite(rect.x) || !Number.isFinite(rect.y)
+        || !Number.isFinite(rect.width) || !Number.isFinite(rect.height)) return null;
+    const tileWorld = params.tileWorld;
+    return {
+        col0: Math.floor(rect.x / tileWorld),
+        col1: Math.floor((rect.x + rect.width) / tileWorld),
+        row0: Math.floor(rect.y / tileWorld),
+        row1: Math.floor((rect.y + rect.height) / tileWorld)
+    };
+}
+
+/** Чиста: структурний ключ ячейки (col, row, scale) — для Map тайлів. */
+function tileCacheCellKey(col, row, params, scale) {
+    return `${col}|${row}|${scale}`;
+}
+
+/** Чиста: повний ключ тайла за ТЗ (col, row, scale, revision, selection, layer, page). */
+function tileCacheKey(col, row, params, scale, revision, selectionKey, layerKey, pageKey) {
+    return `${col}|${row}|${scale}|${revision}|${selectionKey}|${layerKey}|${pageKey}`;
+}
+
+/**
+ * Чиста: ціла позиція верхнього лівого кута ячейки на екрані в пристроєвих px.
+ * Камера вирівняна за сіткою пристроєвих пікселів (snapCameraToDevicePixels), тому
+ * результат цілий — композиція тайлів піксельно точна, без дробного масштабування.
+ */
+function tileCacheScreenPos(col, row, params, ratio, camX, camY) {
+    return {
+        x: col * params.tileDevice + Math.round(ratio * camX),
+        y: row * params.tileDevice + Math.round(ratio * camY)
+    };
+}
+
+/** Чиста: які тайли витіснити, щоб влізти в бюджет (LRU; keepKeys не витісняються). */
+function tileCacheEvictSelection(tiles, budgetBytes, keepCellKeys) {
+    let total = 0;
+    for (const tile of tiles) total += tile.bytes;
+    if (total <= budgetBytes) return [];
+    const evictable = tiles
+        .filter(tile => !keepCellKeys.has(tile.cellKey))
+        .sort((a, b) => a.lastUsed - b.lastUsed);
+    const evicted = [];
+    for (const tile of evictable) {
+        if (total <= budgetBytes) break;
+        total -= tile.bytes;
+        evicted.push(tile);
+    }
+    return evicted;
+}
+
+/** Чиста: умова жорсткої інвалідації (scale/ratio/layer/page або зовнішня). */
+function tileCacheNeedsHardReset(cache, scale, ratio, layerKey, pageKey, cacheValid) {
+    if (!cache) return true;
+    if (cache.scale !== scale) return true;
+    if (Math.abs(cache.ratio - ratio) > 1e-9) return true;
+    if (cache.layerKey !== layerKey) return true;
+    if (cache.pageKey !== pageKey) return true;
+    // У тайловому режимі кадри лишають isStaticCacheValid=true навіть за неповного
+    // покриття (тайли добудовуються — наявний вміст не псується). Тому false тут —
+    // лише зовнішня інвалідація (undo, оновлення ресурсів, завантаження дошки):
+    // вона вимагає повної перебудови, як updateStaticCache у старому шляху.
+    if (!cacheValid) return true;
+    return false;
+}
+
+/** Чиста: чи всі ячейки екрана наявні та свіжі. */
+function tileCacheScreenComplete(cache, cells) {
+    if (!cells) return false;
+    for (let col = cells.col0; col <= cells.col1; col++) {
+        for (let row = cells.row0; row <= cells.row1; row++) {
+            const tile = cache.tiles.get(tileCacheCellKey(col, row, cache.params, cache.scale));
+            if (!tile || !tile.complete || tile.dirty) return false;
+        }
+    }
+    return true;
+}
+
+function tileCacheCreate(scale, ratio, layerKey, pageKey, selectionKey) {
+    // У тайловому режимі єдиний бітмап старого шляху не створюється: не тримаємо
+    // під нього пам'ять (canvas без розміру — 300×150 за замовчуванням, його б
+    // рахував canvasMemory).
+    if (staticCacheCanvas.width) staticCacheCanvas.width = 0;
+    if (staticCacheCanvas.height) staticCacheCanvas.height = 0;
+    staticCacheBounds = null;
+    return {
+        scale,
+        ratio,
+        params: tileCacheParams(scale, ratio),
+        layerKey,
+        pageKey,
+        selectionKey,
+        revision: boardContentRevision,
+        viewport: { width: canvas.width, height: canvas.height },
+        tiles: new Map(),
+        buildQueue: [],
+        frameId: 0,
+        frameCounter: 0,
+        bytes: 0,
+        complete: false,
+        wasComplete: false,
+        membershipReady: false,
+        // R2: лічильник незавершених пушів ресурсів у воркер (гейт збірки).
+        offscreenPendingResources: 0
+    };
+}
+
+function tileCacheDestroy(cache) {
+    if (!cache) return;
+    if (cache.frameId) {
+        cancelAnimationFrame(cache.frameId);
+        cache.frameId = 0;
+    }
+    for (const tile of cache.tiles.values()) {
+        if (tile.canvas.width) tile.canvas.width = 0;
+        if (tile.canvas.height) tile.canvas.height = 0;
+        tile.build = null;
+    }
+    cache.tiles.clear();
+    cache.buildQueue.length = 0;
+    cache.bytes = 0;
+    cache.complete = false;
+    // R2: скид офскрин-канвасів воркера. Кеші ресурсів (imageCache/постери/
+    // емодзі) лишаються — вони ключовані за id об'єкта і не залежать від
+    // масштабу/сторінки. Незавершені флеш-запити скасовуються: відповіді на
+    // них будуть відкинуті (тайла вже немає в кеші).
+    offscreenInflight.clear();
+    if (offscreenWorker && !offscreenBroken) {
+        try { offscreenWorker.postMessage({ type: 'reset' }); } catch (error) { /* воркер міг умерти — не критично */ }
+    }
+}
+
+function tileCacheHardReset(cache, scale, ratio, layerKey, pageKey, selectionKey) {
+    tileCacheDestroy(cache);
+    cache.scale = scale;
+    cache.ratio = ratio;
+    cache.params = tileCacheParams(scale, ratio);
+    cache.layerKey = layerKey;
+    cache.pageKey = pageKey;
+    cache.selectionKey = selectionKey;
+    cache.revision = boardContentRevision;
+    cache.wasComplete = false;
+    cache.membershipReady = false;
+    tileCacheSeedMembership(cache);
+}
+
+/** Первинне наповнення staticCacheIds/меж поточним складом дошки (як beginDeferredStaticCacheBuild). */
+function tileCacheSeedMembership(cache) {
+    staticCacheDirtyRects = [];
+    staticCacheLastStrips = [];
+    const objects = collectStaticObjects();
+    staticCacheIds = new Set();
+    staticCacheObjectBounds = new Map();
+    for (const object of objects) {
+        staticCacheIds.add(object.id);
+        const bounds = getStaticCacheObjectBounds(object);
+        if (bounds) staticCacheObjectBounds.set(object.id, bounds);
+    }
+    staticCacheSelectionKey = cache.selectionKey;
+    staticCacheObjectCount = objects.length;
+    staticCacheLayerOrderKey = staticCacheLayerKeyValue();
+    staticCachePageKey = staticCachePageKeyValue();
+    cache.membershipReady = true;
+    lastStaticMembershipSignature = null;
+}
+
+/**
+ * Тайловий відповідник syncStaticCacheMembership: замість «домальовування зверху»
+ * й смуг панорамування — dirty-прямокутники (тайл перебудовується цілком у z-порядку).
+ */
+function syncTileCacheMembership(cache) {
+    const expected = collectStaticObjects();
+    const expectedIds = new Set();
+    for (const object of expected) expectedIds.add(object.id);
+
+    // 1. Прибираємо з обліку те, що більше не є статичним (виділене, стерте, приховане).
+    for (const id of [...staticCacheIds]) {
+        if (expectedIds.has(id)) continue;
+        queueStaticCacheDirty(staticCacheObjectBounds.get(id));
+        staticCacheIds.delete(id);
+        staticCacheObjectBounds.delete(id);
+    }
+
+    // 2. Масові зміни — один прямокутник на всю сітку (порог як у старого шляху).
+    let missingCount = 0;
+    for (const object of expected) if (!staticCacheIds.has(object.id)) missingCount++;
+    if (missingCount > 24) {
+        queueStaticCacheDirty(staticCacheBounds);
+        for (const object of expected) {
+            if (staticCacheIds.has(object.id)) continue;
+            staticCacheIds.add(object.id);
+            const bounds = getStaticCacheObjectBounds(object);
+            if (bounds) staticCacheObjectBounds.set(object.id, bounds);
+        }
+        staticCacheSelectionKey = cache.selectionKey;
+        staticCacheObjectCount = expected.length;
+        staticCacheLayerOrderKey = staticCacheLayerKeyValue();
+        staticCachePageKey = staticCachePageKeyValue();
+        return;
+    }
+
+    // 3. Нові об'єкти: кожен — dirty-прямокутник свого прямокутника.
+    for (const object of expected) {
+        if (staticCacheIds.has(object.id)) continue;
+        const bounds = getStaticCacheObjectBounds(object);
+        staticCacheIds.add(object.id);
+        if (bounds) {
+            staticCacheObjectBounds.set(object.id, bounds);
+            queueStaticCacheDirty(bounds);
+        }
+    }
+
+    staticCacheSelectionKey = cache.selectionKey;
+    staticCacheObjectCount = expected.length;
+    staticCacheLayerOrderKey = staticCacheLayerKeyValue();
+    staticCachePageKey = staticCachePageKeyValue();
+}
+
+/** Споживає dirty-прямокутники: позначає брудними тайли, що їх перетинають. */
+function tileCacheConsumeDirtyRects(cache) {
+    if (!staticCacheDirtyRects.length) return [];
+    const rects = staticCacheDirtyRects;
+    staticCacheDirtyRects = [];
+    const params = cache.params;
+    const touched = [];
+    const seen = new Set();
+    for (const rect of rects) {
+        const cells = tileCacheCellsForRect(rect, params);
+        if (!cells) continue;
+        for (let col = cells.col0; col <= cells.col1; col++) {
+            for (let row = cells.row0; row <= cells.row1; row++) {
+                const cellKey = tileCacheCellKey(col, row, params, cache.scale);
+                if (seen.has(cellKey)) continue;
+                seen.add(cellKey);
+                const tile = cache.tiles.get(cellKey);
+                if (!tile) continue;
+                // Rectи живуть на тайлі доки він не перебудується: якщо синхронна
+                // гілка їх не витратила (>TILE_CACHE_SYNC_MAX_TILES — черга у фон),
+                // наступний кадр має побачити ВСІ накопичені rectи, а не лише свіжі.
+                if (!tile.pendingRects) tile.pendingRects = [];
+                tile.pendingRects.push(rect);
+                // Якщо вміст змінився під час рендера тайла — після поточної порції
+                // почнемо заново.
+                if (tile.build && tile.build.active) tile.build.stale = true;
+                if (!tile.dirty) {
+                    tile.dirty = true;
+                    touched.push(tile);
+                }
+            }
+        }
+    }
+    return touched;
+}
+
+/** Ячейки екрана + запасу навколо (запас = STATIC_CACHE_MARGIN_CSS, як у старого шляху). */
+function tileCacheRequired(cache) {
+    const ratio = cache.ratio;
+    const scale = cache.scale;
+    const view = {
+        x: (0 - ratio * state.camera.x) / scale,
+        y: (0 - ratio * state.camera.y) / scale,
+        width: canvas.width / scale,
+        height: canvas.height / scale
+    };
+    const marginWorld = STATIC_CACHE_MARGIN_CSS / Math.max(1e-6, state.camera.zoom);
+    const expanded = {
+        x: view.x - marginWorld,
+        y: view.y - marginWorld,
+        width: view.width + marginWorld * 2,
+        height: view.height + marginWorld * 2
+    };
+    return {
+        view,
+        cells: tileCacheCellsForRect(view, cache.params),
+        expanded,
+        expandedCells: tileCacheCellsForRect(expanded, cache.params)
+    };
+}
+
+function tileCacheMakeTile(cache, col, row) {
+    const params = cache.params;
+    const cellKey = tileCacheCellKey(col, row, params, cache.scale);
+    const size = tileCacheRasterSize(params);
+    const canvasEl = document.createElement('canvas');
+    canvasEl.width = size;
+    canvasEl.height = size;
+    const tileCtx = canvasEl.getContext('2d', { alpha: true });
+    const cell = tileCacheCellWorldRect(col, row, params);
+    const tile = {
+        cellKey,
+        col,
+        row,
+        canvas: canvasEl,
+        ctx: tileCtx,
+        size,
+        bytes: size * size * 4,
+        worldX: cell.x,
+        worldY: cell.y,
+        dirty: true,
+        complete: false,
+        pendingRects: [],
+        queued: false,
+        build: null,
+        lastUsed: cache.frameCounter,
+        key: tileCacheKey(col, row, params, cache.scale, boardContentRevision,
+            cache.selectionKey, cache.layerKey, cache.pageKey)
+    };
+    cache.tiles.set(cellKey, tile);
+    cache.bytes += tile.bytes;
+    return tile;
+}
+
+/** Забезпечує наявність усіх ячейок екрана+запасу; брудні/відсутні — у чергу збірки. */
+function tileCacheEnqueueRequired(cache, required) {
+    const params = cache.params;
+    const enqueueRange = (cells) => {
+        if (!cells) return;
+        for (let col = cells.col0; col <= cells.col1; col++) {
+            for (let row = cells.row0; row <= cells.row1; row++) {
+                const cellKey = tileCacheCellKey(col, row, params, cache.scale);
+                let tile = cache.tiles.get(cellKey);
+                if (!tile) tile = tileCacheMakeTile(cache, col, row);
+                if (tile.dirty && !tile.queued) {
+                    tile.queued = true;
+                    cache.buildQueue.push(tile);
+                }
+            }
+        }
+    };
+    // Спершу ячейки екрана (швидша збірка того, що видно), потім запас.
+    enqueueRange(required.cells);
+    enqueueRange(required.expandedCells);
+}
+
+/**
+ * Рендер одного тайла порціями: 예산 вичерпано — продовжимо з build.index на
+ * наступному кроці. Растр покриває ячейку, розширену на bleed+cull; межу раstra
+ * саму вміст кліпує. Перетворення deviceX = worldX*scale + (bleedDevice - col*tileDevice):
+ * камера скорочується, тому тайл стабільний відносно cameras, а AA-фаза збігається
+ * з повним полотном (обидві зводяться до цілих зміщень).
+ */
+/**
+ * Рендер-ядро: пред-відсікання об'єктів для тайла — ячейка + bleed + cull-допуск.
+ * Спільне для R1 (renderTileCacheTile) і R2 (head кує items для воркера):
+ * єдине джерело істини, щоб синхронний і фоновий шляхи не роз'їжджалися.
+ */
+function tileCacheTileItems(cache, tile) {
+    const params = cache.params;
+    const cullPadding = 32 / Math.max(1e-6, state.camera.zoom);
+    const expanded = {
+        x: tile.worldX - params.bleedWorld - cullPadding,
+        y: tile.worldY - params.bleedWorld - cullPadding,
+        width: params.tileWorld + (params.bleedWorld + cullPadding) * 2,
+        height: params.tileWorld + (params.bleedWorld + cullPadding) * 2
+    };
+    const items = [];
+    for (const object of collectStaticObjects()) {
+        const bounds = getStaticCacheObjectBounds(object);
+        // Об'єкти без меж не відсікаємо — як у повній перебудові старого шляху
+        // (updateStaticCache): межі невідомі, тому такий об'єкт може потрапити
+        // у будь-який тайл і малюється в його повному списку.
+        if (bounds
+            && (bounds.x > expanded.x + expanded.width || bounds.x + bounds.width < expanded.x
+                || bounds.y > expanded.y + expanded.height || bounds.y + bounds.height < expanded.y)) continue;
+        items.push(object);
+    }
+    return items;
+}
+
+function renderTileCacheTile(cache, tile, budgetMs) {
+    const params = cache.params;
+    const scale = cache.scale;
+    let build = tile.build;
+    if (!build || !build.active) {
+        const items = tileCacheTileItems(cache, tile);
+        const tileCtx = tile.ctx;
+        tileCtx.setTransform(1, 0, 0, 1, 0, 0);
+        tileCtx.clearRect(0, 0, tile.size, tile.size);
+        build = { items, index: 0, active: true, stale: false };
+        tile.build = build;
+    }
+    // Перетворення ставиться НА КОЖНОМУ виклику, а не лише на новому build:
+    // R2-воркер пре-інсталює tile.build із items голови перед викликом — без
+    // цього кроку identity-гілка пропускала б зсув клітини і растр малювався
+    // б у світових координатах без від'ємування origin тайла. Для продовження
+    // побудови (бюджет) той самий абсолютний transform — без змін.
+    tile.ctx.setTransform(scale, 0, 0, scale,
+        params.bleedDevice - tile.col * params.tileDevice,
+        params.bleedDevice - tile.row * params.tileDevice);
+    const previousCtx = ctx;
+    ctx = tile.ctx;
+    isRenderingStaticCache = true;
+    const started = performance.now();
+    while (build.index < build.items.length) {
+        const object = build.items[build.index];
+        build.index++;
+        drawObject(staticCacheRenderObject(object));
+        if (budgetMs != null && performance.now() - started >= budgetMs) break;
+    }
+    ctx = previousCtx;
+    isRenderingStaticCache = false;
+
+    if (build.index < build.items.length) return false;
+    if (build.stale) {
+        tile.build = null;
+        return false;
+    }
+    tile.build = null;
+    tile.dirty = false;
+    tile.complete = true;
+    tile.queued = false;
+    tile.pendingRects = [];
+    tile.key = tileCacheKey(tile.col, tile.row, params, cache.scale, boardContentRevision,
+        cache.selectionKey, cache.layerKey, cache.pageKey);
+    const queueIndex = cache.buildQueue.indexOf(tile);
+    if (queueIndex >= 0) cache.buildQueue.splice(queueIndex, 1);
+    return true;
+}
+
+/**
+ * Тайловий відповідник flushStaticCacheDirtyImpl: локальне перемальовування
+ * брудних прямокутників усередині раstra тайла — кліп, clearRect і повторний
+ * рендер усіх об'єктів, що перетинають rect (z-порядок, cul-допуск 4/scale,
+ * об'єкти без меж пропускаються — ті сама апроксимації, що й у старому шляху).
+ * Решта раstra тайла не чіпається. Якщо бюджет вичерпано посередині — тайл
+ * лишається брудним і повністю перебудується у фоні.
+ */
+function tileCacheFlushTile(cache, tile, rects, budgetMs) {
+    const params = cache.params;
+    const scale = cache.scale;
+    // Растровий трансформ тайла: r = w * scale + (bleed - col*tileDevice).
+    const offsetX = params.bleedDevice - tile.col * params.tileDevice;
+    const offsetY = params.bleedDevice - tile.row * params.tileDevice;
+    const merged = mergeStaticCacheDirtyRects(rects, scale);
+    const objects = collectStaticObjects();
+    const boundsCache = new Map();
+    const boundsOf = object => {
+        if (!boundsCache.has(object.id)) boundsCache.set(object.id, getStaticCacheObjectBounds(object));
+        return boundsCache.get(object.id);
+    };
+    const cullPadding = 4 / Math.max(1e-6, scale);
+    const tileCtx = tile.ctx;
+    const previousCtx = ctx;
+    const started = performance.now();
+    ctx = tileCtx;
+    isRenderingStaticCache = true;
+    let aborted = false;
+    try {
+        for (const rect of merged) {
+            const left = Math.max(0, Math.floor(rect.x * scale + offsetX));
+            const top = Math.max(0, Math.floor(rect.y * scale + offsetY));
+            const right = Math.min(tile.size, Math.ceil((rect.x + rect.width) * scale + offsetX));
+            const bottom = Math.min(tile.size, Math.ceil((rect.y + rect.height) * scale + offsetY));
+            if (right <= left || bottom <= top) continue;
+            tileCtx.save();
+            tileCtx.setTransform(1, 0, 0, 1, 0, 0);
+            tileCtx.beginPath();
+            tileCtx.rect(left, top, right - left, bottom - top);
+            tileCtx.clip();
+            tileCtx.clearRect(left, top, right - left, bottom - top);
+            tileCtx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
+            for (const object of objects) {
+                const objectBounds = boundsOf(object);
+                if (!objectBounds) continue;
+                if (objectBounds.x > rect.x + rect.width + cullPadding
+                    || objectBounds.x + objectBounds.width < rect.x - cullPadding
+                    || objectBounds.y > rect.y + rect.height + cullPadding
+                    || objectBounds.y + objectBounds.height < rect.y - cullPadding) continue;
+                drawObject(staticCacheRenderObject(object));
+                if (budgetMs != null && performance.now() - started >= budgetMs) {
+                    aborted = true;
+                    break;
+                }
+            }
+            tileCtx.restore();
+            if (aborted) break;
+        }
+    } finally {
+        ctx = previousCtx;
+        isRenderingStaticCache = false;
+    }
+    if (aborted) {
+        // Клип-регіон вже очищено, але домальовано не все — тайл лишається брудним.
+        tile.dirty = true;
+        tile.complete = false;
+        return false;
+    }
+    tile.dirty = false;
+    tile.complete = true;
+    tile.queued = false;
+    tile.pendingRects = [];
+    tile.key = tileCacheKey(tile.col, tile.row, params, cache.scale, boardContentRevision,
+        cache.selectionKey, cache.layerKey, cache.pageKey);
+    const queueIndex = cache.buildQueue.indexOf(tile);
+    if (queueIndex >= 0) cache.buildQueue.splice(queueIndex, 1);
+    return true;
+}
+
+function scheduleTileCacheBuildStep(cache) {
+    if (!cache || cache.frameId || !cache.buildQueue.length) return;
+    cache.frameId = requestAnimationFrame(() => {
+        cache.frameId = 0;
+        if (tileCache !== cache) return;
+        stepTileCacheBuild();
+    });
+}
+
+function stepTileCacheBuild() {
+    const cache = tileCache;
+    if (!cache || !cache.buildQueue.length) return;
+    if (offscreenActive()) {
+        // R2: один запит на кадр у воркер (флеш або повна збірка); наступна
+        // спроба — наступним кадром. Відповідь обробляє offscreenHandleBuilt.
+        offscreenBuildStep(cache);
+        scheduleTileCacheBuildStep(cache);
+        return;
+    }
+    const tile = cache.buildQueue[0];
+    wbPerfTime('tileCache.buildStep', () => {
+        renderTileCacheTile(cache, tile, TILE_CACHE_BUILD_BUDGET_MS);
+    });
+    tileCacheAfterBuildStep(cache);
+}
+
+function tileCacheAfterBuildStep(cache) {
+    if (tileCache !== cache) return;
+    if (!cache.complete) {
+        const required = tileCacheRequired(cache);
+        if (tileCacheScreenComplete(cache, required.cells)) {
+            cache.complete = true;
+            isStaticCacheValid = true;
+            redraw();
+            lastStaticMembershipSignature = null;
+        }
+    }
+    if (cache.buildQueue.length) scheduleTileCacheBuildStep(cache);
+}
+
+function tileCacheComposite(cache, required) {
+    const params = cache.params;
+    const ratio = cache.ratio;
+    const cells = required.cells;
+    if (!cells) return;
+    cache.frameCounter++;
+    const keepCellKeys = new Set();
+    const screenTiles = [];
+    for (let col = cells.col0; col <= cells.col1; col++) {
+        for (let row = cells.row0; row <= cells.row1; row++) {
+            const tile = cache.tiles.get(tileCacheCellKey(col, row, params, cache.scale));
+            if (!tile || !tile.complete || tile.dirty) continue;
+            screenTiles.push(tile);
+            keepCellKeys.add(tile.cellKey);
+            tile.lastUsed = cache.frameCounter;
+        }
+    }
+    if (!screenTiles.length) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    // Композиція source-rect: із раstra тайла береться лише ядро ячейки (без bleed),
+    // тому кожен піксель екрана малює рівно один тайл і жоден не ресемплиться.
+    // Варіант із кліп-юнією прямокутників вимірювано псував напівпрозорі AA-пікселі
+    // на стику тайлів (Chrome композитує через кліп-маску інакше, ніж напряму):
+    // 116 пікселів розбіжності з прямим рендером замість 0.
+    for (const tile of screenTiles) {
+        const pos = tileCacheScreenPos(tile.col, tile.row, params, ratio, state.camera.x, state.camera.y);
+        ctx.drawImage(tile.canvas,
+            params.bleedDevice, params.bleedDevice, params.tileDevice, params.tileDevice,
+            pos.x, pos.y, params.tileDevice, params.tileDevice);
+    }
+    ctx.restore();
+    tileCacheEvict(cache, keepCellKeys);
+}
+
+function tileCacheEvict(cache, keepCellKeys) {
+    if (cache.bytes <= TILE_CACHE_MEMORY_BUDGET) return;
+    const evicted = tileCacheEvictSelection([...cache.tiles.values()], TILE_CACHE_MEMORY_BUDGET, keepCellKeys);
+    for (const tile of evicted) {
+        cache.tiles.delete(tile.cellKey);
+        cache.bytes -= tile.bytes;
+        if (tile.canvas.width) tile.canvas.width = 0;
+        if (tile.canvas.height) tile.canvas.height = 0;
+        tile.build = null;
+        tile.queued = false;
+        const queueIndex = cache.buildQueue.indexOf(tile);
+        if (queueIndex >= 0) cache.buildQueue.splice(queueIndex, 1);
+        // R2: відповідь на build-запит цього тайла (якщо ще в дорозі) буде
+        // відкинута за відсутністю тайла в кеші; окремого release-запиту не
+        // треба — воркер звільняє офскрин-канвас одразу після створення бітмапа.
+    }
+}
+
+/** Один кадр тайлового кеша в межах redrawImpl. Повертає true, якщо екран намальовано з тайлів. */
+function tileCacheFrame(scale, selectionKey) {
+    if (!canvas.width || !canvas.height) return false;
+    // R2: за першим кадром тайлового режиму запускаємо воркер (асинхронна
+    // генерація бандлу); доки він не готовий — offscreenActive()=false і
+    // працює шлях R1.
+    if (offscreenRendererEnabled && !offscreenBroken) offscreenEnsureWorker();
+    const ratio = renderScale;
+    const layerKey = staticCacheLayerKeyValue();
+    const pageKey = staticCachePageKeyValue();
+    let cache = tileCache;
+    if (!cache || tileCacheNeedsHardReset(cache, scale, ratio, layerKey, pageKey, isStaticCacheValid)) {
+        if (cache) tileCacheHardReset(cache, scale, ratio, layerKey, pageKey, selectionKey);
+        else {
+            cache = tileCacheCreate(scale, ratio, layerKey, pageKey, selectionKey);
+            tileCache = cache;
+            tileCacheSeedMembership(cache);
+        }
+        // Інваріанта тайлового режиму: доки йде перебудова, isStaticCacheValid
+        // лишається true (неповне покриття ≠ зіпсований вміст). Тому наступний кадр
+        // бачить false лише як зовнішню інвалідацію — і жорстке скидання вище
+        // її обробляє.
+        isStaticCacheValid = true;
+    }
+    // R2: перший пуш ресурсів — одразу після readiness воркера (далі пушать
+    // asset-refresh і membership-sync). Гейт offscreenPendingResources не дає
+    // збірці стартувати, доки усі пуші не завершаться (FIFO канал гарантує,
+    // що воркер побачить ресурс раніше за build-запит, надісланий після пуша).
+    if (offscreenActive() && !offscreenAssetsPushed) {
+        offscreenAssetsPushed = true;
+        offscreenPushAssets(cache);
+    }
+    cache.selectionKey = selectionKey;
+    cache.revision = boardContentRevision;
+    cache.viewport.width = canvas.width;
+    cache.viewport.height = canvas.height;
+    // Штампи для старих хелперів (isStaticCacheFresh, invalidateSelectionCacheRects, partialRedrawRegion).
+    staticCacheScale = scale;
+    staticCacheViewport = cache.viewport;
+    staticCacheCamera = { x: state.camera.x, y: state.camera.y };
+
+    const required = tileCacheRequired(cache);
+    staticCacheBounds = required.expanded;
+
+    if (cache.membershipReady && staticMembershipSyncDue()) {
+        syncTileCacheMembership(cache);
+        // R2: нові об'єкти могли принести нові картинки/постери/емодзі —
+        // пушимо ресурси у воркер (гейт збірки не пропустить збірку без них).
+        if (offscreenActive()) offscreenPushAssets(cache);
+    }
+
+    // Порожня дошка: статичних об'єктів і тайлів немає — кеш не потрібен,
+    // подальший рендер піде напряму (як у старого шляху без кеша).
+    if (staticCacheObjectCount === 0 && !cache.tiles.size && !cache.buildQueue.length) {
+        cache.complete = true;
+        cache.wasComplete = true;
+        return false;
+    }
+
+    const touched = tileCacheConsumeDirtyRects(cache);
+    // Малий набір брудних — синхронне локальне перемальовування в цьому кадрі
+    // (відповідник flushStaticCacheDirty старого шляху): кліп по dirty-rect, а не
+    // повна перебудова раstra цілого тайла — інакше клік на густій дошці коштує
+    // перебудову всього тайла й псує p95 латентності вводу.
+    // R2: коли воркер готовий — збірка йде у воркер (≤1 запита на кадр через
+    // offscreenBuildStep); цей кадр лише лишає тайли брудними в черзі.
+    // Ціна — 2-3 кадри запізнення оновлення тайла (виділення та динамічний рендер
+    // лишаються миттєвими); затримка флеша на головному потоці — zero.
+    if (offscreenActive()) {
+        // навмисно порожньо: черга обробляється offscreenBuildStep
+    } else if (touched.length && touched.length <= TILE_CACHE_SYNC_MAX_TILES) {
+        const started = performance.now();
+        for (const tile of touched) {
+            const remaining = TILE_CACHE_SYNC_BUDGET_MS - (performance.now() - started);
+            if (remaining <= 0) break;
+            const pending = tile.pendingRects;
+            // Flush валідний лише на вже побудованому тайлі (complete=true): на
+            // «сира» раstra clearRect лишив би лише кліп-ділянку решти тайла.
+            if (pending && pending.length && tile.complete && !(tile.build && tile.build.active)) {
+                tileCacheFlushTile(cache, tile, pending, remaining);
+            } else {
+                renderTileCacheTile(cache, tile, remaining);
+            }
+        }
+    }
+    tileCacheEnqueueRequired(cache, required);
+
+    if (tileCacheScreenComplete(cache, required.cells)) {
+        tileCacheComposite(cache, required);
+        isStaticCacheValid = true;
+        cache.complete = true;
+        cache.wasComplete = true;
+        return true;
+    }
+    // Покриття неповне: isStaticCacheValid лишаємо true (інваріанта вище), тайли
+    // добудовуються у фоні; цей кадр покаже preview або помалює напряму.
+    cache.complete = false;
+    scheduleTileCacheBuildStep(cache);
+    return false;
+}
+
+// ==========================================
+// R2: фоновий рендер тайлів у Worker через OffscreenCanvas (прототип,
+// флаг ?renderer=offscreen; за замовчуванням вимкн.)
+// ==========================================
+//
+// Архітектура: головний потік лишається єдиним джерелом істини (камера, склад
+// дошки, ресурси), а Worker виконує важку растеризацію тайлів (повна збірка;
+// flush/dirty-rect покритий цією ж повною перебудовою — див. offscreenBuildStep)
+// на OffscreenCanvas і повертає ImageBitmap через transfer postMessage.
+// Головна нитка лише блить бітмап у тайл і композує — жодної растеризації на
+// головному потоці.
+//
+// Увесь рендер-ядро (drawObject, renderTileCacheTile, imageCache, state...)
+// береться з того самого app.js у runtime (BFS-замкнення від drawObject +
+// staticCacheRenderObject) — R1 і R2 ділять один код і не можуть роз'їхатися. Воркер-бандл генерується з джерела: shim-и → IIFE-джерела
+// (board-surface/unit-circle) → top-level змінні у порядку джерела → функції
+// замкнення → overrides → WBEmoji (cache-only) → протокол.
+//
+// Fallback: якщо Worker/OffscreenCanvas відсутні або сталася будь-яка помилка
+// воркера — console.warn + offscreenBroken=true, і збірка тайлів повертається
+// на синхронний шлях R1 (tileCacheBroken лишається другим рубіжем).
+
+let offscreenBroken = false;        // воркер зламався — працюємо шляхом R1
+let offscreenWorker = null;         // екземпляр Worker
+let offscreenWorkerReady = false;   // воркер ініціалізований (шрифти завантажені)
+let offscreenStarting = false;      // триває генерація бандлу/старт
+let offscreenReqSeq = 0;            // лічильник reqId запитів на збірку
+let offscreenAssetsPushed = false;  // чи пушено ресурси поточному воркерові
+const offscreenInflight = new Map();      // reqId -> {tile, cache, cellKey, revision}
+const offscreenPushedImages = new Map();  // id об'єкта -> пушена HTMLImageElement
+const offscreenPushedPosters = new Map(); // id об'єкта -> пушений постер
+const offscreenPushedEmoji = new Map();   // кластер -> пушене зображення емодзі
+const offscreenEmojiWanted = new Set();   // кластери емодзі, знайдені у статичному тексті
+const TILE_CACHE_OFFSCREEN_MAX_INFLIGHT = 2; // одночасні запити на збірку (ліміт фону)
+
+/** R2 активний: флаг увімкнено, воркер живий і готовий. Інакше — шлях R1. */
+function offscreenActive() {
+    return offscreenRendererEnabled && !offscreenBroken && offscreenWorkerReady && !!offscreenWorker;
+}
+
+/** Запускає генерацію воркера (однократно). Бандл генерується асинхронно
+ *  (fetch джерел); доки воркер не готовий — offscreenActive()=false, працює R1. */
+function offscreenEnsureWorker() {
+    if (offscreenBroken || offscreenWorker || offscreenStarting) return;
+    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
+        offscreenFail('Worker/OffscreenCanvas недоступний', null);
+        return;
+    }
+    offscreenStarting = true;
+    offscreenGenerateBundle().then(source => {
+        offscreenStarting = false;
+        let worker = null;
+        try {
+            const blob = new Blob([source], { type: 'text/javascript' });
+            const url = URL.createObjectURL(blob);
+            worker = new Worker(url);
+            URL.revokeObjectURL(url);
+        } catch (error) {
+            offscreenFail('не вдалося створити воркер', error);
+            return;
+        }
+        offscreenWorker = worker;
+        worker.onmessage = offscreenHandleMessage;
+        worker.onerror = event => offscreenFail('помилка воркера', (event && event.message) || event);
+        worker.postMessage({
+            type: 'init',
+            baseUrl: new URL('.', window.location.href).href,
+            lang: window.WBI18N && typeof window.WBI18N.getLang === 'function' ? window.WBI18N.getLang() : 'uk',
+            handwritingFont: window.__KALLISTO_HANDWRITING_FONT__ || null,
+            renderScale
+        });
+    }).catch(error => {
+        offscreenStarting = false;
+        offscreenFail('не вдалося згенерувати воркер-бандл', error);
+    });
+}
+
+/** Fallback R2: console.warn + terminate + очищення in-flight. Збірка тайлів
+ *  повертається на синхронний шлях R1 (build тайлів знімається — наступний
+ *  stepTileCacheBuild пересчитає items і відрендерить head-шляхом). */
+function offscreenFail(reason, error) {
+    if (offscreenBroken) return;
+    offscreenBroken = true;
+    console.warn('[offscreen] ' + reason + ' — ввімкнено рендер R1 на головному потоці', error || '');
+    if (offscreenWorker) {
+        try { offscreenWorker.terminate(); } catch (terminateError) { /* уже мертвий */ }
+        offscreenWorker = null;
+    }
+    offscreenWorkerReady = false;
+    offscreenInflight.clear();
+    if (tileCache) {
+        for (const tile of tileCache.tiles.values()) tile.build = null;
+        scheduleTileCacheBuildStep(tileCache);
+    }
+}
+
+function offscreenHandleMessage(event) {
+    const data = event.data || {};
+    if (data.type === 'ready') {
+        offscreenWorkerReady = true;
+        // Перший пуш ресурсів: якщо кеш дошки вже є — пушимо зараз, інакше
+        // tileCacheFrame зробить це на першому ж кадрі (offscreenAssetsPushed).
+        if (tileCache && !offscreenAssetsPushed) {
+            offscreenAssetsPushed = true;
+            offscreenPushAssets(tileCache);
+        }
+        return;
+    }
+    if (data.type === 'error') {
+        offscreenFail(data.message || 'помилка воркера', data);
+        return;
+    }
+    if (data.type === 'built') {
+        offscreenHandleBuilt(data);
+    }
+}
+
+/** Пушить у воркер усі ресурси поточного складу дошки: картинки, постери
+ *  відео та емодзі. Воркер тримає їх у власних imageCache/videoPosterCache/
+ *  WBEmoji — рендер-ядро читає ті самі структури, тому растр збігається.
+ *  Ресурси, ще не завантажені head-шляхом, запускаються на завантаження тут
+ *  (loadImageObject/loadVideoPoster/WBEmoji.load); їх finish →
+ *  scheduleStaticAssetRefresh → наступний пуш. */
+function offscreenPushAssets(cache) {
+    if (!offscreenActive() || !cache) return;
+    for (const object of collectStaticObjects()) {
+        if (object.type === 'image') {
+            const image = imageCache.get(object.id);
+            if (image && image.complete && offscreenPushedImages.get(object.id) !== image) {
+                offscreenPushedImages.set(object.id, image);
+                offscreenPushBitmap(cache, 'image', object.id, image);
+            } else if (!image && !pendingImages.has(object.id)) {
+                loadImageObject(object);
+            }
+        } else if (object.type === 'video') {
+            const poster = videoPosterCache.get(object.id);
+            if (poster && poster.complete && poster.naturalWidth
+                && offscreenPushedPosters.get(object.id) !== poster) {
+                offscreenPushedPosters.set(object.id, poster);
+                offscreenPushBitmap(cache, 'poster', object.id, poster);
+            } else if (!poster && object.poster) {
+                loadVideoPoster(object);
+            }
+        } else if (object.type === 'text') {
+            offscreenScanEmoji(object.text);
+        } else if (object.type === 'solid') {
+            offscreenScanEmoji(object.innerText);
+        } else if (object.type === 'emoji') {
+            offscreenScanEmoji(object.emoji);
+        }
+    }
+    // Кластери, що вже завантажилися в head, — у воркер; ще ті, що вантажаться,
+    // підхопить наступний asset-refresh (WBEmoji.onChange → schedule).
+    for (const cluster of offscreenEmojiWanted) {
+        const image = window.WBEmoji ? window.WBEmoji.get(cluster) : null;
+        if (image && offscreenPushedEmoji.get(cluster) !== image) {
+            offscreenPushedEmoji.set(cluster, image);
+            offscreenPushBitmap(cache, 'emoji', cluster, image);
+        }
+    }
+}
+
+/** Сканує рядок на кластери емодзі: запам'ятовує їх і запускає завантаження
+ *  у head (WBEmoji.load → CDN → onChange → scheduleStaticAssetRefresh → пуш). */
+function offscreenScanEmoji(text) {
+    if (!window.WBEmoji) return;
+    const value = String(text || '');
+    if (!value) return;
+    for (const cluster of window.WBEmoji.splitGraphemes(value)) {
+        if (window.WBEmoji.isEmoji(cluster)) {
+            offscreenEmojiWanted.add(cluster);
+            window.WBEmoji.load(cluster);
+        }
+    }
+}
+
+/** Перетворює HTMLImageElement на ImageBitmap і пушить у воркер з transfer
+ *  (без зайвих копій). Гейт offscreenPendingResources блокує запити на збірку,
+ *  доки всі пуші не завершаться: FIFO канал гарантує, що воркер побачить
+ *  ресурс раніше за build-запит, надісланий після цього пуша. */
+function offscreenPushBitmap(cache, kind, key, image) {
+    if (!offscreenWorker) return;
+    cache.offscreenPendingResources = (cache.offscreenPendingResources || 0) + 1;
+    const release = () => {
+        cache.offscreenPendingResources = Math.max(0, (cache.offscreenPendingResources || 0) - 1);
+    };
+    createImageBitmap(image).then(bitmap => {
+        try {
+            offscreenWorker.postMessage({ type: 'resource', kind, key, bitmap }, [bitmap]);
+        } catch (error) {
+            try { bitmap.close(); } catch (closeError) { /* уже закритий */ }
+            offscreenFail('не вдалося пушити ресурс', error);
+        }
+        release();
+    }).catch(() => {
+        // Ресурс не пушиться — тайл намалюється з фолбеком (як «ресурс ще не готовий»).
+        release();
+    });
+}
+
+/** Знімок стану для воркера: рівно те, що читає рендер-ядро (25 полів state).
+ *  layers замінює воркер (пред-відсікані items); Set серіалізується
+ *  structured clone. Усі поля — пласкі дані (камера/стилі/прапорці UI). */
+function offscreenStateSnapshot() {
+    return {
+        camera: { x: state.camera.x, y: state.camera.y, zoom: state.camera.zoom },
+        stroke: state.stroke,
+        width: state.width,
+        lineStyle: state.lineStyle,
+        fill: state.fill,
+        emojiSize: state.emojiSize,
+        emojiChar: state.emojiChar,
+        textEdit: state.textEdit,
+        selectedIds: state.selectedIds,
+        surface: state.surface,
+        boardTheme: state.boardTheme,
+        grid: state.grid,
+        page: state.page,
+        tool: state.tool,
+        draft: state.draft,
+        dragMode: state.dragMode,
+        pointer: state.pointer,
+        polyline: state.polyline,
+        selected: state.selected,
+        alignGuides: state.alignGuides,
+        boxSelect: state.boxSelect,
+        connectorHover: state.connectorHover,
+        groupViewRotation: state.groupViewRotation,
+        lasso: state.lasso
+    };
+}
+
+/** R2-крок фонової збірки: ОДИН запит на кадр.
+ *  Flush (dirty-rect) тут покритий ПОВНОЮ перебудовою тайла: воркер будує на
+ *  новому OffscreenCanvas, тому кліп-флеш повернув би бітмап, намальований
+ *  лише прямокутником, і identity-бліт у тайл стер усе поза ним. Повна
+ *  перебудова з того самого списку items дає той самий растр, що й флеш R1
+ *  (dirty-rect покривають усі зміни; незмінені об'єкти перемальовуються тим
+ *  самим станом — пікселі ідентичні).
+ *  Гейти: ліміт in-flight, незавершені пуші ресурсів. Повертає true, якщо
+ *  запит надіслано. Відповідь обробляє offscreenHandleBuilt. */
+function offscreenBuildStep(cache) {
+    if (offscreenInflight.size >= TILE_CACHE_OFFSCREEN_MAX_INFLIGHT) return false;
+    if ((cache.offscreenPendingResources || 0) > 0) return false;
+    for (const tile of cache.buildQueue) {
+        if (tile.build && tile.build.inFlight) continue;
+        const reqId = ++offscreenReqSeq;
+        const request = {
+            type: 'build',
+            reqId,
+            mode: 'tile',
+            cellKey: tile.cellKey,
+            col: tile.col,
+            row: tile.row,
+            revision: boardContentRevision,
+            scale: cache.scale,
+            ratio: cache.ratio,
+            layerKey: cache.layerKey,
+            pageKey: cache.pageKey,
+            selectionKey: cache.selectionKey,
+            renderScale,
+            lang: window.WBI18N && typeof window.WBI18N.getLang === 'function' ? window.WBI18N.getLang() : 'uk',
+            camera: { x: state.camera.x, y: state.camera.y, zoom: state.camera.zoom },
+            state: offscreenStateSnapshot(),
+            // Пред-відсікані items ячейки — єдине джерело істини tileCacheTileItems
+            // (той самий список, що повна збірка R1): структурне копіювання дешевше
+            // за повний склад дошки, а кліп-межі ті самі.
+            items: tileCacheTileItems(cache, tile),
+            rects: null,
+            budgetMs: null
+        };
+        try {
+            offscreenWorker.postMessage(request);
+        } catch (error) {
+            offscreenFail('не вдалося надіслати запит на збірку', error);
+            return false;
+        }
+        tile.build = {
+            reqId,
+            revision: request.revision,
+            inFlight: true,
+            // active=true: існуючий tileCacheConsumeDirtyRects позначає
+            // застарілі під час збірки тайли (tile.build.stale = true) — без змін.
+            active: true,
+            stale: false,
+            items: request.items
+        };
+        offscreenInflight.set(reqId, { tile, cache, cellKey: tile.cellKey, revision: request.revision });
+        return true;
+    }
+    return false;
+}
+
+/** Обробка результату збірки: валідація свіжості та блить раstra у тайл.
+ *  Кожен вихід закриває бітмап — витоків GPU-пам'яті немає. */
+function offscreenHandleBuilt(data) {
+    const reqId = data.reqId;
+    const entry = offscreenInflight.get(reqId);
+    const bitmap = data.bitmap || null;
+    if (!entry) {
+        if (bitmap) { try { bitmap.close(); } catch (error) { /* уже закритий */ } }
+        return;
+    }
+    offscreenInflight.delete(reqId);
+    const tile = entry.tile;
+    const cache = entry.cache;
+    // Валідація: тайл усе ще в кеші, його build — наш запит, і ніхто не позначив
+    // його застарим. tile.build=null або чужий reqId — зовнішнє скасування
+    // (evict/hard-reset); це те саме, що окремий прапорець cancelled.
+    const alive = tileCache === cache && cache.tiles.get(entry.cellKey) === tile;
+    const build = alive ? tile.build : null;
+    const cancelled = !alive || !build || build.reqId !== reqId;
+    const stale = !cancelled && !!build.stale;
+    // Зміна ревізії під час збірки — растр зроблено для старого вмісту (ТЗ:
+    // скасування застарілих задач за contentRevision). Зміна камери растр тайла
+    // не інвалідує (тайли у світових координатах) — камеру не перевіряємо.
+    const revisionChanged = !cancelled && entry.revision !== boardContentRevision;
+    if (!data.ok || cancelled || stale || revisionChanged) {
+        if (bitmap) { try { bitmap.close(); } catch (error) { /* уже закритий */ } }
+        if (build && build.reqId === reqId) {
+            tile.build = null;
+            // Збірка не завершилася успішно (ok=false, stale або змінилася
+            // ревізія) — старий растр не можна лишати валідним: тайл
+            // позначаємо брудним і повертаємо в чергу, навіть якщо зміна
+            // ревізії не встигла додати dirty-rect.
+            tile.complete = false;
+            tile.dirty = true;
+            if (Array.isArray(cache.buildQueue) && !tile.queued
+                && !cache.buildQueue.includes(tile)) {
+                tile.queued = true;
+                cache.buildQueue.push(tile);
+            }
+        }
+        if (tileCache === cache) tileCacheAfterBuildStep(cache);
+        return;
+    }
+    // Успіх: блить растр воркера у тайл (1:1, identity-трансформ) і закриває бітмап.
+    tile.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    tile.ctx.clearRect(0, 0, tile.size, tile.size);
+    tile.ctx.drawImage(bitmap, 0, 0);
+    try { bitmap.close(); } catch (error) { /* уже закритий */ }
+    tile.build = null;
+    tile.dirty = false;
+    tile.complete = true;
+    tile.queued = false;
+    tile.pendingRects = [];
+    tile.key = tileCacheKey(tile.col, tile.row, cache.params, cache.scale, boardContentRevision,
+        cache.selectionKey, cache.layerKey, cache.pageKey);
+    const queueIndex = cache.buildQueue.indexOf(tile);
+    if (queueIndex >= 0) cache.buildQueue.splice(queueIndex, 1);
+    tileCacheAfterBuildStep(cache);
+}
+
+// ---------- Генерація воркер-бандлу (runtime BFS-замкнення) ----------
+
+/** Джерело скрипта за іменем файлу (з <script src> index.html): береться той
+ *  самий URL із ?v=... — жодного розходження між сторінкою і бандлом. */
+function offscreenScriptSrcByName(name) {
+    const scripts = document.querySelectorAll('script[src]');
+    for (const script of scripts) {
+        try {
+            const url = new URL(script.src, window.location.href);
+            if (url.pathname.endsWith('/' + name)) return script.src;
+        } catch (error) { /*ламааний src — пропускаємо */ }
+    }
+    return null;
+}
+
+/** Межі тіла оголошення функції: спершу перестрибує СПИСОК ПАРАМЕТРІВ (дефолтні
+ *  значення можуть містити фігурні дужки — `data = {}`), а далі balance-сканує
+ *  тіло з урахуванням рядків/коментарів/шаблонів. funcKeywordIndex — позиція
+ *  слова 'function' (або async-префіксу). Повертає {bodyStart, bodyEnd} або null.
+ *  Без цього кроку наївний пошук першого '{' обриває тіло на дефолтному
+ *  параметрі (порушення: function wbPerfLog(event, data = {}) {...}). */
+function offscreenFunctionBodyBounds(source, funcKeywordIndex) {
+    const parenIndex = source.indexOf('(', funcKeywordIndex);
+    if (parenIndex < 0) return null;
+    let depth = 0;
+    let quote = '';
+    let index = parenIndex;
+    for (; index < source.length; index++) {
+        const char = source[index];
+        if (quote) {
+            if (char === '\\') index++;
+            else if (char === quote) quote = '';
+            continue;
+        }
+        if (char === '"' || char === "'" || char === '`') { quote = char; continue; }
+        if (char === '/' && source[index + 1] === '/') {
+            while (index < source.length && source[index] !== '\n') index++;
+            continue;
+        }
+        if (char === '/' && source[index + 1] === '*') {
+            index = source.indexOf('*/', index) + 1;
+            continue;
+        }
+        if (char === '(') depth++;
+        else if (char === ')') { depth--; if (depth === 0) break; }
+    }
+    if (index >= source.length) return null;
+    // Перший не-пробіл після ')' — тіло функции '{'.
+    let bodyStart = -1;
+    for (let j = index + 1; j < source.length; j++) {
+        const char = source[j];
+        if (char === '{') { bodyStart = j; break; }
+        if (char === ' ' || char === '\t' || char === '\r' || char === '\n') continue;
+        if (char === '/' && source[j + 1] === '/') {
+            while (j < source.length && source[j] !== '\n') j++;
+            continue;
+        }
+        if (char === '/' && source[j + 1] === '*') { j = source.indexOf('*/', j) + 1; continue; }
+        break;
+    }
+    if (bodyStart < 0) return null;
+    depth = 0;
+    let started = false;
+    quote = '';
+    for (let k = bodyStart; k < source.length; k++) {
+        const char = source[k];
+        if (quote) {
+            if (char === '\\') k++;
+            else if (char === quote) quote = '';
+            continue;
+        }
+        if (char === '"' || char === "'" || char === '`') { quote = char; continue; }
+        if (char === '/' && source[k + 1] === '/') {
+            while (k < source.length && source[k] !== '\n') k++;
+            continue;
+        }
+        if (char === '/' && source[k + 1] === '*') { k = source.indexOf('*/', k) + 1; continue; }
+        if (char === '{') { depth++; started = true; continue; }
+        if (char === '}') {
+            depth--;
+            if (started && depth === 0) return { bodyStart, bodyEnd: k };
+        }
+    }
+    return null;
+}
+
+/** Витягує оголошення функції (з async-префіксом) з джерела за іменем —
+ *  через offscreenFunctionBodyBounds (параметри + тіло з balance-сканом). */
+function offscreenExtractFunctionFrom(source, name) {
+    const marker = 'function ' + name + '(';
+    const found = source.indexOf(marker);
+    if (found < 0) throw new Error('offscreen bundle: функцію ' + name + ' не знайдено');
+    let start = found;
+    const before = source.slice(Math.max(0, found - 10), found);
+    const asyncMatch = before.match(/async\s+$/);
+    if (asyncMatch) start = found - asyncMatch[0].length;
+    const bounds = offscreenFunctionBodyBounds(source, start);
+    if (!bounds) throw new Error('offscreen bundle: не вдалося розібрати тіло функції ' + name);
+    return source.slice(start, bounds.bodyEnd + 1);
+}
+
+/** Ідентифікатори коду template-aware:рядки/коментарі stripping, але ${...}
+ *  інтерполяція зберігається (інакше залежності всередині шаблонів губляться). */
+function offscreenScanIdents(code) {
+    const out = new Set();
+    let buffer = '';
+    const flush = () => {
+        const re = /\b[A-Za-z_$][\w$]*\b/g;
+        let token;
+        while ((token = re.exec(buffer)) !== null) {
+            const before = buffer[token.index - 1];
+            if (before === '.') continue;
+            const after = buffer[token.index + token[0].length];
+            if (after === ':' && buffer[token.index + token[0].length + 1] !== ':') continue;
+            out.add(token[0]);
+        }
+        buffer = '';
+    };
+    let index = 0;
+    while (index < code.length) {
+        const char = code[index];
+        if (char === '/' && code[index + 1] === '/') {
+            while (index < code.length && code[index] !== '\n') index++;
+            continue;
+        }
+        if (char === '/' && code[index + 1] === '*') {
+            index = code.indexOf('*/', index) + 1;
+            continue;
+        }
+        if (char === '"' || char === "'") {
+            const quote = char;
+            index++;
+            while (index < code.length && code[index] !== quote) {
+                if (code[index] === '\\') index++;
+                index++;
+            }
+            index++;
+            buffer += ' ';
+            continue;
+        }
+        if (char === '`') {
+            index++;
+            while (index < code.length) {
+                if (code[index] === '\\') { index += 2; continue; }
+                if (code[index] === '`') { index++; break; }
+                if (code[index] === '$' && code[index + 1] === '{') {
+                    index += 2;
+                    let depth = 1;
+                    const innerStart = index;
+                    let innerQuote = '';
+                    while (index < code.length && depth > 0) {
+                        const inner = code[index];
+                        if (innerQuote) {
+                            if (inner === '\\') index++;
+                            else if (inner === innerQuote) innerQuote = '';
+                            index++;
+                            continue;
+                        }
+                        if (inner === '"' || inner === "'" || inner === '`') { innerQuote = inner; index++; continue; }
+                        if (inner === '{') depth++;
+                        else if (inner === '}') depth--;
+                        if (depth === 0) break;
+                        index++;
+                    }
+                    buffer += ' ' + code.slice(innerStart, index) + ' ';
+                    index++;
+                    continue;
+                }
+                index++;
+            }
+            buffer += ' ';
+            continue;
+        }
+        buffer += char;
+        index++;
+    }
+    flush();
+    return out;
+}
+
+/** Локальні імена функції: параметри, внутрішні const/let/var, вкладені
+ *  функції/стрiлки/catch — щоб не плутати локалі із зовнішніми залежностями. */
+function offscreenLocalsOf(name, body, source) {
+    const loc = new Set();
+    const signature = source.slice(source.indexOf('function ' + name + '('))
+        .match(/^(?:async\s+)?function \w+\s*\(([^)]*)\)/);
+    if (signature) {
+        signature[1].split(',').forEach(part => {
+            const word = part.trim().split(/[=\s]/)[0];
+            if (word) loc.add(word);
+        });
+    }
+    const innerRe = /\b(?:const|let|var)\s+(\w+)/g;
+    let match;
+    while ((match = innerRe.exec(body)) !== null) loc.add(match[1]);
+    const nestedRe = /function\s*\w*\s*\(([^)]*)\)/g;
+    while ((match = nestedRe.exec(body)) !== null) {
+        match[1].split(',').forEach(part => {
+            const word = part.trim().split(/[=\s]/)[0];
+            if (word) loc.add(word);
+        });
+    }
+    const arrowRe = /(?:^|[^\w])(?:\(([^)]*)\)|(\w+))\s*=>/g;
+    while ((match = arrowRe.exec(body)) !== null) {
+        const params = match[1] || match[2] || '';
+        params.split(',').forEach(part => {
+            const word = part.trim().split(/[=\s]/)[0];
+            if (word) loc.add(word);
+        });
+    }
+    const catchRe = /catch\s*\((\w+)\)/g;
+    while ((match = catchRe.exec(body)) !== null) loc.add(match[1]);
+    return loc;
+}
+
+/** Top-level оголошення джерела: функції (з async) і змінні (const/let/var).
+ *  Для функцій зберігаємо повний слайс (з async-префіксом) і позицію. */
+function offscreenCollectDeclarations(source) {
+    const funcDecls = new Map();
+    const funcRe = /^(async\s+)?function (\w+)\s*\(/gm;
+    let match;
+    while ((match = funcRe.exec(source)) !== null) {
+        const name = match[2];
+        if (funcDecls.has(name)) continue;
+        // тіло — через спільний bounds-сканер (перестрибує параметри з дефолтними
+        // фігурними дужками, інакше body/full обрізаються на `data = {}`)
+        const bounds = offscreenFunctionBodyBounds(source, match.index);
+        if (!bounds) continue;
+        funcDecls.set(name, {
+            start: match.index,
+            end: bounds.bodyEnd + 1,
+            body: source.slice(bounds.bodyStart + 1, bounds.bodyEnd),
+            full: source.slice(match.index, bounds.bodyEnd + 1)
+        });
+    }
+    const varDecls = new Map();
+    const varRe = /^(const|let|var) (\w+)\s*=/gm;
+    while ((match = varRe.exec(source)) !== null) {
+        const name = match[2];
+        if (varDecls.has(name)) continue;
+        let index = source.indexOf('=', match.index) + 1;
+        let depth = 0;
+        let quote = '';
+        let end = -1;
+        for (; index < source.length; index++) {
+            const char = source[index];
+            if (quote) {
+                if (char === '\\') index++;
+                else if (char === quote) quote = '';
+                continue;
+            }
+            if (char === '"' || char === "'" || char === '`') { quote = char; continue; }
+            if (char === '/' && source[index + 1] === '/') {
+                while (index < source.length && source[index] !== '\n') index++;
+                continue;
+            }
+            if (char === '/' && source[index + 1] === '*') {
+                index = source.indexOf('*/', index) + 1;
+                continue;
+            }
+            if (char === '(' || char === '[' || char === '{') depth++;
+            else if (char === ')' || char === ']' || char === '}') depth--;
+            else if (char === ';' && depth === 0) { end = index + 1; break; }
+            else if (char === '\n' && depth === 0) { end = index; break; }
+        }
+        if (end < 0) end = source.indexOf('\n', index);
+        varDecls.set(name, {
+            kind: match[1],
+            start: match.index,
+            end,
+            init: source.slice(match.index, end)
+        });
+    }
+    return { funcDecls, varDecls };
+}
+
+/** BFS-замкнення рендер-ядра від seed-ів drawObject + staticCacheRenderObject
+ *  (фікс-point по функціях і ініціалізаторах змінних). Саме це гарантує, що
+ *  воркер отримує рівно ті функції/змінні, які потрібні рендеру — і жодних
+ *  зайвих залежностей від DOM, якого в воркері немає. */
+function offscreenCollectClosure(source) {
+    const declarations = offscreenCollectDeclarations(source);
+    const funcDecls = declarations.funcDecls;
+    const varDecls = declarations.varDecls;
+    const seeds = ['drawObject', 'staticCacheRenderObject'];
+    const closureFuncs = new Set();
+    const closureVars = new Map();
+    const queue = seeds.slice();
+    const varQueue = [];
+    const visitVar = name => {
+        if (closureVars.has(name) || !varDecls.has(name)) return;
+        closureVars.set(name, varDecls.get(name));
+        varQueue.push(name);
+    };
+    while (queue.length || varQueue.length) {
+        if (queue.length) {
+            const name = queue.shift();
+            if (closureFuncs.has(name) || !funcDecls.has(name)) continue;
+            closureFuncs.add(name);
+            const decl = funcDecls.get(name);
+            const locals = offscreenLocalsOf(name, decl.body, source);
+            for (const ident of offscreenScanIdents(decl.body)) {
+                if (locals.has(ident)) continue;
+                if (funcDecls.has(ident)) queue.push(ident);
+                else if (varDecls.has(ident)) visitVar(ident);
+            }
+        }
+        if (varQueue.length) {
+            const name = varQueue.shift();
+            const decl = closureVars.get(name);
+            if (!decl) continue;
+            for (const ident of offscreenScanIdents(decl.body || decl.init)) {
+                if (funcDecls.has(ident)) queue.push(ident);
+                else if (varDecls.has(ident)) visitVar(ident);
+            }
+        }
+    }
+    const funcs = [...closureFuncs].sort((a, b) => funcDecls.get(a).start - funcDecls.get(b).start);
+    const vars = [...closureVars.values()].sort((a, b) => a.start - b.start);
+    return { funcs, vars, funcDecls, varDecls };
+}
+
+// ---------- Асинхронна (порціонна) генерація бандлу для старту R2 ----------
+// Синхронний BFS + витяг ~420 функцій із app.js дає ~100-130 мс суцільної
+// роботи на головному потоці (long task під час старту). Тут той самий
+// алгоритм розбитий на порції по OFFSCREEN_BUNDLE_CHUNK_MS із yield у
+// макрозадачу між ними; результат бандлу байт-у-байт збігається з
+// синхронним offscreenAssembleWorkerBundle.
+const OFFSCREEN_BUNDLE_CHUNK_MS = 12;
+
+function offscreenYieldToEventLoop() {
+    return new Promise(resolve => {
+        if (typeof setTimeout === 'function') setTimeout(resolve, 0);
+        else resolve();
+    });
+}
+
+async function offscreenCollectDeclarationsAsync(source, budgetMs = OFFSCREEN_BUNDLE_CHUNK_MS) {
+    const funcDecls = new Map();
+    const varDecls = new Map();
+    let sliceStart = Date.now();
+    const maybeYield = async () => {
+        if (Date.now() - sliceStart < budgetMs) return;
+        await offscreenYieldToEventLoop();
+        sliceStart = Date.now();
+    };
+    const funcRe = /^(async\s+)?function (\w+)\s*\(/gm;
+    let match;
+    while ((match = funcRe.exec(source)) !== null) {
+        const name = match[2];
+        if (!funcDecls.has(name)) {
+            const bounds = offscreenFunctionBodyBounds(source, match.index);
+            if (bounds) {
+                funcDecls.set(name, {
+                    start: match.index,
+                    end: bounds.bodyEnd + 1,
+                    body: source.slice(bounds.bodyStart + 1, bounds.bodyEnd),
+                    full: source.slice(match.index, bounds.bodyEnd + 1)
+                });
+            }
+        }
+        await maybeYield();
+    }
+    const varRe = /^(const|let|var) (\w+)\s*=/gm;
+    while ((match = varRe.exec(source)) !== null) {
+        const name = match[2];
+        if (!varDecls.has(name)) {
+            let index = source.indexOf('=', match.index) + 1;
+            let depth = 0;
+            let quote = '';
+            let end = -1;
+            for (; index < source.length; index++) {
+                const char = source[index];
+                if (quote) {
+                    if (char === '\\') index++;
+                    else if (char === quote) quote = '';
+                    continue;
+                }
+                if (char === '"' || char === "'" || char === '`') { quote = char; continue; }
+                if (char === '/' && source[index + 1] === '/') {
+                    while (index < source.length && source[index] !== '\n') index++;
+                    continue;
+                }
+                if (char === '/' && source[index + 1] === '*') {
+                    index = source.indexOf('*/', index) + 1;
+                    continue;
+                }
+                if (char === '(' || char === '[' || char === '{') depth++;
+                else if (char === ')' || char === ']' || char === '}') depth--;
+                else if (char === ';' && depth === 0) { end = index + 1; break; }
+                else if (char === '\n' && depth === 0) { end = index; break; }
+            }
+            if (end < 0) end = source.indexOf('\n', index);
+            varDecls.set(name, {
+                kind: match[1],
+                start: match.index,
+                end,
+                init: source.slice(match.index, end)
+            });
+        }
+        await maybeYield();
+    }
+    return { funcDecls, varDecls };
+}
+
+async function offscreenCollectClosureAsync(source, declarations, budgetMs = OFFSCREEN_BUNDLE_CHUNK_MS) {
+    const decls = declarations || await offscreenCollectDeclarationsAsync(source, budgetMs);
+    const funcDecls = decls.funcDecls;
+    const varDecls = decls.varDecls;
+    const seeds = ['drawObject', 'staticCacheRenderObject'];
+    const closureFuncs = new Set();
+    const closureVars = new Map();
+    const queue = seeds.slice();
+    const varQueue = [];
+    const visitVar = name => {
+        if (closureVars.has(name) || !varDecls.has(name)) return;
+        closureVars.set(name, varDecls.get(name));
+        varQueue.push(name);
+    };
+    let sliceStart = Date.now();
+    while (queue.length || varQueue.length) {
+        if (queue.length) {
+            const name = queue.shift();
+            if (!closureFuncs.has(name) && funcDecls.has(name)) {
+                closureFuncs.add(name);
+                const decl = funcDecls.get(name);
+                const locals = offscreenLocalsOf(name, decl.body, source);
+                for (const ident of offscreenScanIdents(decl.body)) {
+                    if (locals.has(ident)) continue;
+                    if (funcDecls.has(ident)) queue.push(ident);
+                    else if (varDecls.has(ident)) visitVar(ident);
+                }
+            }
+        }
+        if (varQueue.length) {
+            const name = varQueue.shift();
+            const decl = closureVars.get(name);
+            if (decl) {
+                for (const ident of offscreenScanIdents(decl.body || decl.init)) {
+                    if (funcDecls.has(ident)) queue.push(ident);
+                    else if (varDecls.has(ident)) visitVar(ident);
+                }
+            }
+        }
+        if (Date.now() - sliceStart >= budgetMs) {
+            await offscreenYieldToEventLoop();
+            sliceStart = Date.now();
+        }
+    }
+    const funcs = [...closureFuncs].sort((a, b) => funcDecls.get(a).start - funcDecls.get(b).start);
+    const vars = [...closureVars.values()].sort((a, b) => a.start - b.start);
+    return { funcs, vars, funcDecls, varDecls };
+}
+
+async function offscreenAssembleWorkerBundleAsync(options) {
+    const budgetMs = options.chunkMs > 0 ? options.chunkMs : OFFSCREEN_BUNDLE_CHUNK_MS;
+    const appSource = options.appSource;
+    const declarations = await offscreenCollectDeclarationsAsync(appSource, budgetMs);
+    const closure = await offscreenCollectClosureAsync(appSource, declarations, budgetMs);
+    const varDecls = closure.vars.map(decl => decl.init).join('\n');
+    const funcParts = [];
+    let sliceStart = Date.now();
+    for (const name of closure.funcs) {
+        funcParts.push(offscreenExtractFunctionFrom(appSource, name));
+        if (Date.now() - sliceStart >= budgetMs) {
+            await offscreenYieldToEventLoop();
+            sliceStart = Date.now();
+        }
+    }
+    const funcDecls = funcParts.join('\n');
+    return [
+        offscreenWorkerPreamble(options.location),
+        '// --- board-surface.js / unit-circle-layout.js (IIFE, window = self) ---',
+        options.surfaceSource,
+        options.unitSource,
+        '// --- top-level змінні app.js (порядок джерела) ---',
+        varDecls,
+        '// --- рендер-ядро: функції замкнення (BFS від drawObject + staticCacheRenderObject) ---',
+        funcDecls,
+        offscreenWorkerOverrides(),
+        offscreenWorkerEmojiShim(options.emojiSource),
+        '// --- протокол воркера ---',
+        offscreenExtractFunctionFrom(appSource, 'offscreenWorkerProtocol'),
+        'offscreenWorkerProtocol();'
+    ].join('\n;\n');
+}
+
+/** Preamble воркера: shim-и оточення DOM, яке очікує рендер-ядро.
+ *  self.location замінюється на head-шний (у Worker він assign-able): флагі
+ *  tileCacheEnabled/offscreenRendererEnabled читають window.location.search,
+ *  а URL-резолв побачить локацію сторінки, а не blob URL. */
+function offscreenWorkerPreamble(locationInfo) {
+    return [
+        'var window = self;',
+        'self.location = ' + JSON.stringify({
+            search: (locationInfo && locationInfo.search) || '',
+            hash: (locationInfo && locationInfo.hash) || '',
+            href: (locationInfo && locationInfo.href) || ''
+        }) + ';',
+        'if (!self.localStorage) self.localStorage = { getItem: function () { return null; }, setItem: function () {}, removeItem: function () {} };',
+        'var OFFSCREEN_CANVAS_MOCK = { width: 0, height: 0, clientWidth: 0, clientHeight: 0, getContext: function () { return new OffscreenCanvas(1, 1).getContext(\'2d\'); } };',
+        'var document = {',
+        '    fonts: self.fonts,',
+        '    documentElement: { style: {} },',
+        '    body: { style: {}, classList: { add: function () {}, remove: function () {}, contains: function () { return false; } } },',
+        '    head: { appendChild: function () {} },',
+        '    activeElement: null,',
+        '    visibilityState: \'visible\',',
+        '    createElement: function () { return new OffscreenCanvas(1, 1); },',
+        '    createTextNode: function (text) { return { textContent: text }; },',
+        '    createDocumentFragment: function () { return { appendChild: function () {} }; },',
+        '    querySelector: function () { return OFFSCREEN_CANVAS_MOCK; },',
+        '    querySelectorAll: function () { return []; },',
+        '    getElementById: function () { return null; },',
+        '    addEventListener: function () {}, removeEventListener: function () {}',
+        '};',
+        'var getComputedStyle = function () { return { zoom: \'1\', getPropertyValue: function () { return \'\'; } }; };',
+        'var matchMedia = function () { return { matches: false, addListener: function () {}, removeListener: function () {}, addEventListener: function () {}, removeEventListener: function () {} }; };',
+        // $ / $$ з app.js — const-оголошення, які varDecls-regex бандлу не бачить
+        // (\w не містить $), тому визначаємо тут: документ-шім повертає canvas-mock
+        // на будь-який селектор, і виклик $ у будь-якій функції замкнення не впаде.
+        'var $ = function (selector) { return document.querySelector(selector); };',
+        'var $$ = function (selector) { return Array.prototype.slice.call(document.querySelectorAll(selector)); };',
+        // t/tr з i18n.js (окремий скрипт, до бандлу не входить): воркер повертає
+        // ключ з інтерполяцією {var}. Для canvas-рядків ('видео', 'рад') head-шлях
+        // робить те саме — записів DICT для них немає, тому t() повертає ключ
+        // (піксель-паритет у всіх мовах). З'явиться запис DICT і мова не uk —
+        // canvas-рядки з t() можуть відрізнятися (відоме обмеження, див. notes).
+        'var t = function (key, vars) {',
+        '    if (key === undefined || key === null) return \'\';',
+        '    let text = String(key);',
+        '    if (vars) {',
+        '        text = text.replace(/\\{(\\w+)\\}/g, function (match, name) {',
+        '            return Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;',
+        '        });',
+        '    }',
+        '    return text;',
+        '};',
+        'var tr = function (source) { return t(source); };'
+    ].join('\n');
+}
+
+/** Overrides воркера: new Image() у Worker не існує — head завантажує ресурси
+ *  і пушить ImageBitmap, тому ліниві завантажувачі тут — no-op. */
+function offscreenWorkerOverrides() {
+    return [
+        'loadImageObject = function () {};',
+        'loadVideoPoster = function () {};'
+    ].join('\n');
+}
+
+/** Worker-WBEmoji: дзеркало API emoji.js (cache-only). Чисті хелпери
+ *  (unified/candidates/url/splitGraphemes/isEmoji) витягуються дослівно з
+ *  джерела emoji.js; get() не запускає завантаження (мережі в воркері немає —
+ *  усі потрібні бітмапи head пушить через register()). */
+function offscreenWorkerEmojiShim(emojiSource) {
+    const appleBase = (emojiSource.match(/const APPLE_BASE = [^\n]+;/) || ['const APPLE_BASE = \'\';'])[0];
+    const pureFns = ['unified', 'candidates', 'url', 'splitGraphemes', 'isEmoji']
+        .map(name => offscreenExtractFunctionFrom(emojiSource, name))
+        .join('\n');
+    return [
+        appleBase,
+        'let segmenter = null;',
+        'try { if (typeof Intl !== \'undefined\' && typeof Intl.Segmenter === \'function\') { segmenter = new Intl.Segmenter(undefined, { granularity: \'grapheme\' }); } } catch (error) { segmenter = null; }',
+        'let emojiPattern = null;',
+        'try { emojiPattern = /\\p{Extended_Pictographic}/u; } catch (error) { emojiPattern = null; }',
+        pureFns,
+        'const emojiWorkerCache = new Map();',
+        'const emojiWorkerListeners = new Set();',
+        'function emojiWorkerNotify(emoji, image) { for (const listener of emojiWorkerListeners) { try { listener(emoji, image); } catch (error) { /* підписник не ламає */ } } }',
+        'window.WBEmoji = {',
+        '    base: APPLE_BASE,',
+        '    unified, candidates, url,',
+        '    get: function (emoji) { if (!emoji) return null; return emojiWorkerCache.has(emoji) ? emojiWorkerCache.get(emoji) : null; },',
+        '    register: function (emoji, image) { const key = String(emoji || \'\'); if (!key || !image) return; if (emojiWorkerCache.get(key) === image) return; emojiWorkerCache.set(key, image); emojiWorkerNotify(key, image); },',
+        '    load: function () { return Promise.resolve(null); },',
+        '    draw: function (ctx2, emoji, x, y, width, height) { const image = window.WBEmoji.get(emoji); if (!image) return false; ctx2.drawImage(image, x, y, width, height); return true; },',
+        '    splitGraphemes, isEmoji,',
+        '    onChange: function (listener) { if (typeof listener !== \'function\') return function () {}; emojiWorkerListeners.add(listener); return function () { emojiWorkerListeners.delete(listener); }; }',
+        '};'
+    ].join('\n');
+}
+
+/** Складає воркер-скрипт. Порядок: shim-и → IIFE-джерела → змінні (у порядку
+ *  джерела — та сама TDZ-семантика, що в app.js) → функції замкнення (hoisted) →
+ *  overrides → WBEmoji → протокол. */
+function offscreenAssembleWorkerBundle(options) {
+    const closure = offscreenCollectClosure(options.appSource);
+    const varDecls = closure.vars.map(decl => decl.init).join('\n');
+    const funcDecls = closure.funcs
+        .map(name => offscreenExtractFunctionFrom(options.appSource, name))
+        .join('\n');
+    return [
+        offscreenWorkerPreamble(options.location),
+        '// --- board-surface.js / unit-circle-layout.js (IIFE, window = self) ---',
+        options.surfaceSource,
+        options.unitSource,
+        '// --- top-level змінні app.js (порядок джерела) ---',
+        varDecls,
+        '// --- рендер-ядро: функції замкнення (BFS від drawObject + staticCacheRenderObject) ---',
+        funcDecls,
+        offscreenWorkerOverrides(),
+        offscreenWorkerEmojiShim(options.emojiSource),
+        '// --- протокол воркера ---',
+        offscreenExtractFunctionFrom(options.appSource, 'offscreenWorkerProtocol'),
+        'offscreenWorkerProtocol();'
+    ].join('\n;\n');
+}
+
+/** Генерує воркер-скрипт: fetch джерел (app.js, board-surface, unit-circle,
+ *  emoji) і складання бандлу. Один раз на активацію R2. */
+async function offscreenGenerateBundle() {
+    if (!appScriptSrc) throw new Error('offscreen: немає src для app.js (document.currentScript)');
+    const surfaceSrc = offscreenScriptSrcByName('board-surface.js');
+    const unitSrc = offscreenScriptSrcByName('unit-circle-layout.js');
+    const emojiSrc = offscreenScriptSrcByName('emoji.js');
+    if (!surfaceSrc || !unitSrc || !emojiSrc) {
+        throw new Error('offscreen: не знайдено джерел скриптів у document');
+    }
+    const fetchText = url => fetch(url).then(response => {
+        if (!response.ok) throw new Error('fetch ' + url + ' -> ' + response.status);
+        return response.text();
+    });
+    const [appSource, surfaceSource, unitSource, emojiSource] = await Promise.all([
+        fetchText(appScriptSrc),
+        fetchText(surfaceSrc),
+        fetchText(unitSrc),
+        fetchText(emojiSrc)
+    ]);
+    // Порціонна збірка: між порціями yield у макрозадачу, щоб старт R2 не
+    // створював long task >50 мс на головному потоці (див. offscreenYieldToEventLoop).
+    return offscreenAssembleWorkerBundleAsync({
+        appSource,
+        surfaceSource,
+        unitSource,
+        emojiSource,
+        location: {
+            search: window.location.search,
+            hash: window.location.hash,
+            href: window.location.href
+        }
+    });
+}
+
+/**
+ * Протокол боку воркера (R2). Тіло функції витягується дословно у воркер-бандл
+ * (offscreenAssembleWorkerBundle) і там має доступ до того самого рендер-ядра:
+ * drawObject, renderTileCacheTile, tileCacheFlushTile, imageCache,
+ * videoPosterCache, state, WBEmoji — єдине джерело істини R1 і R2.
+ *
+ * Протокол:
+ *   init        — baseUrl, мова, рукописний override, renderScale → завантаження
+ *                 шрифтів (fetch → FontFace → self.fonts.add) → ready/error;
+ *   resource    — {kind: image|poster|emoji, key, bitmap} → кеші + expando
+ *                 .complete/.naturalWidth/.naturalHeight (не переживають
+ *                 structured clone — ставлять тут);
+ *   build       — {reqId, mode: 'tile', ...} → знімок стану → повна збірка
+ *                 тайла (flush/dirty-rect покритий цією ж перебудовою) →
+ *                 createImageBitmap → transfer 'built' {reqId, ok, bitmap};
+ *   releaseTile/reset — no-op: воркер обнуляє backing офскрин-канвасу одразу
+ *                 після createImageBitmap (GPU-пам'ять не тримає між збірками);
+ *                 кеші ресурсів лишаються (ключі — id об'єкта).
+ */
+function offscreenWorkerProtocol() {
+    'use strict';
+    let workerFontsPromise = Promise.resolve();
+
+    function workerLoadFonts(baseUrl) {
+        // Head-шлях @font-face понад усе prefers local("Propysy") — воркер бере
+        // шрифт із файлу (проба: worker-FontFace == сторінковий @font-face ==
+        // системний Propysy, 0 diff на кирилиці з ґ/І).
+        workerFontsPromise = (async function () {
+            const files = [
+                ['Propysy', 'fonts/Propysy-Regular.otf'],
+                ['Marck Script', 'fonts/MarckScript-Regular.ttf']
+            ];
+            for (const [family, file] of files) {
+                const response = await fetch(new URL(file, baseUrl));
+                if (!response.ok) throw new Error('font fetch ' + file + ' -> ' + response.status);
+                const buffer = await response.arrayBuffer();
+                const face = new FontFace(family, buffer);
+                await face.load();
+                self.fonts.add(face);
+            }
+        })();
+    }
+
+    function workerApplyState(snapshot, items) {
+        state.camera = snapshot.camera || { x: 0, y: 0, zoom: 1 };
+        state.stroke = snapshot.stroke;
+        state.width = snapshot.width;
+        state.lineStyle = snapshot.lineStyle;
+        state.fill = snapshot.fill;
+        state.emojiSize = snapshot.emojiSize;
+        state.emojiChar = snapshot.emojiChar;
+        state.textEdit = snapshot.textEdit || null;
+        state.selectedIds = new Set(snapshot.selectedIds || []);
+        state.surface = snapshot.surface || { type: 'plain' };
+        state.boardTheme = snapshot.boardTheme || 'light';
+        state.grid = snapshot.grid;
+        state.page = snapshot.page || { mode: 'infinite' };
+        state.tool = snapshot.tool;
+        state.draft = snapshot.draft || null;
+        state.dragMode = snapshot.dragMode || null;
+        state.pointer = snapshot.pointer || null;
+        state.polyline = snapshot.polyline || null;
+        state.selected = snapshot.selected || null;
+        state.alignGuides = snapshot.alignGuides || [];
+        state.boxSelect = snapshot.boxSelect || null;
+        state.connectorHover = snapshot.connectorHover || null;
+        state.groupViewRotation = snapshot.groupViewRotation || 0;
+        state.lasso = snapshot.lasso || null;
+        // Один видимий шар із пред-відсікан items: collectStaticObjects() у
+        // воркері читатиме рівно звідти (виключення виділеного/draft head уже
+        // врахував у items).
+        state.layers = [{ id: 'offscreen', name: 'offscreen', visible: true, objects: items || [] }];
+    }
+
+    function workerMakeTileLike(msg) {
+        const params = tileCacheParams(msg.scale, msg.ratio);
+        const size = params.tileDevice + params.bleedDevice * 2;
+        // Новий OffscreenCanvas на кожну збірку: після createImageBitmap backing
+        // обнуляється — воркер не тримає GPU-пам'ять між збірками.
+        const canvas = new OffscreenCanvas(size, size);
+        const cell = tileCacheCellWorldRect(msg.col, msg.row, params);
+        const tileLike = {
+            cellKey: msg.cellKey,
+            col: msg.col,
+            row: msg.row,
+            canvas,
+            ctx: canvas.getContext('2d', { alpha: true }),   // alpha:true — як у R1 (проба: 0 diff)
+            size,
+            bytes: size * size * 4,
+            worldX: cell.x,
+            worldY: cell.y,
+            dirty: true,
+            complete: false,
+            pendingRects: msg.rects || [],
+            queued: true,
+            build: null,
+            lastUsed: 0,
+            key: ''
+        };
+        const cacheLike = {
+            params,
+            scale: msg.scale,
+            ratio: msg.ratio,
+            layerKey: msg.layerKey,
+            pageKey: msg.pageKey,
+            selectionKey: msg.selectionKey,
+            revision: msg.revision,
+            tiles: new Map([[msg.cellKey, tileLike]]),
+            buildQueue: [tileLike],
+            frameCounter: 0
+        };
+        return { cacheLike, tileLike };
+    }
+
+    self.onmessage = async function (event) {
+        const data = event.data || {};
+        try {
+            if (data.type === 'init') {
+                if (data.lang) window.WBI18N = { getLang: function () { return data.lang; } };
+                if (data.handwritingFont) window.__KALLISTO_HANDWRITING_FONT__ = data.handwritingFont;
+                workerLoadFonts(data.baseUrl);
+                await workerFontsPromise;
+                self.postMessage({ type: 'ready' });
+                return;
+            }
+            if (data.type === 'resource') {
+                const bitmap = data.bitmap;
+                if (!bitmap) return;
+                // Expando-властивості не переживають structured clone (проба) —
+                // ставимо тут: рендер-ядро перевіряє image?.complete
+                // (drawObjectContent) та poster.naturalWidth (drawVideoObject/
+                // drawImageCover).
+                bitmap.complete = true;
+                bitmap.naturalWidth = bitmap.width;
+                bitmap.naturalHeight = bitmap.height;
+                if (data.kind === 'image') imageCache.set(data.key, bitmap);
+                else if (data.kind === 'poster') videoPosterCache.set(data.key, bitmap);
+                else if (data.kind === 'emoji' && window.WBEmoji) window.WBEmoji.register(data.key, bitmap);
+                return;
+            }
+            if (data.type === 'build') {
+                await workerFontsPromise;
+                if (data.lang) window.WBI18N = { getLang: function () { return data.lang; } };
+                renderScale = data.renderScale;
+                boardContentRevision = data.revision;
+                workerApplyState(data.state || {}, data.items || []);
+                const made = workerMakeTileLike(data);
+                // Повна збірка тайла на новому canvas: build установлений із items —
+                // renderTileCacheTile пропускає ре-калінг (head уже відсіяв через
+                // tileCacheTileItems). Flush (dirty-rect) покритий цією ж повною
+                // перебудовою — див. коментар до offscreenBuildStep на head-боці.
+                made.tileLike.build = { items: data.items || [], index: 0, active: true, stale: false };
+                const done = renderTileCacheTile(made.cacheLike, made.tileLike, null);
+                const bitmap = await createImageBitmap(made.tileLike.canvas);
+                // Обнулюємо backing: GPU-пам'ять звільняється одразу після копії.
+                made.tileLike.canvas.width = 0;
+                made.tileLike.canvas.height = 0;
+                self.postMessage({ type: 'built', reqId: data.reqId, ok: !!done, bitmap }, [bitmap]);
+                return;
+            }
+            if (data.type === 'releaseTile') return;
+            if (data.type === 'reset') return;
+        } catch (error) {
+            self.postMessage({
+                type: 'error',
+                message: String((error && error.message) || error),
+                where: data.type,
+                reqId: data.reqId
+            });
+        }
+    };
 }
 
 /** Глобальное состояние приложения.
@@ -1770,8 +3933,13 @@ function adaptObjectColorsToTheme(theme) {
             }
 
             // 2. Чернила: текст смотрит на свою подложку, остальное — на полотно.
-            const textBackground = typeof object.textFillColor === 'string' ? object.textFillColor : canvas;
-            const labelBackground = typeof object.labelBackground === 'string' ? object.labelBackground : canvas;
+            // «transparent» і нерозпарсені рядки — це «без підкладки»: контраст
+            // до них не обчислюється (ratio null), тому фоном беремо полотно,
+            // інакше текст не перекрашується при зміні теми полотна взагалі.
+            const textBackground = typeof object.textFillColor === 'string' && boardColorChannels(object.textFillColor)
+                ? object.textFillColor : canvas;
+            const labelBackground = typeof object.labelBackground === 'string' && boardColorChannels(object.labelBackground)
+                ? object.labelBackground : canvas;
             if (typeof object.color === 'string') object.color = adapt(object.color, textBackground);
             if (typeof object.labelColor === 'string') object.labelColor = adapt(object.labelColor, labelBackground);
             for (const key of ['secondaryColor', 'stroke', 'animationColor', 'connectorAnimationColor']) {
@@ -1831,6 +3999,8 @@ const state = {
     width: 3,
     toolSettings: {},
     brushType: 'paint',
+    // Стан входного стабілізатора поточного штриха (лише для миші).
+    brushStabilizer: null,
     // Угол поворота группы во время жеста: рамка выделения поворачивается
     // вместе с объектами. После отпускания кнопки — снова 0.
     groupViewRotation: 0,
@@ -2739,10 +4909,61 @@ function cloneBoardData(value) {
     return copy;
 }
 
+/**
+ * Клон данных доски для истории со структурным разделением ссылок.
+ *
+ * Массивы точек (`object.points`) считаются неизменяемыми: снимок и живое
+ * состояние делят один массив, а перед правкой точек объект получает свою
+ * копию массива (`mutableObjectPoints()`). Это убирает копирование сотен тысяч
+ * точек на каждое действие и хранит их в истории один раз. Остальные поля
+ * (слои, объекты, vertices, waypoints, functions, solidMesh, вложенные
+ * объекты) клонируются как раньше, поэтому их мутации снимок не задевают.
+ */
+function isSharedPointArray(value) {
+    if (!Array.isArray(value) || !value.length) return false;
+    const first = value[0];
+    return !!first && typeof first === 'object' && !Array.isArray(first)
+        && 'x' in first && 'y' in first;
+}
+
+function cloneSnapshotData(value) {
+    if (!value || typeof value !== 'object') return value;
+    if (Array.isArray(value)) {
+        if (!value.length) return [];
+        const copy = new Array(value.length);
+        for (let index = 0; index < value.length; index++) copy[index] = cloneSnapshotData(value[index]);
+        return copy;
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return structuredClone(value);
+    const copy = {};
+    for (const key of Object.keys(value)) {
+        const item = value[key];
+        if (key === 'points' && isSharedPointArray(item)) {
+            // Массив точек разделяется между снимком и живым состоянием.
+            copy[key] = item;
+            continue;
+        }
+        copy[key] = cloneSnapshotData(item);
+    }
+    return copy;
+}
+
+/**
+ * Копия массива точек объекта перед изменением на месте (splice/замена
+ * вершины). Живое состояние не должно менять массив, разделяемый со снимками
+ * истории.
+ */
+function mutableObjectPoints(object) {
+    if (!object || !Array.isArray(object.points)) return null;
+    object.points = object.points.slice();
+    return object.points;
+}
+
 /** Создает слепок текущего состояния для истории */
 function snapshot() {
     return {
-        layers: cloneBoardData(state.layers),
+        layers: wbPerfTime('snapshot.layers', () => cloneSnapshotData(state.layers)),
         activeLayerId: state.activeLayerId,
         selected: state.selected,
         selectedIds: [...state.selectedIds],
@@ -2789,7 +5010,7 @@ function historyBytes(stack) {
 
 /** Кладёт снимок в стек и вытесняет самые старые, если история распухла. */
 function pushHistory(stack, snap) {
-    snapshotBytes.set(snap, estimateSnapshotBytes(snap));
+    snapshotBytes.set(snap, wbPerfTime('history.estimateBytes', () => estimateSnapshotBytes(snap)));
     stack.push(snap);
     while (undoStack.length > UNDO_STEP_LIMIT) undoStack.shift();
     while (redoStack.length > UNDO_STEP_LIMIT) redoStack.shift();
@@ -2807,17 +5028,45 @@ function pushHistory(stack, snap) {
     }
 }
 
+/**
+ * Прореживание старых штрихов перед сериализацией.
+ * ε = 0.05 px — форма практически не меняется; новые штрихи помечаются
+ * упрощёнными сразу и сюда не попадают, поэтому линия после рисования не тает.
+ * Не трогает кривые с малым числом точек (< 4), чтобы не сломать форму.
+ */
+function simplifyStrokePoints(points, epsilon = 0.05) {
+    if (!Array.isArray(points) || points.length < 4) return points;
+    const rdp = (pts, eps) => {
+        if (pts.length < 3) return pts;
+        const first = pts[0], last = pts[pts.length - 1];
+        const dx = last.x - first.x, dy = last.y - first.y;
+        const denom = Math.hypot(dx, dy) || 1;
+        let maxDist = -1, maxIdx = 0;
+        for (let i = 1; i < pts.length - 1; i++) {
+            const p = pts[i];
+            const dist = Math.abs((p.x - first.x) * dy - (p.y - first.y) * dx) / denom;
+            if (dist > maxDist) { maxDist = dist; maxIdx = i; }
+        }
+        if (maxDist <= eps) return [first, last];
+        const left  = rdp(pts.slice(0, maxIdx + 1), eps);
+        const right = rdp(pts.slice(maxIdx), eps);
+        return left.slice(0, -1).concat(right);
+    };
+    const result = rdp(points, epsilon);
+    // Не даём проредить сильнее, чем в 4 раза — сохраняем кривизну
+    return result.length < points.length / 4 ? points : result;
+}
+
 /** Сохраняет текущее состояние в стек истории (вызывать перед изменениями) */
 const simplifiedStrokeObjects = new WeakSet();
 
 /**
- * Один прохід прореживання: точки штриха замінюються канонічним маршрутом
- * рендеру (strokeRenderRoute — ФНЧ + рівномірні 3 px). Це зменшує обсяг даних
- * і, головне, робить форму інваріантною: маршрут позначений у
- * strokeRenderRouteMarks, тож рендер до й після прорежування отримує ті самі
- * segments — штрих не змінює форму після завершення письма.
+ * Один прохід м'якого прореживання старих штрихів (ε = 0,05 світових px —
+ * форма не змінюється на око). Нові штрихи одразу потрапляють у
+ * simplifiedStrokeObjects і тут пропускаються, тому намальована лінія лишається
+ * такою самою, якою її бачив користувач.
  *
- * Кожен об'єкт обробляється рівно один раз: simplifiedStrokeObjects працює як
+ * Кожен об'єкт прорежується рівно один раз: simplifiedStrokeObjects працює як
  * позначка «вже зроблено», тож повторні проходи лише перевіряють тип.
  * limit обмежує кількість оброблених об'єктів за виклик — так прореживання
  * великої дошки робиться порціями в простої, а не одним фризом.
@@ -2835,10 +5084,7 @@ function thinStrokePointsPass(limit = Infinity) {
             if (!Array.isArray(object.points)) continue;
             const beforePoints = object.points;
             const beforeBounds = staticCacheIds.has(object.id) ? getExportObjectBounds(object) : null;
-            // Маршрут щільніший за вхідні точки лише на рідких штрихах (крок
-            // > 3 px): там заміна лише додала б точок — тримаємо вхід.
-            const route = strokeRenderRoute(object.points);
-            object.points = route.length < object.points.length ? route : object.points;
+            object.points = simplifyStrokePoints(object.points, 0.05);
             simplifiedStrokeObjects.add(object);
             const pointsChanged = object.points !== beforePoints;
             if (pointsChanged) invalidateObjectBounds(object);
@@ -3422,7 +5668,10 @@ function restoreSnapshot(saved) {
         : null));
     const previousPageKey = staticCachePageKeyValue();
     const previousLayerKey = staticCacheLayerKeyValue();
-    const canReuseCache = isStaticCacheValid && !!staticCacheCanvas.width && !!staticCacheCanvas.height;
+    // Тайловий кеш (R1): замість єдиного бітмапа — сітка тайлів; «наявність кеша»
+    // перевіряємо за staticCacheBounds (їх підтримує tileCacheFrame щокадру).
+    const canReuseCache = isStaticCacheValid
+        && (tileCacheEnabled ? !!staticCacheBounds : !!staticCacheCanvas.width && !!staticCacheCanvas.height);
 
     state.layers = saved.layers;
     state.activeLayerId = saved.activeLayerId;
@@ -14856,53 +17105,56 @@ function applyLineStyle(style, width) {
  * Пресеты кистей.
  *
  * Пресет — это набор чисел рендера: множитель толщины, прозрачность,
- * диапазон reacts на давление, длина сужения на концах, зернистость и
- * мягкость края. Пресет сохраняется в самом штрихе (object.brush), поэтому
- * старый штрих выглядит одинаково на любой доске и после перезагрузки.
+ * диапазон реакции на давление, длина сужения на концах, зернистость и
+ * мягкость края. smoothing — множитель радиуса входного стабилизатора мыши
+ * (1 ≈ 1.6 экранных px, 0 — без сглаживания). Пресет сохраняется в самом
+ * штрихе (object.brush), поэтому старый штрих выглядит одинаково на любой доске
+ * и после перезагрузки. Пресеты специально разведены по силуэту: «Мазок
+ * кистью» — плотный широкий, «Карандаш» — узкий зернистый и полупрозрачный.
  */
 const BRUSH_PRESETS = {
     paint: {
-        widthScale: 1,
+        widthScale: 1.25,
         opacity: 1,
         pressureMin: 0.35,
         pressureMax: 1,
         pressureGamma: 0.8,
-        taper: 0.12,
+        taper: 0.14,
         grain: 0,
         softness: 0,
         smoothing: 1
     },
     pencil: {
-        widthScale: 0.7,
-        opacity: 0.9,
+        widthScale: 0.55,
+        opacity: 0.82,
         pressureMin: 0.2,
         pressureMax: 1,
-        pressureGamma: 1.1,
-        taper: 0.08,
-        grain: 0.35,
+        pressureGamma: 1.15,
+        taper: 0.05,
+        grain: 0.5,
         softness: 0,
         smoothing: 0.7
     },
     marker: {
-        widthScale: 1.35,
-        opacity: 0.8,
-        pressureMin: 0.75,
+        widthScale: 1.7,
+        opacity: 0.85,
+        pressureMin: 0.82,
         pressureMax: 1,
         pressureGamma: 1,
         taper: 0,
         grain: 0,
         softness: 0,
-        smoothing: 0.4
+        smoothing: 0.35
     },
     soft: {
-        widthScale: 1.5,
-        opacity: 0.45,
+        widthScale: 1.6,
+        opacity: 0.42,
         pressureMin: 0.3,
         pressureMax: 1,
         pressureGamma: 0.7,
-        taper: 0.15,
+        taper: 0.16,
         grain: 0,
-        softness: 0.55,
+        softness: 0.6,
         smoothing: 1.6
     }
 };
@@ -14934,7 +17186,9 @@ function brushTypeName(brushType) {
  *
  * Стилус/палец — реальное давление устройства. Мышь — обратная зависимость
  * от скорости: чем быстрее ведём, тем тоньше мазок. Диапазон берётся из
- * пресета кисти, поэтому у маркера линия почти не худеет.
+ * пресета кисти, поэтому у маркера линия почти не худеет. Для мыши давление
+ * дополнительно сглаживается коротким EMA, чтобы толщина не «дышала» на
+ * резких сменах скорости; для стилуса значение остаётся точным.
  */
 function brushPressure(event, world) {
     const preset = brushPresetSettings(state.brushType);
@@ -14945,14 +17199,20 @@ function brushPressure(event, world) {
     const speed = previous
         ? Math.hypot(world.x - previous.point.x, world.y - previous.point.y) * state.camera.zoom / elapsed * 1000
         : 0;
-    state.lastBrushSample = { point: world, time: event.timeStamp };
     if (event.pointerType !== 'mouse' && event.pressure > 0) {
-        return Math.max(.16, Math.min(1, event.pressure));
+        const exact = Math.max(.16, Math.min(1, event.pressure));
+        state.lastBrushSample = { point: world, time: event.timeStamp, pressure: exact };
+        return exact;
     }
     // 1200 px/с — «очень быстрый» мазок; на нём толщина доходит до минимума
     // пресета, а медленное рисование остаётся полной толщины.
     const value = 1 - Math.max(0, Math.min(1, speed / 1200)) * .65;
-    return Math.max(preset.pressureMin, Math.min(preset.pressureMax, value));
+    const target = Math.max(preset.pressureMin, Math.min(preset.pressureMax, value));
+    const smoothed = previous && Number.isFinite(previous.pressure)
+        ? previous.pressure + (target - previous.pressure) * .45
+        : target;
+    state.lastBrushSample = { point: world, time: event.timeStamp, pressure: smoothed };
+    return smoothed;
 }
 
 /** Давление точки штриха; у старых точек без поля p считаем полный нажим. */
@@ -15014,59 +17274,97 @@ function simplifyStrokePointsAdaptive(points, tolerance) {
 }
 
 /**
- * Аппроксимация штриха кубическими Bezier.
+ * Угол поворота на «плечі» з кількох точок: дрібна сходинка миші на сусідніх
+ * точках повертає на 90°, але на плечі 2 точки вона виявляється прямою.
+ * Справжній вигин/кут лишається видимим на плечі й не замилюється.
+ */
+function strokeStableCornerAngle(points, index, arm = 2) {
+    const previous = points[index - arm];
+    const current = points[index];
+    const next = points[index + arm];
+    if (!previous || !current || !next) return 0;
+    return strokeCornerAngle(previous, current, next);
+}
+
+/**
+ * Керуючі точки кубического Bezier для центростремительного Catmull-Rom.
+ * На відміну від рівномірного, не дає петель і викидів при нерівномірному
+ * кроці точок (мишка/планшет), а крива проходить через усі вузли.
+ */
+function centripetalBezierControls(previous, from, to, next) {
+    const segmentLength = Math.hypot(to.x - from.x, to.y - from.y);
+    if (segmentLength <= 1e-6) {
+        return {
+            control1: { x: from.x, y: from.y },
+            control2: { x: to.x, y: to.y }
+        };
+    }
+    const distanceBack = Math.hypot(from.x - previous.x, from.y - previous.y);
+    const distanceForward = Math.hypot(next.x - to.x, next.y - to.y);
+    const knot0 = Math.sqrt(distanceBack);
+    const knot1 = Math.sqrt(segmentLength);
+    const knot2 = Math.sqrt(distanceForward);
+    const factor1 = knot1 / (3 * (knot0 + knot1 || 1));
+    const factor2 = knot1 / (3 * (knot1 + knot2 || 1));
+    return {
+        control1: {
+            x: from.x + (to.x - previous.x) * factor1,
+            y: from.y + (to.y - previous.y) * factor1
+        },
+        control2: {
+            x: to.x - (next.x - from.x) * factor2,
+            y: to.y - (next.y - from.y) * factor2
+        }
+    };
+}
+
+/**
+ * Аппроксимация штриха кубическими Bezier по всем сохранённым точкам.
  *
- * На гладких участках — Catmull-Rom → Bezier (плавная линия), на острых
- * углах — прямой сегмент (угол не замыливается). Функция чистая и
- * детерминированная: одинаковый вход → одинаковый выход.
+ * Жодного RDP у фінальному рендері: вузли — це те, що намалював користувач.
+ * На гладких ділянках — центростремительний Catmull-Rom → Bezier, на стійких
+ * кутах (поворот ≥ ~57° на плечі 2 точки) — прямий сегмент. Геометрія не
+ * залежить від зуму й від пресета: однаковий штрих виглядає однаково завжди.
+ * Параметр tolerance лишається лише для сумісності старих викликів/тестів.
  */
 function fitStrokeBezierSegments(points, tolerance = 1.2) {
     if (!points || points.length < 2) return [];
-    const simplified = simplifyStrokePointsAdaptive(points, tolerance);
-    if (simplified.length < 2) return [];
-    const route = simplified.map(point => ({
+    const route = points.map(point => ({
         x: point.x,
         y: point.y,
         p: brushPointPressure(point)
     }));
+    const corners = new Uint8Array(route.length);
+    for (let index = 1; index < route.length - 1; index++) {
+        if (strokeStableCornerAngle(route, index) >= 1.0) corners[index] = 1;
+    }
     const segments = [];
     for (let index = 0; index < route.length - 1; index++) {
         const from = route[index];
         const to = route[index + 1];
-        const previous = route[index - 1] || from;
-        const next = route[index + 2] || to;
-        const corner = index > 0 ? strokeCornerAngle(previous, from, next) : 0;
-        const nextCorner = index + 2 < route.length ? strokeCornerAngle(from, to, next) : 0;
-        if (corner >= .61 || nextCorner >= .61) {
+        if (corners[index] || corners[index + 1]) {
             segments.push({ kind: 'line', from, to });
             continue;
         }
-        segments.push({
-            kind: 'bezier',
-            from,
-            control1: {
-                x: from.x + (to.x - previous.x) / 6,
-                y: from.y + (to.y - previous.y) / 6
-            },
-            control2: {
-                x: to.x - (next.x - from.x) / 6,
-                y: to.y - (next.y - from.y) / 6
-            },
-            to
-        });
+        const previous = index > 0
+            ? route[index - 1]
+            : { x: 2 * from.x - to.x, y: 2 * from.y - to.y };
+        const next = index + 2 < route.length
+            ? route[index + 2]
+            : { x: 2 * to.x - from.x, y: 2 * to.y - from.y };
+        const { control1, control2 } = centripetalBezierControls(previous, from, to, next);
+        segments.push({ kind: 'bezier', from, control1, control2, to });
     }
     return segments;
 }
 
-/** То же, но с допуском, зависящим от пресета кисти. */
+/** Геометрія штриха не залежить від зуму та пресета: усі точки — вузли сплайна. */
 function strokeBezierSegments(points, tolerance = null) {
-    const preset = brushPresetSettings(state?.brushType);
-    const value = Number.isFinite(tolerance) ? tolerance : 1.2 * (preset.smoothing || 1);
-    return fitStrokeBezierSegments(points, value);
+    return fitStrokeBezierSegments(points, tolerance);
 }
 
 /** Семплы сегментов Bezier с интерполяцией давления. */
-function brushSegmentSamples(segments, steps = 8) {
+function brushSegmentSamples(segments) {
     const samples = [];
     for (const segment of segments || []) {
         if (!segment?.from || !segment?.to) continue;
@@ -15075,6 +17373,10 @@ function brushSegmentSamples(segments, steps = 8) {
             samples.push({ x: segment.to.x, y: segment.to.y, p: segment.to.p });
             continue;
         }
+        // Короткі сегменти між сусідніми точками не потребують 8 проміжних
+        // точок: адаптивна щільність тримає контур гладким і дешевшим.
+        const chord = Math.hypot(segment.to.x - segment.from.x, segment.to.y - segment.from.y);
+        const steps = Math.max(2, Math.min(16, Math.ceil(chord / 0.5)));
         for (let step = 0; step <= steps; step++) {
             const t = step / steps;
             const mt = 1 - t;
@@ -15178,157 +17480,6 @@ function buildBrushStrokePath(samples, maxWidth, preset) {
     return path;
 }
 
-/** Плече (у px), коротше якого поворот не вважається «навмисним» кутом. */
-const STROKE_MICRO_CORNER_ARM = 2;
-
-/**
- * Легкий ФНЧ для квантованного входа перед детекцією кутів кисті.
- * Миша/трекпад рапортує траєкторію «сходами» вздовж осей (крок ~1-2 px):
- * на кожному кроці кут 45-90°, і ворота >= 0.61 рад. трактують їх як
- * «навмисні» кути — штрих рендериться сходами. Один прохід 3-tap middle-avg знімає
- * ґратку (сер. відхилення < 1 px), а справжній кут з довгими плечима лишається
- * верхом порога. Тиск рапортується шумним (швидкість миттєва): той самий ФНЧ
- * знімає і коливання ширини. Вершини з поворотом >= 0.61 рад та обидві плечі
- * коротшими за 2 px — дриботіль руки, а не кут — видаляються з маршруту.
- * Кеш Path2D (brushStrokePathMemo) робить прохід одноразовим на штрих —
- * на кадр він не впливає. Кінці фіксуються точно.
- */
-function smoothStrokePointsForRender(points) {
-    if (!Array.isArray(points) || points.length < 3) return points;
-    // Stage 1: видалити «спайки» квантування (короткі плечі) ДО згладжування,
-    // інакше ФНЧ розмаже спайк у помітний горб.
-    let working = [];
-    for (let index = 0; index < points.length; index++) {
-        if (index === 0 || index === points.length - 1) {
-            working.push(points[index]);
-            continue;
-        }
-        const angleRaw = strokeCornerAngle(points[index - 1], points[index], points[index + 1]);
-        const armPrevRaw = Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y);
-        const armNextRaw = Math.hypot(points[index + 1].x - points[index].x, points[index + 1].y - points[index].y);
-        const microRaw = angleRaw >= .61 && Math.min(armPrevRaw, armNextRaw) < STROKE_MICRO_CORNER_ARM;
-        if (!microRaw) working.push(points[index]);
-    }
-    if (working.length < 3) return working;
-    // Stage 2: 3-tap ФНЧ по координатах і тиску (шум ширини).
-    const result = new Array(working.length);
-    result[0] = working[0];
-    result[working.length - 1] = working[working.length - 1];
-    for (let index = 1; index < working.length - 1; index++) {
-        const previous = working[index - 1];
-        const current = working[index];
-        const next = working[index + 1];
-        result[index] = {
-            x: (previous.x + 2 * current.x + next.x) / 4,
-            y: (previous.y + 2 * current.y + next.y) / 4,
-            p: (brushPointPressure(previous) + 2 * brushPointPressure(current) + brushPointPressure(next)) / 4
-        };
-    }
-    const kept = [];
-    for (let index = 0; index < result.length; index++) {
-        if (index === 0 || index === result.length - 1) {
-            kept.push(result[index]);
-            continue;
-        }
-        const angle = strokeCornerAngle(result[index - 1], result[index], result[index + 1]);
-        const armPrev = Math.hypot(result[index].x - result[index - 1].x, result[index].y - result[index - 1].y);
-        const armNext = Math.hypot(result[index + 1].x - result[index].x, result[index + 1].y - result[index].y);
-        const microCorner = angle >= .61 && Math.min(armPrev, armNext) < STROKE_MICRO_CORNER_ARM;
-        if (!microCorner) kept.push(result[index]);
-    }
-    return kept;
-}
-
-/** Крок рівномірного ресемплінгу маршруту рендеру (світові px). */
-const STROKE_RENDER_SPACING = 3;
-
-/**
- * Рівномірний ресемплінг згладженого маршруту через `spacing`.
- * RDP з tol 1.2 «колапсує» гладку ділянку до десятків вершин і штрих
- * перетворюється на довгі хорди («склеєні лінії»). Ресемплінг тримає хорди
- * короткими (≤ spacing), тому крива читається гладкою на будь-якому зумі,
- * а справжні кути лишаються вершинами маршруту. Кінці тримаються точно.
- */
-function resampleStrokePointsForRender(points, spacing) {
-    if (!Array.isArray(points) || points.length < 2 || !(Number(spacing) > 0)) return points;
-    // Якщо вершина майже збігається з наступним зразком — беремо вершину й
-    // переносимо фазу від неї. Без цього повторний ресемплінг рівномірного
-    // маршруту «пливе» відносно вершин (ФНЧ вкорочує хорди на кривизні), і
-    // конвеєр, прикладений вдруге, зсував би форму штриха на > 1 px.
-    const snapEps = spacing * 0.25;
-    const result = [points[0]];
-    let nextAt = spacing;
-    let walked = 0;
-    for (let index = 1; index < points.length; index++) {
-        const from = points[index - 1];
-        const to = points[index];
-        const segLen = Math.hypot(to.x - from.x, to.y - from.y);
-        while (segLen > 1e-9 && walked + segLen >= nextAt) {
-            const t = (nextAt - walked) / segLen;
-            const sx = from.x + (to.x - from.x) * t;
-            const sy = from.y + (to.y - from.y) * t;
-            const prev = result[result.length - 1];
-            const dFrom = Math.hypot(from.x - sx, from.y - sy);
-            const dTo = Math.hypot(to.x - sx, to.y - sy);
-            // Снэп дозволений лише коли хорда від попередньої точки лишається
-            // у межах рівномірності [spacing−0.4, spacing]: інакше «рівномірні
-            // хорди» тесту псуються, а снэп без нього марний.
-            let snap = null;
-            let snapAt = 0;
-            if (dFrom <= dTo && dFrom < snapEps
-                && Math.hypot(from.x - prev.x, from.y - prev.y) >= spacing - .4
-                && Math.hypot(from.x - prev.x, from.y - prev.y) <= spacing + .001) {
-                snap = from;
-                snapAt = walked;
-            } else if (dTo < dFrom && dTo < snapEps
-                && Math.hypot(to.x - prev.x, to.y - prev.y) >= spacing - .4
-                && Math.hypot(to.x - prev.x, to.y - prev.y) <= spacing + .001) {
-                snap = to;
-                snapAt = walked + segLen;
-            }
-            if (snap) {
-                result.push({ x: snap.x, y: snap.y, p: snap.p });
-                nextAt = snapAt + spacing;
-                continue;
-            }
-            result.push({ x: sx, y: sy, p: to.p });
-            nextAt += spacing;
-        }
-        walked += segLen;
-    }
-    const last = points[points.length - 1];
-    const tail = result[result.length - 1];
-    if (tail === last) return result;
-    // Кінець лишається тим самим об'єктом (навіть якщо snap уже поклав
-    // копію останньої вершини).
-    if (Math.hypot(last.x - tail.x, last.y - tail.y) > 1e-9) result.push(last);
-    else result[result.length - 1] = last;
-    return result;
-}
-
-/**
- * WeakSet канонічних маршрутів рендеру. Масив у ньому — уже згладжений і
- * рівномірний маршрут: brushStrokePaths для нього НЕ повторює конвеєр,
- * інакше другий ФНЧ/ресемплінг трохи зсував би форму штриха після
- * прорежування (штрих «змінювався після написання»).
- */
-const strokeRenderRouteMarks = new WeakSet();
-
-/**
- * Канонічний маршрут рендеру: ФНЧ → ресемплінг → ФНЧ (той самий вхід, що й
- * у strokeBezierSegments усередині brushStrokePaths). Прорежування зберігає
- * саме його у точках об'єкта, тож рендер до й після прорежування отримує
- * ті самі segments: форма штриха не змінюється ні після письма, ні під час
- * зуму, ні після перезавантаження доски.
- */
-function strokeRenderRoute(points) {
-    if (!Array.isArray(points) || points.length < 2) return points;
-    const route = smoothStrokePointsForRender(resampleStrokePointsForRender(
-        smoothStrokePointsForRender(points), STROKE_RENDER_SPACING));
-    if (route !== points) strokeRenderRouteMarks.add(route);
-    return route;
-}
-
 /** Кэш путей кисти: points[] → { path, softPath, samples }. */
 function brushStrokePaths(points, maxWidth, brushType) {
     if (!points || points.length < 2) return null;
@@ -15344,12 +17495,7 @@ function brushStrokePaths(points, maxWidth, brushType) {
         return cached;
     }
     const preset = brushPresetSettings(brushType);
-    // Конвеєр рендеру (strokeRenderRoute): ФНЧ (сходи + шум тиску) →
-    // рівномірний ресемплінг (хорди ≤ 3 px) → ФНЧ по рівномірному маршруту
-    // (мікро-зазубри 35–57° стають bezier). Для позначених маршрутів
-    // (збережених прорежуванням) конвеєр не повторюється — форма інваріантна.
-    const route = strokeRenderRouteMarks.has(points) ? points : strokeRenderRoute(points);
-    const segments = strokeBezierSegments(route, 0.05);
+    const segments = strokeBezierSegments(points);
     const samples = brushSegmentSamples(segments);
     const path = buildBrushStrokePath(samples, maxWidth, preset);
     let softPath = null;
@@ -15474,6 +17620,12 @@ function drawImageCover(image, x, y, width, height) {
 function loadVideoPoster(object) {
     if (!object.poster || videoPosterCache.has(object.id)) return;
     const poster = new Image();
+    // R2: воркер перетворює постер на ImageBitmap через createImageBitmap —
+    // cross-origin постер без CORS заплямив би його. YouTube-мініатюри
+    // (i.ytimg.com) віддають Access-Control-Allow-Origin, тож anonymous спрацьовує.
+    // Якщо ні — onerror прибирає постер, і відео рисується glow-фолбеком
+    // (той самий стан, що й «постер ще не завантажений» у R1).
+    if (offscreenRendererEnabled) poster.crossOrigin = 'anonymous';
     poster.onload = () => scheduleStaticAssetRefresh('video-poster');
     poster.onerror = () => videoPosterCache.delete(object.id);
     poster.src = object.poster;
@@ -17315,6 +19467,18 @@ function updateGraphExpressionOverlays() {
     const container = $('#graph-expression-overlays');
     if (!container) return;
     if (!mathLiveDefined()) {
+        // MathLive потрібен лише видимим графікам: на дошці без них відкладене
+        // завантаження (ensureMathLive) не запускаємо — формулі все одно ніде
+        // показати. Коли є видимий графік — ведемо себе як раніше.
+        let visibleGraph = false;
+        for (const layer of state.layers) {
+            if (layer.visible === false) continue;
+            for (const object of layer.objects) {
+                if (object.type === 'graph' && object.showExpression !== false) { visibleGraph = true; break; }
+            }
+            if (visibleGraph) break;
+        }
+        if (!visibleGraph) return;
         whenMathLiveReady(() => requestRedraw());
         return;
     }
@@ -17385,6 +19549,14 @@ function updateGraphExpressionOverlays() {
 // відпусканні (dragMode скидається) наступний звичайний кадр додає новий
 // об'єкт у кеш точково. На рендеринг це не впливає.
 let staticMembershipSyncedDraftId = null;
+let lastStaticMembershipSignature = null;
+
+/** Склад кеша й ключі кеша: дешева перевірка «чи щось змінилось з минулого кадру». */
+function staticMembershipSignature() {
+    return [boardContentRevision, staticSelectionKey(), staticCacheLayerKeyValue(),
+        staticCachePageKeyValue(), state.draft?.id || '', staticObjectCount()].join('|');
+}
+
 function staticMembershipSyncDue() {
     const draft = state.draft;
     if (state.dragMode && state.dragMode.kind === 'draw' && draft) {
@@ -17393,6 +19565,9 @@ function staticMembershipSyncDue() {
         return true;
     }
     staticMembershipSyncedDraftId = null;
+    const signature = staticMembershipSignature();
+    if (signature === lastStaticMembershipSignature) return false;
+    lastStaticMembershipSignature = signature;
     return true;
 }
 
@@ -17434,10 +19609,6 @@ function redrawImpl() {
     // объекты напрямую, и субпиксельные сдвиги дают плавное движение вместо
     // дрожания. В покое камеру выравниваем — от этого зависит резкость кеша.
     if (!isZoomAnimating) snapCameraToDevicePixels();
-    // Під час зуму індекс об'єктів не потрібен для кешованого рендера, а його
-    // перебудова на кожному кадрі — це прохід і алокація Map на всю дошку.
-    // Фінальний кадр (isZoomAnimating === false) будує індекс як звичайно.
-    if (!isZoomAnimating) rebuildObjectIndex();
     const now = performance.now();
     const overlayDue = !isZoomAnimating
         || now - lastTransientOverlayAt >= ANIMATION_UI_THROTTLE_MS;
@@ -17483,10 +19654,35 @@ function redrawImpl() {
         // Кеш завжди актуального масштабу, тому його вивід не змінює різкість об'єктів.
         let cacheDrawn = false;
         if (isZoomAnimating) {
-            // Під час зуму — готові бітмапи (точний кеш + preview того самого
-            // вмісту),
+            // Під час зуму — готові бітмапи (точний кеш + зменшений preview),
             // а не повторний рендер усіх об'єктів щокадру.
             cacheDrawn = drawZoomAnimationCaches();
+        } else if (tileCacheEnabled && !tileCacheBroken) {
+            // R1: тайловий кеш — сітка тайлів замість єдиного бітмапа.
+            const selectionKey = staticSelectionKey();
+            let tileDrawn = false;
+            try {
+                tileDrawn = tileCacheFrame(scale, selectionKey);
+            } catch (error) {
+                // Будь-яка непередбачена помилка механізму — автоматичний fallback
+                // на прямий рендер; старий шлях лишається цілим і працездатним.
+                console.warn('[tileCache] помилка — ввімкнено прямий рендер', error);
+                tileCacheBroken = true;
+                tileCacheDestroy(tileCache);
+                tileCache = null;
+                isStaticCacheValid = false;
+                staticCacheBounds = null;
+                if (staticCacheCanvas.width) staticCacheCanvas.width = 0;
+                if (staticCacheCanvas.height) staticCacheCanvas.height = 0;
+            }
+            if (tileDrawn) {
+                cacheDrawn = true;
+            } else if (!tileCacheBroken && canDeferStaticCacheBuild(scale, selectionKey)) {
+                // Покриття тайлів ще неповне: показуємо preview (якщо зібрано),
+                // інакше нижче спрацює резервний прямий рендер.
+                drawCacheBitmap(zoomPreviewCanvas, zoomPreviewBounds, zoomPreviewScale);
+                cacheDrawn = true;
+            }
         } else {
             const selectionKey = staticSelectionKey();
             // Після зуму точний кеш ще не готовий: показуємо вже наявний preview
@@ -18633,6 +20829,7 @@ function pointerDown(event) {
     remember();
     if (state.tool === 'pen') {
         state.lastBrushSample = null;
+        startBrushStabilizer(screen, event.pointerType);
         state.draft = {
             id: makeId(),
             type: 'stroke',
@@ -18674,27 +20871,93 @@ function appendStrokePoint(world, pressure = null) {
     }
 }
 
+/** Починає входний стабілізатор для нового штриха (працює лише для миші). */
+function startBrushStabilizer(screen, pointerType) {
+    state.brushStabilizer = {
+        mouse: pointerType === 'mouse',
+        buffer: [{ x: screen.x, y: screen.y }]
+    };
+}
+
+/**
+ * Причинне ковзне середнє по останніх зразках у радіусі ~1.6 екранних px.
+ * Прибирає цілочисельні «сходинки» миші на повільних діагоналях, але швидкий
+ * рух (крок більший за радіус) проходить без згладжування й затримки.
+ * Стилус/палець повертаються як є — точне малювання без втрати деталей.
+ */
+function stabilizeBrushScreenPoint(screen, pointerType = 'mouse') {
+    const stabilizer = state.brushStabilizer;
+    if (!stabilizer || !stabilizer.mouse || pointerType !== 'mouse') return screen;
+    const preset = brushPresetSettings(state.brushType);
+    const radius = 1.6 * Math.max(0, Number(preset.smoothing) || 0);
+    if (radius <= 0) return screen;
+    const buffer = stabilizer.buffer;
+    const last = buffer[buffer.length - 1];
+    if (!last || Math.hypot(screen.x - last.x, screen.y - last.y) >= 0.01) {
+        buffer.push({ x: screen.x, y: screen.y });
+    }
+    let start = buffer.length - 1;
+    let total = 0;
+    for (let index = buffer.length - 1; index > 0; index--) {
+        const step = Math.hypot(
+            buffer[index].x - buffer[index - 1].x,
+            buffer[index].y - buffer[index - 1].y
+        );
+        if (total + step > radius) {
+            start = index;
+            break;
+        }
+        total += step;
+        start = index - 1;
+    }
+    if (start > 24) start = buffer.length - 24;
+    if (start > 0) buffer.splice(0, start);
+    let sumX = 0;
+    let sumY = 0;
+    let weightSum = 0;
+    for (let index = 0; index < buffer.length; index++) {
+        // Свіжі зразки вагоміші: середнє менше відстає від курсора.
+        const weight = index + 1;
+        sumX += buffer[index].x * weight;
+        sumY += buffer[index].y * weight;
+        weightSum += weight;
+    }
+    return { x: sumX / weightSum, y: sumY / weightSum };
+}
+
 /**
  * Добавляет в штрих все промежуточные точки пера, которые браузер успел накопить
  * между кадрами. Без этого быстрый штрих на планшете (Huion и др.) терял
  * изгибы: в кадр попадала одна точка, и «Кисть» становилась угловатой.
+ * Для мыши точка сначала проходит через входной стабилизатор; в штрих
+ * попадает уже сглаженная точка — то, что видел пользователь, и остаётся.
  */
 function appendPointerStrokeSamples(event, fallbackWorld) {
     const points = state.draft?.points;
     if (!points?.length) return;
+    const pointerType = event.pointerType || 'mouse';
     const coalesced = typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : null;
     if (coalesced && coalesced.length) {
         const bounds = canvas.getBoundingClientRect();
         for (const sample of coalesced) {
             const screen = eventScreenPoint(sample, bounds);
-            const world = screenToWorld(screen.x, screen.y);
+            const rawWorld = screenToWorld(screen.x, screen.y);
+            const smoothed = stabilizeBrushScreenPoint(screen, pointerType);
+            const pointWorld = smoothed === screen
+                ? rawWorld
+                : screenToWorld(smoothed.x, smoothed.y);
             // Давление считаем по каждому coalesced-сэмплу: у стилуса оно
             // реальное, у мыши — обратная зависимость от скорости.
-            appendStrokePoint(world, brushPressure(sample, world));
+            appendStrokePoint(pointWorld, brushPressure(sample, rawWorld));
         }
         return;
     }
-    appendStrokePoint(fallbackWorld, brushPressure(event, fallbackWorld));
+    const screen = eventScreenPoint(event);
+    const smoothed = stabilizeBrushScreenPoint(screen, pointerType);
+    const pointWorld = smoothed === screen
+        ? fallbackWorld
+        : screenToWorld(smoothed.x, smoothed.y);
+    appendStrokePoint(pointWorld, brushPressure(event, fallbackWorld));
 }
 
 function pointerMove(event) {
@@ -18971,11 +21234,18 @@ function pointerUp(event) {
             state.draft.height = size;
         }
         const layer = activeLayer();
-        layer.objects.push(applyPenAssist(state.draft));
+        const finishedStroke = applyPenAssist(state.draft);
+        // Новый штрих уже сглажен на входе и не должен меняться после рисования:
+        // помечаем его, чтобы idle-прореживание никогда не трогало его точки.
+        if (finishedStroke?.type === 'stroke' || finishedStroke?.type === 'curve') {
+            simplifiedStrokeObjects.add(finishedStroke);
+        }
+        layer.objects.push(finishedStroke);
         state.selected = null;
         state.selectedIds.clear();
         state.draft = null;
         state.lastBrushSample = null;
+        state.brushStabilizer = null;
         updatePanels();
         shouldSave = true;
     }
@@ -20060,8 +22330,8 @@ function clearObjectIndex() {
 }
 
 function findObjectById(id) {
-    if (activeObjectIndex) return activeObjectIndex.get(id) || null;
-    return allObjectEntries().find(entry => entry.object.id === id);
+    if (activeObjectIndex === null) rebuildObjectIndex();
+    return activeObjectIndex ? (activeObjectIndex.get(id) || null) : null;
 }
 
 /** Записи за списком id за один прохід по слоях (замість findObjectById на кожен id) */
@@ -20847,8 +23117,10 @@ function insertVertexForHandle(object, handle) {
         adjustConnectorAnchorsAfterInsert(object.id, edgeIndex, fraction, 1);
         return 1;
     }
-    const index = Math.min(object.points.length, edgeIndex + 1);
-    object.points.splice(index, 0, point);
+    const points = mutableObjectPoints(object);
+    if (!points) return 0;
+    const index = Math.min(points.length, edgeIndex + 1);
+    points.splice(index, 0, point);
     adjustConnectorAnchorsAfterInsert(object.id, edgeIndex, fraction, index);
     return index;
 }
@@ -20920,7 +23192,10 @@ function setDeformVertex(object, index, point, center) {
         if (vertices[index]) vertices[index] = { x: point.x, y: point.y };
         return;
     }
-    if (object.points?.[index]) object.points[index] = { x: point.x, y: point.y };
+    if (object.points?.[index]) {
+        const points = mutableObjectPoints(object);
+        if (points) points[index] = { x: point.x, y: point.y };
+    }
 }
 
 /**
@@ -20932,7 +23207,9 @@ function removeDeformVertex(object, index) {
     if (!object || !Array.isArray(object.points)) return false;
     if (object.points.length <= 2) return false;
     if (!Number.isInteger(index) || index < 0 || index >= object.points.length) return false;
-    object.points.splice(index, 1);
+    const points = mutableObjectPoints(object);
+    if (!points) return false;
+    points.splice(index, 1);
     for (const connector of connectorsAttachedTo(object.id)) {
         for (const endpoint of [connector.from, connector.to]) {
             if (!endpoint || endpoint.objectId !== object.id || !endpoint.anchor) continue;
@@ -23915,9 +26192,20 @@ function updateStatus() {
     if (isZoomAnimating && now - lastStatusUpdateAt < ANIMATION_UI_THROTTLE_MS) return;
     lastStatusUpdateAt = now;
     const total = state.layers.reduce((sum, layer) => sum + layer.objects.length, 0);
-    if ($('#object-count')) $('#object-count').textContent = plural('objects.count', total);
-    if ($('#zoom-value')) $('#zoom-value').value = `${Math.round(state.camera.zoom * 100)}%`;
-    updatePageUI();
+    const countText = plural('objects.count', total);
+    const countEl = $('#object-count');
+    if (countEl && countText !== lastStatusCountText) countEl.textContent = countText;
+    lastStatusCountText = countText;
+    const zoomValue = `${Math.round(state.camera.zoom * 100)}%`;
+    const zoomEl = $('#zoom-value');
+    if (zoomEl && zoomValue !== lastStatusZoomValue) zoomEl.value = zoomValue;
+    lastStatusZoomValue = zoomValue;
+    const page = state.page;
+    const pageKey = [page?.mode, page?.size, page?.count, page?.index, page?.margins ? 1 : 0].join('|');
+    if (pageKey !== lastStatusPageKey) {
+        updatePageUI();
+        lastStatusPageKey = pageKey;
+    }
 }
 
 if ($('#delete-object')) $('#delete-object').addEventListener('click', deleteSelection);

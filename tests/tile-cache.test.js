@@ -11,7 +11,8 @@
  *      negativo/zero), цілі екранні позиції, алгебраїчна парність з повним
  *      полотном (0-diff), LRU-витіснення, умови жорсткої інвалідації;
  *   3) життєвий цикл tileCacheFrame у vm: порожня дошка, збірка тайлів у фоні,
- *      композиція, dirty-інвалідація локальних тайлів, видалення об'єкта,
+ *      композиція, часткове покриття (готові тайли + прямий догін відсутніх
+ *      ячеек), dirty-інвалідація локальних тайлів, видалення об'єкта,
  *      масштабина зміна, зовнішня інвалідація, нульовий масштаб.
  */
 'use strict';
@@ -75,8 +76,9 @@ const CONSTS = [
 ];
 
 const FUNCTIONS = [
-    'tileCacheFlagEnabled',
-    'tileCacheParams', 'tileCacheRasterSize', 'tileCacheCellWorldRect', 'tileCacheCellsForRect',
+    'tileCacheFlagEnabled', 'tileCachePixelsEqual', 'tileCacheResamplingIsStable',
+    'tileCacheParams', 'tileCacheRasterSize', 'tileCacheScreenBudgetExceeded',
+    'tileCacheCellWorldRect', 'tileCacheCellsForRect',
     'tileCacheCellKey', 'tileCacheKey', 'tileCacheScreenPos', 'tileCacheEvictSelection',
     'tileCacheNeedsHardReset', 'tileCacheScreenComplete',
     'tileCacheCreate', 'tileCacheDestroy', 'tileCacheHardReset', 'tileCacheSeedMembership',
@@ -84,11 +86,11 @@ const FUNCTIONS = [
     'tileCacheMakeTile', 'tileCacheEnqueueRequired', 'tileCacheTileItems', 'renderTileCacheTile',
     'tileCacheFlushTile', 'mergeStaticCacheDirtyRects', 'unionWorldRects',
     'scheduleTileCacheBuildStep', 'stepTileCacheBuild', 'tileCacheAfterBuildStep',
-    'tileCacheComposite', 'tileCacheEvict', 'tileCacheFrame',
-    'queueStaticCacheDirty',
+    'tileCacheComposite', 'tileCacheEvict', 'tileCacheFrame', 'drawTileCacheMissingCells',
+    'objectVisibleInWorldRect', 'queueStaticCacheDirty',
     'selectionCacheMode', 'selectionInStaticCache', 'staticSelectionKey', 'staticObjectCount',
     'collectStaticObjects', 'staticCacheLayerKeyValue', 'staticCachePageKeyValue',
-    'staticMembershipSignature', 'staticMembershipSyncDue'
+    'staticMembershipSignature', 'staticMembershipSyncDue', 'cachedObjectBounds'
 ];
 
 function makeFakeCtx(recorder) {
@@ -96,7 +98,9 @@ function makeFakeCtx(recorder) {
         imageSmoothingEnabled: true,
         globalCompositeOperation: 'source-over',
         setTransform() {}, clearRect() {}, save() {}, restore() {},
-        beginPath() {}, rect() {}, clip() {}, fillRect() {},
+        beginPath() {}, rect(x, y, width, height) {
+            if (recorder) recorder.clipRects.push({ x, y, width, height });
+        }, clip() {}, fillRect() {},
         drawImage(source, x, y) {
             if (recorder) recorder.drawImageCalls.push({ source, x, y });
         }
@@ -112,7 +116,7 @@ function makeFakeCanvas() {
 
 function makeSandbox() {
     const drawnIds = [];
-    const mainRecorder = { drawImageCalls: [] };
+    const mainRecorder = { drawImageCalls: [], clipRects: [] };
     const mainCtx = makeFakeCtx(mainRecorder);
     const sandbox = {
         console, Math, JSON, Number, String, Boolean, Array, Object, Set, Map, WeakSet, WeakMap,
@@ -141,6 +145,8 @@ function makeSandbox() {
         staticCacheObjectCount: -1,
         staticCacheIds: new Set(),
         staticCacheObjectBounds: new Map(),
+        objectBoundsMemo: new WeakMap(),
+        objectBoundsEpoch: 0,
         staticCacheDirtyRects: [],
         staticCacheLastStrips: [],
         staticCacheLayerOrderKey: '',
@@ -149,6 +155,8 @@ function makeSandbox() {
         staticMembershipSyncedDraftId: null,
         tileCache: null,
         tileCacheBroken: false,
+        tileCacheMissingCells: null,
+        tileCacheResamplingStable: null,
         // R2-шіми (флаг вимкн.): tileCacheFrame/stepTileCacheBuild/tileCacheDestroy
         // тепер посилаються на офскрин-функції — у R1-тестах вони інертні
         // (offscreenActive()=false → весь R2-код пропускається).
@@ -218,26 +226,113 @@ function makeTile(fakeBytes, lastUsed, cellKey) {
 
 // ---------- 1. Флаг ----------
 
-test('tileCacheFlagEnabled: ?cache=tiles вмикає, інше значення — ні', () => {
+test('tileCacheFlagEnabled: default-on, ?cache=tiles вмикає, ?cache=legacy/off вимикає', () => {
     assert.strictEqual(api.tileCacheFlagEnabled('?cache=tiles', null), true);
     assert.strictEqual(api.tileCacheFlagEnabled('?cache=strips', null), false);
-    assert.strictEqual(api.tileCacheFlagEnabled('', null), false);
+    assert.strictEqual(api.tileCacheFlagEnabled('', null), true, 'без параметра — default-on');
     assert.strictEqual(api.tileCacheFlagEnabled('?cache=tiles&x=1', null), true);
+    assert.strictEqual(api.tileCacheFlagEnabled('?cache=legacy', null), false);
+    assert.strictEqual(api.tileCacheFlagEnabled('?cache=off', null), false);
 });
 
-test('tileCacheFlagEnabled: localStorage key, default off', () => {
+test('tileCacheFlagEnabled: localStorage opt-out \'0\', \'1\' — явно ввімкнути, порожньо — default-on', () => {
     const storage = { getItem: key => (key === 'kallisto.cache.tiles' ? '1' : null) };
     assert.strictEqual(api.tileCacheFlagEnabled('', storage), true);
     const empty = { getItem: () => null };
-    assert.strictEqual(api.tileCacheFlagEnabled('', empty), false);
+    assert.strictEqual(api.tileCacheFlagEnabled('', empty), true);
     const zero = { getItem: () => '0' };
     assert.strictEqual(api.tileCacheFlagEnabled('', zero), false);
+    assert.strictEqual(api.tileCacheFlagEnabled('?cache=legacy', zero), false);
 });
 
-test('tileCacheFlagEnabled: сховище, що кидає — false (без падіння)', () => {
+test('tileCacheFlagEnabled: сховище, що кидає — default-on без падіння (opt-out через URL)', () => {
     const throwing = { getItem() { throw new Error('denied'); } };
-    assert.strictEqual(api.tileCacheFlagEnabled('?bogus', throwing), false);
+    assert.strictEqual(api.tileCacheFlagEnabled('?bogus', throwing), true);
     assert.strictEqual(api.tileCacheFlagEnabled('?cache=tiles', throwing), true);
+    assert.strictEqual(api.tileCacheFlagEnabled('?cache=legacy', throwing), false);
+});
+
+test('tileCachePixelsEqual: null/різна довжина/один байт', () => {
+    assert.strictEqual(api.tileCachePixelsEqual(new Uint8ClampedArray([1, 2, 3, 4]), new Uint8ClampedArray([1, 2, 3, 4])), true);
+    assert.strictEqual(api.tileCachePixelsEqual(new Uint8ClampedArray([1, 2, 3, 4]), new Uint8ClampedArray([1, 2, 3, 5])), false);
+    assert.strictEqual(api.tileCachePixelsEqual(new Uint8ClampedArray([1, 2]), new Uint8ClampedArray([1, 2, 3])), false);
+    assert.strictEqual(api.tileCachePixelsEqual(null, new Uint8ClampedArray([1])), false);
+    assert.strictEqual(api.tileCachePixelsEqual(new Uint8ClampedArray([1]), null), false);
+});
+
+test('tileCacheResamplingIsStable: GPU-результат (однакові пікселі) → true, проба один раз', () => {
+    const prevDoc = sandbox.document;
+    const prevStable = sandbox.tileCacheResamplingStable;
+    let samples = 0;
+    const fakeCanvas = () => ({
+        width: 0, height: 0,
+        getContext() {
+            return {
+                createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+                putImageData() {}, setTransform() {}, drawImage() {},
+                getImageData: () => { samples++; return { data: new Uint8ClampedArray([10, 20, 30, 255]) }; }
+            };
+        }
+    });
+    try {
+        sandbox.document = { createElement: fakeCanvas };
+        sandbox.tileCacheResamplingStable = null;
+        const first = api.tileCacheResamplingIsStable();
+        const second = api.tileCacheResamplingIsStable();
+        assert.strictEqual(first, true);
+        assert.strictEqual(second, true);
+        assert.strictEqual(samples, 2, 'два зразки (offset 4 і 36) лише за першого виклику');
+    } finally {
+        sandbox.document = prevDoc;
+        sandbox.tileCacheResamplingStable = prevStable;
+    }
+});
+
+test('tileCacheResamplingIsStable: програмний ресемплинг (пікселі різняться) → false + warn один раз', () => {
+    const prevDoc = sandbox.document;
+    const prevStable = sandbox.tileCacheResamplingStable;
+    const prevConsole = sandbox.console;
+    const warnings = [];
+    let samples = 0;
+    const fakeCanvas = () => ({
+        width: 0, height: 0,
+        getContext() {
+            return {
+                createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+                putImageData() {}, setTransform() {}, drawImage() {},
+                getImageData: () => {
+                    samples++;
+                    const data = samples === 1 ? [10, 20, 30, 255] : [10, 20, 31, 255];
+                    return { data: new Uint8ClampedArray(data) };
+                }
+            };
+        }
+    });
+    try {
+        sandbox.console = { warn: (...args) => warnings.push(args.join(' ')) };
+        sandbox.document = { createElement: fakeCanvas };
+        sandbox.tileCacheResamplingStable = null;
+        assert.strictEqual(api.tileCacheResamplingIsStable(), false);
+        assert.strictEqual(api.tileCacheResamplingIsStable(), false);
+        assert.strictEqual(samples, 2, 'повторний виклик береться з кешу');
+        assert.strictEqual(warnings.length, 1, 'warn один раз');
+        assert.ok(warnings[0].includes('[tileCache]'));
+    } finally {
+        sandbox.document = prevDoc;
+        sandbox.tileCacheResamplingStable = prevStable;
+        sandbox.console = prevConsole;
+    }
+});
+
+test('redrawImpl: тайловий шлях вмикається лише за стабільного ресемплингу (fallback на старий кеш)', () => {
+    assert.ok(appSource.includes('else if (tileCacheEnabled && !tileCacheBroken && !tileCacheOverBudget && tileCacheResamplingIsStable())'),
+        'умова гілки R1 у redrawImpl має містити пробу tileCacheResamplingIsStable() і перевірку бюджету');
+    assert.ok(appSource.includes('tileCacheScreenBudgetExceeded(scale, ratio, canvas.width, canvas.height)'),
+        'redrawImpl має викликати tileCacheScreenBudgetExceeded для поточного полотна');
+    assert.ok(appSource.includes('if (tileCacheOverBudget && tileCache) {'),
+        'при переході за бюджет тайловий кеш має звільнятися');
+    assert.ok(appSource.includes('tileCacheDestroy(tileCache);'),
+        'звільнення кеша викликає tileCacheDestroy');
 });
 
 // ---------- 2. Чиста математика сітки ----------
@@ -257,6 +352,18 @@ test('tileCacheParams: цілі значення та ділення на нул
     assert.ok(zeroRatio.tileDevice >= 64);
     const negative = api.tileCacheParams(-3, -1);
     assert.ok(Number.isFinite(negative.tileWorld) && negative.tileWorld > 0);
+});
+
+test('tileCacheScreenBudgetExceeded: 8K×2 не вміщується, 4K×2/DPR1 вміщуються', () => {
+    // 8K×2 (7504×3950 @2x): верхня межа 9×5 = 45 тайлів × 4.06 MiB = 182.8 MiB > 160 MiB.
+    assert.strictEqual(api.tileCacheScreenBudgetExceeded(1, 2, 7504, 3950), true);
+    // 4K×2 (3664×1790 @2x): 5×3 = 15 тайлів × 4.06 MiB = 60.9 MiB < 160 MiB.
+    assert.strictEqual(api.tileCacheScreenBudgetExceeded(1, 2, 3664, 1790), false);
+    // 8K×1 (3840×2160 @1x): тайл 512, 9×6 = 54 × 1.03 MiB = 55.7 MiB < 160 MiB.
+    assert.strictEqual(api.tileCacheScreenBudgetExceeded(1, 1, 3840, 2160), false);
+    // Нульові/некоректні розміри — не перевищення (без падіння).
+    assert.strictEqual(api.tileCacheScreenBudgetExceeded(1, 2, 0, 0), false);
+    assert.strictEqual(api.tileCacheScreenBudgetExceeded(0, 0, 100, 100), false);
 });
 
 test('tileCacheRasterSize: ячейка + bleed з обох боків', () => {
@@ -429,6 +536,33 @@ test('tileCacheTileItems: cull-допуск залежить від zoom (32/zoo
     assert.ok(ids2.includes('mid'));
 });
 
+test('tileCacheTileItems: межі об\'єктів беруться з memo (cachedObjectBounds)', () => {
+    sandbox.state.camera = { x: 0, y: 0, zoom: 1 };
+    const params = api.tileCacheParams(1, 1);
+    const cache = { params, scale: 1 };
+    const tileA = { cellKey: 'a', col: 0, row: 0, worldX: 0, worldY: 0 };
+    const tileB = { cellKey: 'b', col: 1, row: 0, worldX: 512, worldY: 0 };
+    sandbox.objectBoundsMemo = new WeakMap();
+    sandbox.objectBoundsEpoch++;
+    const o1 = setObject('m1', 10, 10, 20, 20);
+    const o2 = setObject('m2', 520, 10, 20, 20);
+    setObjects([o1, o2]);
+    const orig = sandbox.getStaticCacheObjectBounds;
+    let calls = 0;
+    sandbox.getStaticCacheObjectBounds = object => { calls++; return orig(object); };
+    try {
+        api.tileCacheTileItems(cache, tileA);
+        assert.strictEqual(calls, 2, 'перший прохід рахує межі всіх об\'єктів');
+        api.tileCacheTileItems(cache, tileB);
+        assert.strictEqual(calls, 2, 'другий тайл у тій самій епосі — з memo, без перерахунку');
+        sandbox.objectBoundsEpoch++;
+        api.tileCacheTileItems(cache, tileB);
+        assert.strictEqual(calls, 4, 'нова епоха (invalidateAllObjectBounds) скидає memo');
+    } finally {
+        sandbox.getStaticCacheObjectBounds = orig;
+    }
+});
+
 // ---------- 3. Життєвий цикл tileCacheFrame (vm-інтеграція) ----------
 
 function resetSandboxState() {
@@ -455,9 +589,13 @@ function resetSandboxState() {
     sandbox.staticMembershipSyncedDraftId = null;
     sandbox.tileCache = null;
     sandbox.tileCacheBroken = false;
+    sandbox.tileCacheMissingCells = null;
     sandbox.__boundsByObject = new Map();
+    sandbox.objectBoundsMemo = new WeakMap();
+    sandbox.objectBoundsEpoch++;
     sandbox.__drawnIds.length = 0;
     sandbox.__mainRecorder.drawImageCalls.length = 0;
+    sandbox.__mainRecorder.clipRects.length = 0;
     sandbox.rafQueue.length = 0;
 }
 
@@ -487,6 +625,7 @@ test('tileCacheFrame: збірка у фоні → композиція; drawObj
     // Кадр 1: тайлів немає —黑了 постановка в чергу, екран ще не покритий
     const first = api.tileCacheFrame(1, '');
     assert.strictEqual(first, false, 'перший кадр — добудова');
+    assert.strictEqual(sandbox.tileCacheMissingCells, null, 'без жодного готового тайла — старий шлях (preview/прямий)');
     const cache = sandbox.tileCache;
     // Екран 1000×800 при zoom=1: ячейки 0..1 × 0..1 = 4; запас 256 → -1..2 × -1..2 = 16
     assert.strictEqual(cache.tiles.size, 16, '16 тайлів (екран + запас)');
@@ -511,6 +650,83 @@ test('tileCacheFrame: збірка у фоні → композиція; drawObj
     for (const call of sandbox.__mainRecorder.drawImageCalls) {
         assert.ok(Number.isInteger(call.x) && Number.isInteger(call.y), 'цілі позиції тайлів');
     }
+});
+
+test('tileCacheFrame: часткове покриття — композиція готових тайлів + прямий догін лише відсутніх ячеек', () => {
+    resetSandboxState();
+    const o1 = setObject('o1', 10, 10, 20, 20);
+    const o2 = setObject('o2', 600, 600, 20, 20); // поза cell(0,0) навіть із cull-допуском 32
+    setObjects([o1, o2]);
+    api.tileCacheFrame(1, '');
+    const cache = sandbox.tileCache;
+    drainBuilds(cache);
+    assert.strictEqual(api.tileCacheFrame(1, ''), true);
+
+    // Прибираємо один тайл екрана: решта три готові, (0,0) у черзі збірки.
+    const key00 = api.tileCacheCellKey(0, 0, cache.params, cache.scale);
+    cache.tiles.delete(key00);
+    sandbox.__mainRecorder.drawImageCalls.length = 0;
+    sandbox.__mainRecorder.clipRects.length = 0;
+    sandbox.__drawnIds.length = 0;
+    const result = api.tileCacheFrame(1, '');
+    assert.strictEqual(result, false, 'покриття неповне — добудова у фоні');
+    assert.strictEqual(cache.complete, false);
+    assert.deepStrictEqual(Array.from(sandbox.tileCacheMissingCells, cell => `${cell.col},${cell.row}`), ['0,0']);
+    assert.strictEqual(sandbox.__mainRecorder.drawImageCalls.length, 3, 'три готові тайли екрана скомпоновані');
+    assert.strictEqual(cache.tiles.has(key00), true, 'відсутній тайл лишився у черзі (LRU не витіснив)');
+
+    // Прямий догін: кліп лише по відсутній ячейці (0..512, 0..512) і лише
+    // об'єкти, що її перетинають (o1), без o2 поза нею (з cull-допуском).
+    api.drawTileCacheMissingCells(1);
+    assert.deepStrictEqual(sandbox.__drawnIds, ['o1']);
+    assert.deepStrictEqual(sandbox.__mainRecorder.clipRects, [{ x: 0, y: 0, width: 512, height: 512 }]);
+    assert.strictEqual(sandbox.isRenderingStaticCache, false, 'прапорець рендера кеша скинутий після догону');
+});
+
+test('renderTileCacheTile: бюджет кроку включає відбір items (перевірка до першого об\'єкта)', () => {
+    resetSandboxState();
+    const o1 = setObject('o1', 10, 10, 20, 20);
+    setObjects([o1]);
+    const first = api.tileCacheFrame(1, '');
+    assert.strictEqual(first, false);
+    const cache = sandbox.tileCache;
+    const tile = cache.buildQueue[0];
+    assert.strictEqual(tile.cellKey, api.tileCacheCellKey(0, 0, cache.params, cache.scale));
+    const done = api.renderTileCacheTile(cache, tile, 0);
+    assert.strictEqual(done, false, 'бюджет 0 — крок нічого не домалював');
+    assert.strictEqual(sandbox.__drawnIds.length, 0, 'жоден об\'єкт не намальований понад бюджет');
+    assert.ok(tile.build && tile.build.active && tile.build.index === 0, 'build лишився активним із тими самими items');
+    assert.strictEqual(api.renderTileCacheTile(cache, tile, null), true, 'наступний крок без бюджету завершує тайл');
+    assert.ok(sandbox.__drawnIds.includes('o1'));
+});
+
+test('tileCacheFrame: екран покритий, але тайл запасу в черзі — фоновий крок планується', () => {
+    resetSandboxState();
+    const o1 = setObject('o1', 10, 10, 20, 20);
+    setObjects([o1]);
+    api.tileCacheFrame(1, '');
+    const cache = sandbox.tileCache;
+    drainBuilds(cache);
+    // Виконуємо запланований rAF (черга вже порожня) — скидає cache.frameId.
+    while (sandbox.rafQueue.length) sandbox.rafQueue.shift()();
+    assert.strictEqual(api.tileCacheFrame(1, ''), true, 'екран покритий');
+    assert.strictEqual(cache.buildQueue.length, 0);
+    assert.strictEqual(sandbox.rafQueue.length, 0);
+    // Прибираємо тайл запасу (поза екраном): він знову потрапляє в чергу,
+    // але екран лишається покритим — фоновий крок усе одно має плануватися.
+    const marginKey = api.tileCacheCellKey(-1, -1, cache.params, cache.scale);
+    const marginTile = cache.tiles.get(marginKey);
+    assert.ok(marginTile, 'тайл запасу (-1,-1) існує');
+    cache.tiles.delete(marginKey);
+    const again = api.tileCacheFrame(1, '');
+    assert.strictEqual(again, true, 'екран і далі покритий тайлами');
+    assert.strictEqual(cache.buildQueue.length, 1, 'тайл запасу в черзі');
+    assert.strictEqual(sandbox.rafQueue.length, 1, 'запланований фоновий крок');
+    const step = sandbox.rafQueue.shift();
+    sandbox.rafQueue.length = 0;
+    step();
+    assert.strictEqual(cache.buildQueue.length, 0, 'тайл запасу добудований фоновим кроком');
+    assert.strictEqual(cache.tiles.get(marginKey).complete, true);
 });
 
 test('tileCacheFrame: dirty-прямокутник перебудовує лише тайли, що його перетинають', () => {
@@ -651,6 +867,40 @@ test("tileCacheFrame: масова зміна (>24 нових об'єктів) �
     let dirtyCount = 0;
     for (const tile of cache.tiles.values()) if (tile.dirty) dirtyCount++;
     assert.ok(dirtyCount >= 12, `брудних тайлів >= 12 (є ${dirtyCount})`);
+});
+
+test('tileCacheEnqueueRequired: екран понад бюджет — тайли запасу не створюються (8K×2 churn)', () => {
+    const params = api.tileCacheParams(1, 2); // DPR2: тайл 1024 + bleed, raster 1032
+    const tileBytes = api.tileCacheRasterSize(params) ** 2 * 4;
+    assert.strictEqual(tileBytes, 4260096, 'один тайл DPR2 = 4.06 MiB');
+    const makeCache = () => ({
+        params,
+        scale: 1,
+        selectionKey: '',
+        layerKey: '',
+        pageKey: '',
+        frameCounter: 0,
+        tiles: new Map(),
+        buildQueue: [],
+        bytes: 0
+    });
+    // 8K×2: 9×5 = 45 видимих тайлів = 182.8 MiB > 160 MiB бюджету; запас 54.
+    const screen = { col0: 0, col1: 8, row0: 0, row1: 4 };
+    const expanded = { col0: -1, col1: 9, row0: -1, row1: 5 };
+    const overCache = makeCache();
+    api.tileCacheEnqueueRequired(overCache, { cells: screen, expandedCells: expanded });
+    assert.strictEqual(overCache.tiles.size, 45, 'створені лише тайли екрана');
+    assert.strictEqual(overCache.buildQueue.length, 45);
+    assert.strictEqual(overCache.tiles.has(api.tileCacheCellKey(-1, -1, params, 1)), false, 'запас не створений');
+    assert.strictEqual(overCache.tiles.has(api.tileCacheCellKey(9, 5, params, 1)), false);
+    // Екран у бюджеті — запас, як і раніше, ставиться в чергу.
+    const fitCache = makeCache();
+    api.tileCacheEnqueueRequired(fitCache, {
+        cells: { col0: 0, col1: 1, row0: 0, row1: 1 },
+        expandedCells: { col0: -1, col1: 2, row0: -1, row1: 2 }
+    });
+    assert.strictEqual(fitCache.tiles.size, 16, 'екран 4 + запас 12');
+    assert.strictEqual(fitCache.buildQueue.length, 16);
 });
 
 test("tileCacheFrame: WBPerf-подібний підрахунок пам'яті — bytes = сума тайлів", () => {

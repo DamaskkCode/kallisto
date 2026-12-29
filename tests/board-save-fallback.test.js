@@ -94,7 +94,17 @@ function loadApp(options) {
                 : { found: false, data: null, updatedAt: 0, rev: 0 };
         },
         saveBoard: (boardId, data, updatedAt, rev) => {
-            saveLog.push({ boardId, updatedAt, rev });
+            const call = saveLog.length + 1;
+            saveLog.push({
+                boardId,
+                updatedAt,
+                rev,
+                camera: data && data.camera ? { ...data.camera } : null
+            });
+            if (typeof settings.onSave === 'function') {
+                const custom = settings.onSave({ call, boardId, data, updatedAt, rev });
+                if (custom) return custom;
+            }
             if (settings.idbFails) return Promise.reject(new Error('IndexedDB недоступна'));
             idb.set(String(boardId), { data, updatedAt, rev });
             return Promise.resolve(true);
@@ -173,7 +183,11 @@ function loadApp(options) {
         section(APP_SOURCE, 'function persistCurrentBoard', '/** Название открытой доски'),
         section(APP_SOURCE, 'function boardViewKey', 'function cancelScheduledBoardSave'),
         section(APP_SOURCE, 'function cancelScheduledBoardSave', 'function resetBoardSaveTracking'),
-        section(APP_SOURCE, 'function resetBoardSaveTracking', '/** Отложенная запись текущей доски'),
+        section(APP_SOURCE, 'function resetBoardSaveTracking', '// Указатели, опущенные на холсте'),
+        // const в vm-скрипте не становится свойством sandbox — для теста нужен var.
+        section(APP_SOURCE, 'const activeCanvasPointers', 'function flushBoardSave')
+            .replace('const activeCanvasPointers', 'var activeCanvasPointers')
+            .replace('const BOARD_SAVE_GESTURE_RETRY_MS', 'var BOARD_SAVE_GESTURE_RETRY_MS'),
         section(APP_SOURCE, 'function flushBoardSave', "window.addEventListener('pagehide'")
     ];
     vm.createContext(ctx);
@@ -260,6 +274,277 @@ test('кнопка возврата в менеджер ждёт заверше�
     const block = APP_SOURCE.slice(start, APP_SOURCE.indexOf('const contextMenu =', start));
     assert(block.includes('async event'), 'обработчик возврата должен быть асинхронным');
     assert(block.includes('await flushBoardSave('), 'возврат не дожидается сохранения вида');
+});
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('idle flush: панорама во время записи не запускает повторные полные сохранения', async () => {
+    let app;
+    let release;
+    app = loadApp({
+        onSave: ({ call }) => {
+            if (call !== 1) return null;
+            app.ctx.state.camera = { x: 300, y: 120, zoom: 1.5 };
+            return new Promise((resolve) => { release = () => resolve(true); });
+        }
+    });
+    app.ctx.boardSaveRevision = 2;
+    const flushing = app.ctx.flushBoardSave('idle');
+    await tick();
+    assert(typeof release === 'function', 'первая запись должна ждать освобождения');
+    release();
+    const saved = await flushing;
+    await tick();
+    assert(saved === true, 'flush должен вернуться true');
+    assert(app.saveLog.length === 1, 'idle-сохранение не должно повторяться из-за панорамы: ' + app.saveLog.length);
+    assert(app.ctx.persistedBoardViewKey !== app.ctx.currentBoardViewKey(),
+        'несохранённый вид остаётся за явным flush (закрытие/возврат в менеджер)');
+});
+
+test('явный flush при панораме во время записи дописывает вид один раз', async () => {
+    let app;
+    let release;
+    app = loadApp({
+        onSave: ({ call }) => {
+            if (call !== 1) return null;
+            app.ctx.state.camera = { x: 300, y: 120, zoom: 1.5 };
+            return new Promise((resolve) => { release = () => resolve(true); });
+        }
+    });
+    app.ctx.boardSaveRevision = 2;
+    const flushing = app.ctx.flushBoardSave('back-to-manager');
+    await tick();
+    release();
+    const saved = await flushing;
+    assert(saved === true, 'flush должен вернуться true');
+    assert(app.saveLog.length === 2, 'вид должен дописаться одной повторной записью: ' + app.saveLog.length);
+    assert(app.saveLog[0].camera && app.saveLog[0].camera.x === 0, 'первая запись — с камерой на начало сохранения');
+    assert(app.saveLog[1].camera && app.saveLog[1].camera.x === 300 && app.saveLog[1].camera.y === 120,
+        'вторая запись — с актуальной камерой: ' + JSON.stringify(app.saveLog[1].camera));
+    assert(app.ctx.persistedBoardViewKey === app.ctx.currentBoardViewKey(), 'ключ вида должен совпасть с текущим');
+});
+
+test('явный flush: продолжающаяся панорама не зацикливает сохранение', async () => {
+    let app;
+    const releases = [];
+    app = loadApp({
+        onSave: ({ call }) => {
+            if (call > 2) return null;
+            app.ctx.state.camera = { x: 100 * call, y: 0, zoom: 1 };
+            return new Promise((resolve) => { releases.push(() => resolve(true)); });
+        }
+    });
+    app.ctx.boardSaveRevision = 1;
+    const flushing = app.ctx.flushBoardSave('pagehide');
+    await tick();
+    assert(releases.length === 1, 'ожидалась первая запись');
+    releases[0]();
+    await tick();
+    assert(releases.length === 2, 'вид должен дописываться второй записью');
+    app.ctx.state.camera = { x: 999, y: 0, zoom: 1 };
+    releases[1]();
+    const saved = await flushing;
+    await tick();
+    assert(saved === true, 'flush должен завершиться успешно');
+    assert(app.saveLog.length === 2, 'повторных сохранений из-за вида быть не должно: ' + app.saveLog.length);
+});
+
+test('idle flush чистой доски со сменой вида не перезаписывает доску', async () => {
+    const app = loadApp();
+    app.ctx.boardSaveRevision = 1;
+    app.ctx.persistedBoardRevision = 1;
+    app.ctx.persistedBoardViewKey = 'stale-view';
+    const saved = await app.ctx.flushBoardSave('idle');
+    assert(saved === true, 'flush должен вернуть true');
+    assert(app.saveLog.length === 0, 'фоновое сохранение не должно писаться только из-за вида: ' + app.saveLog.length);
+    const savedOnClose = await app.ctx.flushBoardSave('pagehide');
+    assert(savedOnClose === true && app.saveLog.length === 1, 'закрывающий flush должен записать вид один раз');
+});
+
+test('фоновое сохранение ждёт конца жеста на холсте', async () => {
+    const app = loadApp();
+    const timers = [];
+    app.ctx.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+    app.ctx.clearTimeout = () => {};
+    app.ctx.cancelIdleCallback = () => {};
+    app.ctx.requestIdleCallback = (fn) => { app.ctx.__idleFn = fn; return 1; };
+    app.ctx.state.panning = true;
+    app.ctx.activeCanvasPointers.add(7);
+    app.ctx.scheduleBoardSave(400);
+    assert(timers.length === 1 && timers[0].ms === 400, 'таймер поставлен с исходной задержкой');
+    timers[0].fn();
+    assert(timers.length === 2 && timers[1].ms === app.ctx.BOARD_SAVE_GESTURE_RETRY_MS,
+        'во время жеста сохранение переносится на повтор');
+    assert(app.saveLog.length === 0, 'запись не должна начинаться во время жеста');
+    app.ctx.state.panning = false;
+    app.ctx.activeCanvasPointers.delete(7);
+    timers[1].fn();
+    assert(typeof app.ctx.__idleFn === 'function', 'после жеста сохранение ставится в idle');
+    app.ctx.__idleFn();
+    await tick();
+    assert(app.saveLog.length === 1, 'после жеста запись выполняется: ' + app.saveLog.length);
+});
+
+test('жест без удерживаемого указателя (открытый черновик дуги) сохранение не держит', () => {
+    const app = loadApp();
+    app.ctx.state.draft = { type: 'shape', shape: 'arc' };
+    assert(app.ctx.boardSaveGestureActive() === false, 'без опущенного указателя жест не активен');
+    app.ctx.activeCanvasPointers.add(3);
+    assert(app.ctx.boardSaveGestureActive() === true, 'указатель + черновик — жест активен');
+    app.ctx.state.draft = null;
+    assert(app.ctx.boardSaveGestureActive() === false, 'без активного состояния черновика/панорамы — не жест');
+});
+
+test('pointer-события ведут учёт активных указателей', () => {
+    for (const marker of [
+        'activeCanvasPointers.add(event.pointerId)',
+        'activeCanvasPointers.delete(event.pointerId)',
+        'activeCanvasPointers.clear()'
+    ]) {
+        assert(APP_SOURCE.includes(marker), 'в app.js нет учёта указателей: ' + marker);
+    }
+});
+
+// ---------- Краевые случаи учёта указателей (§3.4 ТЗ сессии 18) ----------
+
+/**
+ * Извлекает из app.js реальные обработчики pointercancel/lostpointercapture/
+ * blur/visibilitychange (блок между маркерами) и выполняет их в том же vm,
+ * где уже живут реальные scheduleBoardSave/flushBoardSave/boardSaveGestureActive.
+ * DOM-хелперы, которых нет в песочнице, подменяются записывающими стабами.
+ */
+function loadPointerHandlers(app) {
+    const handlers = { canvas: {}, window: {}, document: {} };
+    const calls = { stopPanning: 0, setSpacePan: [], finishLaserStroke: 0, pointerUp: [] };
+    app.ctx.canvas = { addEventListener: (type, fn) => { handlers.canvas[type] = fn; } };
+    app.ctx.window.addEventListener = (type, fn) => { handlers.window[type] = fn; };
+    app.ctx.document.addEventListener = (type, fn) => { handlers.document[type] = fn; };
+    app.ctx.stopPanning = () => { calls.stopPanning++; app.ctx.state.panning = false; };
+    app.ctx.setSpacePan = (value) => { calls.setSpacePan.push(value); };
+    app.ctx.finishLaserStroke = () => { calls.finishLaserStroke++; };
+    app.ctx.pointerUp = (event) => { calls.pointerUp.push(event); };
+    const block = section(APP_SOURCE,
+        "canvas.addEventListener('pointercancel'",
+        "canvas.addEventListener('dblclick'");
+    new vm.Script(block, { filename: 'app.js#pointer-handlers' }).runInContext(app.ctx, { timeout: 10000 });
+    return { handlers, calls };
+}
+
+function armSaveTimers(app) {
+    const timers = [];
+    app.ctx.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+    app.ctx.clearTimeout = () => {};
+    app.ctx.cancelIdleCallback = () => {};
+    app.ctx.requestIdleCallback = (fn) => { app.ctx.__idleFn = fn; return 1; };
+    return timers;
+}
+
+test('край: несколько указателей — жест активен, пока хотя бы один удерживается', () => {
+    const app = loadApp();
+    const set = app.ctx.activeCanvasPointers;
+    app.ctx.state.panning = true;
+    set.add(7);
+    set.add(9);
+    assert(app.ctx.boardSaveGestureActive() === true, 'два указателя + панорама — жест активен');
+    set.delete(7);
+    assert(app.ctx.boardSaveGestureActive() === true, 'один отпущен — второй ещё держит жест');
+    set.delete(9);
+    assert(app.ctx.boardSaveGestureActive() === false, 'оба отпущены — жест завершён');
+    assert(set.size === 0, 'сет указателей пуст');
+});
+
+test('край: pointerup без предшествующего pointerdown не ломает учёт', () => {
+    const app = loadApp();
+    const set = app.ctx.activeCanvasPointers;
+    set.add(7);
+    app.ctx.state.panning = true;
+    set.delete(123); // чужой id (потерянный pointerdown) — delete нет в сете
+    assert(set.size === 1 && set.has(7), 'чужой delete не трогает удерживаемый указатель');
+    assert(app.ctx.boardSaveGestureActive() === true, 'жест всё ещё активен');
+    set.delete(7);
+    set.delete(7); // повторный pointerup — no-op, не падает
+    assert(set.size === 0, 'сет пуст после повторного delete');
+    assert(app.ctx.boardSaveGestureActive() === false, 'жест завершён');
+});
+
+test('край: blur посреди жеста — сет очищается, отложенное сохранение продолжается', async () => {
+    const app = loadApp();
+    const timers = armSaveTimers(app);
+    const { handlers, calls } = loadPointerHandlers(app);
+    app.ctx.state.panning = true;
+    app.ctx.activeCanvasPointers.add(7);
+    app.ctx.scheduleBoardSave(400);
+    timers[0].fn();
+    assert(timers.length === 2 && timers[1].ms === app.ctx.BOARD_SAVE_GESTURE_RETRY_MS,
+        'во время жеста сохранение перенесено');
+    assert(typeof handlers.window.blur === 'function', 'blur-обработчик зарегистрирован');
+    handlers.window.blur();
+    assert(calls.stopPanning === 1, 'blur вызывает stopPanning');
+    assert(calls.setSpacePan.length === 1 && calls.setSpacePan[0] === false, 'blur сбрасывает space-пан');
+    assert(app.ctx.activeCanvasPointers.size === 0, 'blur очищает сет указателей');
+    assert(app.ctx.state.panning === false, 'панорама остановлена');
+    assert(app.ctx.boardSaveGestureActive() === false, 'после blur жест не активен');
+    timers[1].fn();
+    assert(typeof app.ctx.__idleFn === 'function', 'после blur сохранение уходит в idle, а не в повтор');
+    app.ctx.__idleFn();
+    await tick();
+    assert(app.saveLog.length === 1, 'после blur запись выполняется: ' + app.saveLog.length);
+});
+
+test('край: visibilitychange hidden посреди жеста — сет очищается; visible — нет', () => {
+    const app = loadApp();
+    const { handlers, calls } = loadPointerHandlers(app);
+    assert(typeof handlers.document.visibilitychange === 'function', 'visibilitychange-обработчик зарегистрирован');
+    app.ctx.state.panning = true;
+    app.ctx.activeCanvasPointers.add(7);
+    app.ctx.document.visibilityState = 'hidden';
+    handlers.document.visibilitychange();
+    assert(app.ctx.activeCanvasPointers.size === 0, 'hidden очищает сет указателей');
+    assert(calls.stopPanning === 1, 'hidden вызывает stopPanning');
+    // Возврат на видимую страницу сет не трогает (жест мог продолжаться).
+    app.ctx.state.panning = true;
+    app.ctx.activeCanvasPointers.add(8);
+    app.ctx.document.visibilityState = 'visible';
+    handlers.document.visibilitychange();
+    assert(app.ctx.activeCanvasPointers.size === 1 && app.ctx.activeCanvasPointers.has(8),
+        'visible не очищает сет');
+    assert(calls.stopPanning === 1, 'visible не вызывает stopPanning повторно');
+});
+
+test('край: pointercancel/lostpointercapture убирают свой указатель и стопят панорами', () => {
+    const app = loadApp();
+    const { handlers, calls } = loadPointerHandlers(app);
+    app.ctx.state.panning = true;
+    app.ctx.activeCanvasPointers.add(7);
+    app.ctx.activeCanvasPointers.add(9);
+    handlers.canvas.lostpointercapture({ pointerId: 7 });
+    assert(app.ctx.activeCanvasPointers.has(7) === false, 'lostpointercapture убирает свой указатель');
+    assert(app.ctx.activeCanvasPointers.has(9) === true, 'чужой указатель не тронут');
+    assert(calls.stopPanning >= 1, 'lostpointercapture вызывает stopPanning');
+    handlers.canvas.pointercancel({ pointerId: 9 });
+    assert(app.ctx.activeCanvasPointers.size === 0, 'pointercancel убирает свой указатель');
+    // Событие без pointerId не падает и не чистит сет наугад.
+    app.ctx.activeCanvasPointers.add(5);
+    handlers.canvas.pointercancel({});
+    assert(app.ctx.activeCanvasPointers.has(5), 'pointercancel без pointerId не трогает сет');
+});
+
+test('край: явный flush во время активного жеста сохраняет немедленно, idle — ждёт', async () => {
+    const app = loadApp();
+    app.ctx.state.panning = true;
+    app.ctx.activeCanvasPointers.add(7);
+    app.ctx.boardSaveRevision = 1;
+    const saved = await app.ctx.flushBoardSave('manual');
+    assert(saved === true, 'явный flush должен завершиться успешно');
+    assert(app.saveLog.length === 1, 'явный flush во время жеста записал доску: ' + app.saveLog.length);
+    // Контракт: фоновое (idle) сохранение того же жеста откладывается.
+    const timers = armSaveTimers(app);
+    app.ctx.boardSaveRevision = 2;
+    app.ctx.scheduleBoardSave(400);
+    timers[0].fn();
+    assert(timers.length === 2 && timers[1].ms === app.ctx.BOARD_SAVE_GESTURE_RETRY_MS,
+        'idle-сохранение откладывается жестом');
+    assert(app.saveLog.length === 1, 'idle во время жеста не записал доску');
 });
 
 test('регресс: чтение доски берёт более новую аварийную копию из localStorage', () => {

@@ -182,6 +182,231 @@ test('offscreenActive: флаг+воркер+ready — true; broken/not-ready/н
     assert.strictEqual(makeActiveSandbox({ offscreenWorker: null }).__api.offscreenActive(), false, 'воркера немає');
 });
 
+// ---------- 2b. offscreenPushAssets: емодзі-скан один раз на незмінний текст ----------
+
+function makePushSandbox(objects) {
+    let scans = 0;
+    const emoji = '😀';
+    const sandbox = {
+        console, Math, JSON, Number, String, Array, Object, Set, Map,
+        imageCache: new Map(),
+        pendingImages: new Set(),
+        videoPosterCache: new Map(),
+        offscreenPushedImages: new Map(),
+        offscreenPushedPosters: new Map(),
+        offscreenPushedEmoji: new Map(),
+        offscreenEmojiWanted: new Set(),
+        offscreenEmojiScanMemo: new WeakMap(),
+        collectStaticObjects: () => objects,
+        offscreenActive: () => true,
+        offscreenPushBitmap: () => {},
+        window: {
+            WBEmoji: {
+                splitGraphemes: text => { scans++; return Array.from(String(text || '')); },
+                isEmoji: ch => ch === emoji,
+                get: () => null,
+                load: () => Promise.resolve(null)
+            }
+        }
+    };
+    sandbox.global = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(
+        extractFunction('offscreenPushAssets') + '\n' +
+        extractFunction('offscreenScanObjectEmoji') + '\n' +
+        extractFunction('offscreenScanEmoji') + '\n' +
+        extractFunction('offscreenWantEmoji') + '\n' +
+        'this.__api = { offscreenPushAssets };',
+        sandbox
+    );
+    return { sandbox, scans: () => scans };
+}
+
+test('offscreenPushAssets: незмінний текст не сканується повторно (pointerdown)', () => {
+    const objects = [
+        { id: 't1', type: 'text', text: 'привіт 😀' },
+        { id: 't2', type: 'text', text: 'без емодзі' },
+        { id: 's1', type: 'solid', innerText: 'схема' },
+        { id: 'e1', type: 'emoji', emoji: '😀' }
+    ];
+    const { sandbox, scans } = makePushSandbox(objects);
+    const cache = {};
+    sandbox.__api.offscreenPushAssets(cache);
+    const first = scans();
+    assert.strictEqual(first, 4, 'перший пуш сканує 4 тексти');
+    assert.ok(sandbox.offscreenEmojiWanted.has('😀'));
+    sandbox.__api.offscreenPushAssets(cache);
+    assert.strictEqual(scans(), first, 'повторний пуш з тим самим текстом — 0 сканів');
+    objects[0].text = 'інший 😀';
+    objects[1].text = 'тепер теж 😀';
+    sandbox.__api.offscreenPushAssets(cache);
+    assert.strictEqual(scans(), first + 2, 'змінений текст сканується знову');
+    objects.push({ id: 't3', type: 'text', text: 'нове' });
+    sandbox.__api.offscreenPushAssets(cache);
+    assert.strictEqual(scans(), first + 3, 'новий об\'єкт сканується один раз');
+    sandbox.__api.offscreenPushAssets(cache);
+    assert.strictEqual(scans(), first + 3, 'і більше не сканується');
+    // Після prune кластер випав із wanted — memo-гілка повертає його без сканування.
+    sandbox.offscreenEmojiWanted.clear();
+    sandbox.__api.offscreenPushAssets(cache);
+    assert.ok(sandbox.offscreenEmojiWanted.has('😀'), 'memo-гілка повертає кластер у wanted');
+    assert.strictEqual(scans(), first + 3, 'повернення з memo — без повторного сканування');
+});
+
+test('offscreenLiveResourceKeys: усі шари, дедуплікація емодзі, мемо текстів, видалені зникають', () => {
+    let scans = 0;
+    const emoji = '😀';
+    const layers = [
+        { visible: true, objects: [
+            { id: 'i1', type: 'image' },
+            { id: 'v1', type: 'video' },
+            { id: 't1', type: 'text', text: 'привіт 😀' }
+        ] },
+        { visible: false, objects: [
+            { id: 'i2', type: 'image' },
+            { id: 'e1', type: 'emoji', emoji: '😀' },
+            { id: 's1', type: 'solid', innerText: 'схема' }
+        ] }
+    ];
+    const sandbox = {
+        console, Math, JSON, Number, String, Array, Object, Set, Map, WeakMap,
+        state: { layers },
+        offscreenEmojiWanted: new Set(),
+        offscreenEmojiScanMemo: new WeakMap(),
+        window: {
+            WBEmoji: {
+                splitGraphemes: text => { scans++; return Array.from(String(text || '')); },
+                isEmoji: ch => ch === emoji,
+                load: () => Promise.resolve(null)
+            }
+        }
+    };
+    sandbox.global = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(
+        extractFunction('offscreenLiveResourceKeys') + '\n' +
+        extractFunction('offscreenScanObjectEmoji') + '\n' +
+        extractFunction('offscreenScanEmoji') + '\n' +
+        extractFunction('offscreenWantEmoji') + '\n' +
+        'this.__api = { offscreenLiveResourceKeys };',
+        sandbox
+    );
+    const keys = sandbox.__api.offscreenLiveResourceKeys();
+    assert.deepStrictEqual(Array.from(keys.image), ['i1', 'i2'], 'усі шари, не лише видимий/статичний');
+    assert.deepStrictEqual(Array.from(keys.poster), ['v1']);
+    assert.deepStrictEqual(Array.from(keys.emoji), ['😀'], 'емодзі дедупліковані');
+    const afterFirst = scans;
+    sandbox.__api.offscreenLiveResourceKeys();
+    assert.strictEqual(scans, afterFirst, 'незмінні тексти не скануються повторно');
+    layers[0].objects = layers[0].objects.filter(o => o.id !== 'i1');
+    layers[1].objects = layers[1].objects.filter(o => o.id !== 'e1');
+    const keys2 = sandbox.__api.offscreenLiveResourceKeys();
+    assert.deepStrictEqual(Array.from(keys2.image), ['i2'], 'видалена картинка зникає з живих ключів');
+    assert.deepStrictEqual(Array.from(keys2.poster), ['v1'], 'відео лишається');
+});
+
+test('offscreenPruneWorkerResources: шле resourcesPrune, чистить wanted, лише коли R2 активний', () => {
+    const posted = [];
+    const sandbox = {
+        console, Math, JSON, Number, String, Array, Object, Set, Map, WeakMap,
+        state: { layers: [{ visible: true, objects: [
+            { id: 'i1', type: 'image' },
+            { id: 't1', type: 'text', text: '😀' }
+        ] }] },
+        offscreenEmojiWanted: new Set(['😀', '👻']),
+        offscreenEmojiScanMemo: new WeakMap(),
+        offscreenActive: () => true,
+        offscreenWorker: { postMessage: msg => posted.push(msg) },
+        window: { WBEmoji: { splitGraphemes: t => Array.from(String(t || '')), isEmoji: ch => ch === '😀', load: () => Promise.resolve(null) } }
+    };
+    sandbox.global = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(
+        extractFunction('offscreenPruneWorkerResources') + '\n' +
+        extractFunction('offscreenLiveResourceKeys') + '\n' +
+        extractFunction('offscreenScanObjectEmoji') + '\n' +
+        extractFunction('offscreenScanEmoji') + '\n' +
+        extractFunction('offscreenWantEmoji') + '\n' +
+        'this.__api = { offscreenPruneWorkerResources };',
+        sandbox
+    );
+    sandbox.__api.offscreenPruneWorkerResources();
+    assert.strictEqual(posted.length, 1);
+    assert.strictEqual(posted[0].type, 'resourcesPrune');
+    assert.deepStrictEqual(Array.from(posted[0].keep.image), ['i1']);
+    assert.deepStrictEqual(Array.from(posted[0].keep.emoji), ['😀']);
+    assert.ok(sandbox.offscreenEmojiWanted.has('😀'), 'живий кластер лишається');
+    assert.strictEqual(sandbox.offscreenEmojiWanted.has('👻'), false, 'мертвий кластер прибрано з wanted (немає evict→push циклу)');
+    sandbox.offscreenActive = () => false;
+    sandbox.__api.offscreenPruneWorkerResources();
+    assert.strictEqual(posted.length, 1, 'неактивний R2 — нічого не шле');
+});
+
+test('offscreenResourceStillLive: image/poster за об\'єктом у шарах, emoji — за wanted', () => {
+    const sandbox = {
+        console, Math, JSON, Number, String, Array, Object, Set, Map, WeakMap,
+        state: { layers: [
+            { visible: true, objects: [{ id: 'i1', type: 'image' }] },
+            { visible: false, objects: [{ id: 'v1', type: 'video' }] }
+        ] },
+        offscreenEmojiWanted: new Set(['😀'])
+    };
+    sandbox.global = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(
+        extractFunction('offscreenResourceStillLive') + '\n' +
+        'this.__api = { offscreenResourceStillLive };',
+        sandbox
+    );
+    assert.strictEqual(sandbox.__api.offscreenResourceStillLive('image', 'i1'), true);
+    assert.strictEqual(sandbox.__api.offscreenResourceStillLive('image', 'deleted'), false);
+    assert.strictEqual(sandbox.__api.offscreenResourceStillLive('poster', 'v1'), true, 'прихований шар теж живий');
+    assert.strictEqual(sandbox.__api.offscreenResourceStillLive('poster', 'deleted'), false);
+    assert.strictEqual(sandbox.__api.offscreenResourceStillLive('emoji', '😀'), true);
+    assert.strictEqual(sandbox.__api.offscreenResourceStillLive('emoji', '👻'), false);
+});
+
+test('offscreenHandleMessage resourceEvicted: скидає offscreenPushed* і планує один re-push', () => {
+    const pushCalls = [];
+    const timers = [];
+    const sandbox = {
+        console, Math, JSON, Number, String, Array, Object, Set, Map,
+        offscreenPushedImages: new Map([['i1', {}]]),
+        offscreenPushedPosters: new Map([['v1', {}]]),
+        offscreenPushedEmoji: new Map([['😀', {}]]),
+        offscreenAssetPushTimer: 0,
+        tileCache: { id: 'cache' },
+        offscreenActive: () => true,
+        offscreenPushAssets: cache => pushCalls.push(cache),
+        offscreenHandleBuilt: () => {},
+        offscreenFail: () => {},
+        setTimeout: fn => { timers.push(fn); return 9; }
+    };
+    sandbox.global = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(
+        extractFunction('offscreenHandleMessage') + '\n' +
+        extractFunction('scheduleOffscreenAssetPush') + '\n' +
+        'this.__api = { offscreenHandleMessage };',
+        sandbox
+    );
+    sandbox.__api.offscreenHandleMessage({ data: { type: 'resourceEvicted', kind: 'image', key: 'i1' } });
+    sandbox.__api.offscreenHandleMessage({ data: { type: 'resourceEvicted', kind: 'poster', key: 'v1' } });
+    sandbox.__api.offscreenHandleMessage({ data: { type: 'resourceEvicted', kind: 'emoji', key: '😀' } });
+    assert.strictEqual(sandbox.offscreenPushedImages.has('i1'), false, 'image скинуто');
+    assert.strictEqual(sandbox.offscreenPushedPosters.has('v1'), false, 'poster скинуто');
+    assert.strictEqual(sandbox.offscreenPushedEmoji.has('😀'), false, 'emoji скинуто');
+    assert.strictEqual(timers.length, 1, 're-push заплановано один раз на пачку');
+    timers[0]();
+    assert.strictEqual(pushCalls.length, 1);
+    assert.strictEqual(pushCalls[0], sandbox.tileCache);
+    sandbox.offscreenAssetPushTimer = 0;
+    sandbox.offscreenActive = () => false;
+    sandbox.__api.offscreenHandleMessage({ data: { type: 'resourceEvicted', kind: 'image', key: 'x' } });
+    timers[1]();
+    assert.strictEqual(pushCalls.length, 1, 'неактивний R2 — re-push не виконується');
+});
+
 // ---------- 3. offscreenBuildStep ----------
 
 function makeBuildSandbox() {
@@ -661,21 +886,63 @@ test('preamble: $/$$/t/tr визначені (const $ з app.js бандл не 
     assert.strictEqual(sb.__t('видео'), 'видео');
     assert.strictEqual(sb.__t(null), '');
     assert.strictEqual(sb.__tr('рад'), 'рад');
+    // Head передав переклади (init/i18n → WB_I18N_STRINGS): t() повертає
+    // перекладений шаблон і інтерполює {var}, як i18n.js у head.
+    selfStub.WB_I18N_STRINGS = {
+        'видео': 'відео',
+        'video.defaultName': 'Відео',
+        'Сторінка {n}': 'Page {n}'
+    };
+    assert.strictEqual(sb.__t('видео'), 'відео');
+    assert.strictEqual(sb.__t('video.defaultName'), 'Відео');
+    assert.strictEqual(sb.__t('Сторінка {n}', { n: 2 }), 'Page 2');
+    assert.strictEqual(sb.__tr('видео'), 'відео');
+    assert.strictEqual(sb.__t('рад'), 'рад', 'невідомий ключ лишається ключем, як у head');
+});
+
+test('offscreenI18nStrings: key → переклад поточної мови; без WB_I18N_DICT — {}', () => {
+    const sb = {
+        t: key => ({ 'видео': 'відео', 'video.defaultName': 'Відео' })[key] || key,
+        WB_I18N_DICT: { 'видео': {}, 'video.defaultName': {}, 'рад': {} }
+    };
+    sb.window = sb;
+    vm.createContext(sb);
+    vm.runInContext(extractFunction('offscreenI18nStrings') + '\nthis.__api = { offscreenI18nStrings };', sb);
+    const map = sb.__api.offscreenI18nStrings();
+    assert.strictEqual(map['видео'], 'відео');
+    assert.strictEqual(map['video.defaultName'], 'Відео');
+    assert.strictEqual(map['рад'], 'рад');
+    sb.WB_I18N_DICT = undefined;
+    assert.strictEqual(Object.keys(sb.__api.offscreenI18nStrings()).length, 0, 'без словника — порожня таблиця');
+});
+
+test('offscreenEnsureWorker: init несе strings, протокол воркера приймає i18n/strings', () => {
+    const ensureSource = extractFunction('offscreenEnsureWorker');
+    assert.ok(ensureSource.includes('strings: offscreenI18nStrings()'), 'init передає таблицю перекладів');
+    assert.ok(ensureSource.includes('uiFontStack') && ensureSource.includes('monoFontStack'), 'init передає UI-стек шрифтів');
+    const protocol = extractFunction('offscreenWorkerProtocol');
+    assert.ok(protocol.includes("data.type === 'i18n'"), 'протокол приймає i18n');
+    assert.ok(protocol.includes('window.WB_I18N_STRINGS = data.strings'), 'strings застосовуються у воркері');
+    assert.ok(appSource.includes("window.addEventListener('wb:languagechange'") && appSource.includes("type: 'i18n'"), 'зміна мови оновлює воркер');
+    assert.ok(appSource.includes("scheduleStaticAssetRefresh('language')"), 'зміна мови інвалідує canvas-кеш (R1/R2/legacy)');
 });
 
 /** Стаби воркер-навколища для node-прогону бандлу. */
-function makeWorkerStubs() {
+function makeWorkerStubs(options) {
+    const missingPropysy = !!(options && options.missingPropysy);
     const posted = [];
     const drawCalls = [];
+    const faces = [];
     const fakeCtx2d = new Proxy({ imageSmoothingEnabled: true }, {
         get(target, prop) {
             if (prop === 'measureText') return (...args) => { drawCalls.push({ prop: 'measureText', args }); return { width: 10 }; };
+            if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} });
             if (prop === 'canvas') return { width: 512, height: 512 };
             if (prop in target) return target[prop];
             if (typeof prop === 'string') return (...args) => { drawCalls.push({ prop, args }); };
             return undefined;
         },
-        set(target, prop, value) { target[prop] = value; return true; }
+        set(target, prop, value) { target[prop] = value; if (prop === 'font') drawCalls.push({ prop: 'set:font', value }); return true; }
     });
     class OffscreenCanvasStub {
         constructor(width, height) { this.width = width; this.height = height; }
@@ -692,14 +959,24 @@ function makeWorkerStubs() {
         performance: { now: () => Date.now() },
         OffscreenCanvas: OffscreenCanvasStub,
         Image: class { constructor() { this.complete = false; this.naturalWidth = 0; this.naturalHeight = 0; } set src(v) { this._src = v; } get src() { return this._src; } },
-        FontFace: class { constructor(family, buffer) { this.family = family; } load() { return Promise.resolve(); } },
+        FontFace: class { constructor(family, buffer, descriptors) { this.family = family; this.buffer = buffer; this.descriptors = descriptors || {}; } load() { return Promise.resolve(); } },
         indexedDB: { open: () => ({ addEventListener() {}, setResult() {} }) },
-        fetch: url => Promise.resolve({
-            ok: true,
-            status: 200,
-            arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)),
-            text: () => Promise.resolve('')
-        }),
+        fetch: url => {
+            const href = String(url);
+            const isPropysy = href.includes('Propysy-Regular.otf');
+            if (missingPropysy && isPropysy) {
+                return Promise.resolve({
+                    ok: false, status: 404,
+                    arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
+                    text: () => Promise.resolve('')
+                });
+            }
+            return Promise.resolve({
+                ok: true, status: 200,
+                arrayBuffer: () => Promise.resolve(new ArrayBuffer(isPropysy ? 16 : 8)),
+                text: () => Promise.resolve('')
+            });
+        },
         createImageBitmap: source => {
             const bitmap = {
                 width: source && source.width ? source.width : 520,
@@ -719,10 +996,11 @@ function makeWorkerStubs() {
         removeEventListener() {},
         // FontFaceSet-шім: у воркері браузера self.fonts — реальний FontFaceSet
         // із check(); workerLoadFonts реєструє Propysy + Marck Script.
-        fonts: { add() {}, check: () => true, load: () => Promise.resolve([]) },
+        fonts: { add(face) { faces.push(face); }, check: () => true, load: () => Promise.resolve([]) },
         __posted: posted,
         __drawCalls: drawCalls,
         __bitmaps: bitmaps,
+        __faces: faces,
         __self: null
     };
     sandbox.self = sandbox;
@@ -738,11 +1016,27 @@ async function runBundleSmoke() {
     assert.strictEqual(typeof sandbox.__self.onmessage, 'function', 'протокол підписав onmessage');
 
     // init → ready (шрифти «завантажені» стаб-фетчем)
+    const UI_STACK = '"e-Ukraine", "Inter", sans-serif';
     await sandbox.__self.onmessage({ data: {
-        type: 'init', baseUrl: 'http://localhost:47846/', lang: 'uk', handwritingFont: null, renderScale: 1
+        type: 'init', baseUrl: 'http://localhost:47846/', lang: 'uk',
+        strings: { 'видео': 'відео', 'video.defaultName': 'Відео' },
+        uiFontStack: UI_STACK, monoFontStack: '"JetBrains Mono", monospace',
+        handwritingFont: null, renderScale: 1
     } });
     const ready = sandbox.__posted.find(m => m.type === 'ready');
     assert.ok(ready, 'init → ready');
+    assert.strictEqual(ready.propysyFallback, false, 'файл Propysy є — фолбек не потрібен');
+    const propysyFace = sandbox.__faces.find(f => f.family === 'Propysy');
+    assert.ok(propysyFace && propysyFace.buffer.byteLength === 16, 'Propysy завантажено з файлу');
+    // UI-шрифты из typography.css: e-Ukraine ×3, Inter ×2, Golos Text ×2, JetBrains Mono ×2
+    const uiFamilies = sandbox.__faces.map(f => f.family).filter(f => f !== 'Propysy' && f !== 'Marck Script');
+    assert.strictEqual(uiFamilies.filter(f => f === 'e-Ukraine').length, 3, 'e-Ukraine 3 начертания');
+    assert.strictEqual(uiFamilies.filter(f => f === 'Inter').length, 2, 'Inter cyr+lat');
+    assert.strictEqual(uiFamilies.filter(f => f === 'Golos Text').length, 2, 'Golos Text cyr+lat');
+    assert.strictEqual(uiFamilies.filter(f => f === 'JetBrains Mono').length, 2, 'JetBrains Mono cyr+lat');
+    assert.ok(sandbox.__faces.some(f => f.family === 'Inter' && f.descriptors.unicodeRange && f.descriptors.unicodeRange.includes('U+0400')), 'Inter з unicode-range кирилиці');
+    assert.ok(sandbox.__faces.some(f => f.family === 'Golos Text' && f.descriptors.unicodeRange && f.descriptors.unicodeRange.includes('U+0400')), 'Golos Text з unicode-range кирилиці');
+    assert.ok(sandbox.__faces.some(f => f.family === 'JetBrains Mono' && f.descriptors.weight === '100 800'), 'JetBrains Mono weight 100 800');
 
     // resource → register (емодзі)
     await sandbox.__self.onmessage({ data: {
@@ -795,6 +1089,49 @@ async function runBundleSmoke() {
     assert.ok(sandbox.__drawCalls.some(c => c.prop === 'fillText'), 'текст намальовано (fillText)');
     assert.ok(sandbox.__drawCalls.some(c => c.prop === 'drawImage'), 'емодзі намальовано (drawImage з зареєстрованого bitmap)');
 
+    // Відео-об'єкт: підписи на canvas малюються перекладеними (t() у воркері
+    // читає WB_I18N_STRINGS з init), а не сирими ключами 'видео'/'video.defaultName'.
+    const videoItem = {
+        id: 'v1', type: 'video', provider: 'file', fileName: '', fileSize: 0,
+        x: 20, y: 20, width: 220, height: 120, poster: null
+    };
+    sandbox.__drawCalls.length = 0;
+    await sandbox.__self.onmessage({ data: {
+        type: 'build', reqId: 4, mode: 'tile', cellKey: 'c0r0', col: 0, row: 0,
+        revision: 1, scale: 2, ratio: 1, layerKey: 'l', pageKey: 'p', selectionKey: 's',
+        renderScale: 1, lang: 'uk', camera: { x: 0, y: 0, zoom: 1 },
+        state: stateSnapshot, items: [videoItem], rects: null, budgetMs: null
+    } });
+    const built4 = sandbox.__posted.find(m => m.type === 'built' && m.reqId === 4);
+    assert.ok(built4 && built4.ok, 'build video (uk) → built ' + JSON.stringify(sandbox.__posted.filter(m => m.type === 'error')));
+    const textsUk = sandbox.__drawCalls.filter(c => c.prop === 'fillText').map(c => c.args[0]);
+    assert.ok(textsUk.includes('ВІДЕО'), 'бейдж відео українською: ' + JSON.stringify(textsUk));
+    assert.ok(textsUk.some(t => String(t).includes('Відео')), 'підпис відео українською: ' + JSON.stringify(textsUk));
+    assert.ok(sandbox.__drawCalls.some(c => c.prop === 'set:font' && String(c.value).includes(UI_STACK)), 'canvas-підписи на UI-стеку з head');
+
+    // i18n-повідомлення (зміна мови): наступна збірка малює вже англійською
+    // і новим UI-стеком (en → Inter).
+    const EN_STACK = '"Inter", "Segoe UI", sans-serif';
+    sandbox.__drawCalls.length = 0;
+    await sandbox.__self.onmessage({ data: {
+        type: 'i18n', lang: 'en',
+        strings: { 'видео': 'video', 'video.defaultName': 'Video' },
+        uiFontStack: EN_STACK, monoFontStack: '"JetBrains Mono", monospace'
+    } });
+    sandbox.__drawCalls.length = 0;
+    await sandbox.__self.onmessage({ data: {
+        type: 'build', reqId: 5, mode: 'tile', cellKey: 'c0r0', col: 0, row: 0,
+        revision: 1, scale: 2, ratio: 1, layerKey: 'l', pageKey: 'p', selectionKey: 's',
+        renderScale: 1, lang: 'en', camera: { x: 0, y: 0, zoom: 1 },
+        state: stateSnapshot, items: [videoItem], rects: null, budgetMs: null
+    } });
+    const built5 = sandbox.__posted.find(m => m.type === 'built' && m.reqId === 5);
+    assert.ok(built5 && built5.ok, 'build video (en) → built');
+    const textsEn = sandbox.__drawCalls.filter(c => c.prop === 'fillText').map(c => c.args[0]);
+    assert.ok(textsEn.includes('VIDEO'), 'бейдж відео англійською: ' + JSON.stringify(textsEn));
+    assert.ok(textsEn.some(t => String(t).includes('Video')), 'підпис відео англійською: ' + JSON.stringify(textsEn));
+    assert.ok(sandbox.__drawCalls.some(c => c.prop === 'set:font' && String(c.value).includes('"Inter"')), 'i18n оновлює UI-стек воркера');
+
     // error-шлях: build з items=[null] → drawObject(null) кидає → error message
     // (протокол ловить і повідомляє; воркер не вмирає)
     await sandbox.__self.onmessage({ data: { type: 'build', reqId: 3, mode: 'tile', cellKey: 'x', col: 0, row: 0, revision: 1, scale: 2, ratio: 1, state: {}, items: [null] } });
@@ -803,6 +1140,229 @@ async function runBundleSmoke() {
 }
 
 testAsync('воркер-бандл: smoke-прогін у node (init→ready, resource→register, build→built)', runBundleSmoke);
+
+testAsync('воркер-бандл: resourcesPrune закриває зайві bitmap і шле resourceEvicted; заміна resource закриває старий', async () => {
+    const bundle = makeBundle();
+    const sandbox = makeWorkerStubs();
+    vm.runInContext(bundle, sandbox);
+    await sandbox.__self.onmessage({ data: {
+        type: 'init', baseUrl: 'http://localhost:47846/', lang: 'uk', strings: {},
+        handwritingFont: null, renderScale: 1
+    } });
+    const makeBmp = width => ({ width, height: width, complete: true, closed: false, close() { this.closed = true; } });
+    const img1 = makeBmp(10);
+    const poster = makeBmp(20);
+    const emoji = makeBmp(30);
+    await sandbox.__self.onmessage({ data: { type: 'resource', kind: 'image', key: 'i1', bitmap: img1 } });
+    await sandbox.__self.onmessage({ data: { type: 'resource', kind: 'poster', key: 'v1', bitmap: poster } });
+    await sandbox.__self.onmessage({ data: { type: 'resource', kind: 'emoji', key: '😀', bitmap: emoji } });
+    sandbox.__posted.length = 0;
+    await sandbox.__self.onmessage({ data: {
+        type: 'resourcesPrune', keep: { image: ['i1'], poster: [], emoji: ['😀'] }
+    } });
+    assert.strictEqual(poster.closed, true, 'зайвий постер закрито');
+    assert.strictEqual(img1.closed, false, 'жива картинка лишилась');
+    assert.strictEqual(emoji.closed, false, 'живе емодзі лишилось');
+    const evicted = sandbox.__posted.filter(m => m.type === 'resourceEvicted');
+    assert.strictEqual(evicted.length, 1, 'одне resourceEvicted');
+    assert.deepStrictEqual({ kind: evicted[0].kind, key: evicted[0].key }, { kind: 'poster', key: 'v1' });
+    assert.strictEqual(sandbox.__posted.some(m => m.type === 'error'), false, 'без error');
+
+    const img2 = makeBmp(11);
+    await sandbox.__self.onmessage({ data: { type: 'resource', kind: 'image', key: 'i1', bitmap: img2 } });
+    assert.strictEqual(img1.closed, true, 'старий bitmap закрито при заміні ключа');
+    assert.strictEqual(img2.closed, false, 'новий bitmap живий');
+
+    sandbox.__posted.length = 0;
+    await sandbox.__self.onmessage({ data: {
+        type: 'resourcesPrune', keep: { image: [], poster: [], emoji: [] }
+    } });
+    assert.strictEqual(img2.closed, true, 'порожній keep звільняє картинку');
+    assert.strictEqual(emoji.closed, true, 'порожній keep звільняє емодзі');
+    const evicted2 = sandbox.__posted.filter(m => m.type === 'resourceEvicted');
+    assert.strictEqual(evicted2.length, 2, 'два resourceEvicted на решту ресурсів');
+    assert.strictEqual(sandbox.__posted.some(m => m.type === 'error'), false, 'unregister емодзі без падіння');
+});
+
+testAsync('воркер-бандл: без Propysy-Regular.otf (реліз) — ready, Marck Script під обома сімействами', async () => {
+    const bundle = makeBundle();
+    const sandbox = makeWorkerStubs({ missingPropysy: true });
+    vm.runInContext(bundle, sandbox);
+    await sandbox.__self.onmessage({ data: {
+        type: 'init', baseUrl: 'http://localhost:47846/', lang: 'uk', strings: {},
+        handwritingFont: null, renderScale: 1
+    } });
+    const ready = sandbox.__posted.find(m => m.type === 'ready');
+    assert.ok(ready, 'init без файлу Propysy → ready (не error)');
+    assert.strictEqual(ready.propysyFallback, true, 'ready повідомляє про фолбек');
+    assert.strictEqual(sandbox.__posted.some(m => m.type === 'error'), false, 'без error-повідомлення');
+    const propysyFace = sandbox.__faces.find(f => f.family === 'Propysy');
+    const marckFace = sandbox.__faces.find(f => f.family === 'Marck Script');
+    assert.ok(propysyFace && marckFace, 'обидва сімейства зареєстровані');
+    assert.strictEqual(propysyFace.buffer.byteLength, 8, 'Propysy = буфер Marck Script (як CSS-фолбек head)');
+    assert.strictEqual(marckFace.buffer.byteLength, 8);
+});
+
+test('offscreenFontSourceMismatch: head реально малює Propysy + фолбек воркера → true', () => {
+    const widths = { stack: 10, marck: 20, propysy: 10 };
+    const sb = {
+        window: { __KALLISTO_HANDWRITING_FONT__: null },
+        offscreenWorkerPropysyFallback: true,
+        offscreenHeadPropysyShadowFailed: false,
+        HANDWRITING_FONT_STACK: 'Propysy, "Marck Script", cursive',
+        handwritingFontsReady: () => true,
+        document: {
+            createElement: () => ({
+                getContext: () => ({
+                    _font: '',
+                    set font(v) { this._font = v; },
+                    measureText() {
+                        if (this._font.includes('Propysy') && this._font.includes('Marck Script')) return { width: widths.stack };
+                        if (this._font.includes('Marck Script')) return { width: widths.marck };
+                        return { width: widths.propysy };
+                    }
+                })
+            })
+        }
+    };
+    vm.createContext(sb);
+    vm.runInContext(extractFunction('offscreenFontSourceMismatch') + '\nthis.__api = { offscreenFontSourceMismatch };', sb);
+    assert.strictEqual(sb.__api.offscreenFontSourceMismatch(), true, 'head на Propysy, воркер на Marck → розбіжність');
+    widths.stack = 20; // head-стек без Propysy упал на Marck Script
+    assert.strictEqual(sb.__api.offscreenFontSourceMismatch(), false, 'head теж на Marck Script — збігається');
+    widths.stack = 10;
+    sb.offscreenWorkerPropysyFallback = false;
+    assert.strictEqual(sb.__api.offscreenFontSourceMismatch(), false, 'воркер має файл, head-тінь із файлу активна');
+    sb.offscreenHeadPropysyShadowFailed = true;
+    assert.strictEqual(sb.__api.offscreenFontSourceMismatch(), true,
+        'воркер має файл, а head не зміг підняти тінь — джерело не уніфіковано → R1');
+    sb.offscreenHeadPropysyShadowFailed = false;
+    sb.offscreenWorkerPropysyFallback = true;
+    sb.window.__KALLISTO_HANDWRITING_FONT__ = 'marck';
+    assert.strictEqual(sb.__api.offscreenFontSourceMismatch(), false, 'примусовий marck — обидва на Marck');
+    sb.window.__KALLISTO_HANDWRITING_FONT__ = 'propysy';
+    assert.strictEqual(sb.__api.offscreenFontSourceMismatch(), true, 'примусовий propysy у head + фолбек воркера');
+    sb.handwritingFontsReady = () => false;
+    assert.strictEqual(sb.__api.offscreenFontSourceMismatch(), false, 'шрифти ще вантажаться — перевірка пізніше');
+});
+
+// ---------- 2c. R2: head Propysy з того самого файлу, що й воркер ----------
+
+function makeShadowSandbox(options) {
+    const sandbox = {
+        console, Math, JSON, Number, String, Array, Object, Promise, URL,
+        offscreenRendererEnabled: !!options.enabled,
+        window: { location: { href: 'http://localhost:47846/index.html?renderer=offscreen' } },
+        document: {
+            fonts: {
+                added: [], removed: [],
+                add(face) { this.added.push(face); },
+                delete(face) { this.removed.push(face); }
+            }
+        },
+        fetchCalls: [],
+        fetch(url) {
+            sandbox.fetchCalls.push(String(url));
+            return options.fetch(sandbox.fetchCalls[sandbox.fetchCalls.length - 1]);
+        },
+        resetCalls: 0,
+        resetHandwritingFontProfile() { sandbox.resetCalls++; },
+        failedCalls: [],
+        offscreenFail(reason) { sandbox.failedCalls.push(reason); },
+        offscreenWorkerReady: !!options.workerReady,
+        offscreenFontSourceMismatch: options.mismatch || (() => false)
+    };
+    sandbox.FontFace = class FakeFontFace {
+        constructor(family, buffer) { this.family = family; this.buffer = buffer; this.loaded = false; }
+        load() { this.loaded = true; return Promise.resolve(this); }
+    };
+    sandbox.global = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(
+        'let offscreenHeadPropysyFace = null;\n' +
+        'let offscreenHeadPropysyShadowPromise = null;\n' +
+        'let offscreenHeadPropysyShadowFailed = false;\n' +
+        extractFunction('ensureOffscreenHeadPropysyShadow') + '\n' +
+        extractFunction('releaseOffscreenHeadPropysyShadow') + '\n' +
+        'this.__api = { ensureOffscreenHeadPropysyShadow, releaseOffscreenHeadPropysyShadow, shadowFailed: () => offscreenHeadPropysyShadowFailed };',
+        sandbox
+    );
+    return sandbox;
+}
+
+testAsync('R2 head Propysy: файл FontFace перекриває CSS local(), прапорець OFF — без fetch', async () => {
+    // Прапорець R2 вимкнений: нічого не вантажимо і не чіпаємо document.fonts.
+    const off = makeShadowSandbox({ enabled: false, fetch: () => { throw new Error('не має викликатись'); } });
+    assert.strictEqual(await off.__api.ensureOffscreenHeadPropysyShadow(), false);
+    assert.strictEqual(off.fetchCalls.length, 0, 'без ?renderer=offscreen fetch не робиться');
+    assert.strictEqual(off.__api.shadowFailed(), false, 'OFF: shadowFailed не встановлюється');
+
+    // Прапорець ON, файл є: той самий URL, що вантажить воркер; FontFace('Propysy') додається.
+    const on = makeShadowSandbox({
+        enabled: true,
+        fetch: () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(16)) })
+    });
+    const first = on.__api.ensureOffscreenHeadPropysyShadow();
+    const second = on.__api.ensureOffscreenHeadPropysyShadow();
+    assert.strictEqual(first, second, 'повторний виклик повертає той самий проміс');
+    assert.strictEqual(await first, true);
+    assert.deepStrictEqual(on.fetchCalls, ['http://localhost:47846/fonts/Propysy-Regular.otf']);
+    assert.strictEqual(on.document.fonts.added.length, 1, 'FontFace додано в document.fonts');
+    assert.strictEqual(on.document.fonts.added[0].family, 'Propysy');
+    assert.strictEqual(on.document.fonts.added[0].buffer.byteLength, 16);
+    assert.strictEqual(on.resetCalls, 1, 'профіль рукописного шрифта скинуто');
+    assert.strictEqual(on.__api.shadowFailed(), false, 'успішна тінь: shadowFailed=false');
+    assert.strictEqual(on.__api.releaseOffscreenHeadPropysyShadow(), true);
+    assert.strictEqual(on.document.fonts.removed.length, 1, 'fallback прибирає перекриття');
+    assert.strictEqual(on.__api.releaseOffscreenHeadPropysyShadow(), false, 'повторний release — no-op');
+
+    // Реліз без файлу (404) / мережева помилка: тихо false, CSS-фолбек лишається.
+    for (const fetchImpl of [
+        () => Promise.resolve({ ok: false, status: 404 }),
+        () => Promise.reject(new Error('offline'))
+    ]) {
+        const noFile = makeShadowSandbox({ enabled: true, fetch: fetchImpl });
+        assert.strictEqual(await noFile.__api.ensureOffscreenHeadPropysyShadow(), false);
+        assert.strictEqual(noFile.document.fonts.added.length, 0, 'без файлу FontFace не додається');
+        assert.strictEqual(noFile.__api.shadowFailed(), true, 'помилка fetch → shadowFailed=true');
+        assert.strictEqual(noFile.__api.releaseOffscreenHeadPropysyShadow(), false);
+    }
+
+    // Тінь упала після ready воркера з файлом → одразу offscreenFail (R1), не чекаючи кадру.
+    const lateFail = makeShadowSandbox({
+        enabled: true, workerReady: true, mismatch: () => true,
+        fetch: () => Promise.resolve({ ok: false, status: 404 })
+    });
+    assert.strictEqual(await lateFail.__api.ensureOffscreenHeadPropysyShadow(), false);
+    assert.strictEqual(lateFail.failedCalls.length, 1, 'ready+файл+тінь не вдалася → offscreenFail');
+    assert.ok(/Propysy/.test(lateFail.failedCalls[0]));
+
+    // Воркер ще не готовий — offscreenFail не викликаємо, це зробить guard на ready.
+    const earlyFail = makeShadowSandbox({
+        enabled: true, workerReady: false, mismatch: () => true,
+        fetch: () => Promise.resolve({ ok: false, status: 404 })
+    });
+    assert.strictEqual(await earlyFail.__api.ensureOffscreenHeadPropysyShadow(), false);
+    assert.strictEqual(earlyFail.__api.shadowFailed(), true);
+    assert.strictEqual(earlyFail.failedCalls.length, 0, 'до ready — без offscreenFail');
+});
+
+test('source guard: R2 head бере Propysy з файлу, а прапорець OFF — без змін', () => {
+    assert.ok(appSource.includes("new URL('fonts/Propysy-Regular.otf', new URL('.', window.location.href))"),
+        'head вантажить той самий файл Propysy, що й workerLoadFonts');
+    assert.ok(/let offscreenHeadPropysyFace = null;/.test(appSource));
+    assert.ok(/releaseOffscreenHeadPropysyShadow\(\)/.test(extractFunction('offscreenFail')),
+        'fallback R2→R1 прибирає head-перекриття шрифту');
+});
+
+test('offscreenBuildStep: невідповідність джерела шрифту — offscreenFail, запит не надіслано', () => {
+    const sandbox = makeBuildSandbox();
+    sandbox.offscreenFontSourceMismatch = () => true;
+    const cache = { buildQueue: [makeQueueTile('a')], offscreenPendingResources: 0 };
+    assert.strictEqual(sandbox.__api.offscreenBuildStep(cache), false);
+    assert.strictEqual(sandbox.__failed, true, 'спрацював fallback R1');
+    assert.strictEqual(sandbox.__posted.length, 0, 'жодного запиту на збірку воркером');
+});
 
 // ---------- Final ----------
 

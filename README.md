@@ -126,6 +126,8 @@ Browser-only mode (Windows, no Electron install):
 The script starts two local servers (`app-server.ps1` for the app, `server.ps1`
 for the YouTube player) and opens `http://127.0.0.1:47832/manager.html`.
 Port `47832` must not change: IndexedDB and localStorage are bound to that origin.
+The installed build ships the same launcher as `Kallisto-Browser.bat` next to
+`Kallisto.exe` and adds a “Kallisto Browser” shortcut to the desktop and Start menu.
 
 ## Build
 

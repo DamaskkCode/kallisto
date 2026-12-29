@@ -21,6 +21,7 @@ const DEFAULTS = {
     foldersPath: null,       // папка зеркала Folders (Этап 3)
     downloadsUrl: null,      // папка с релизами (Этап 6)
     githubToken: null,       // токен GitHub для приватного репозитория релизов (Этап 6)
+    autoUpdate: false,       // автообновление при входе: выкл по умолчанию
     window: { width: 1440, height: 900, x: null, y: null, maximized: false },
     lastSyncAt: 0
 };
@@ -74,6 +75,7 @@ function mergeDefaults(data) {
     if ('foldersPath' in data) out.foldersPath = data.foldersPath;
     if ('downloadsUrl' in data) out.downloadsUrl = data.downloadsUrl;
     if ('githubToken' in data) out.githubToken = data.githubToken;
+    if ('autoUpdate' in data) out.autoUpdate = data.autoUpdate === true;
     if (data.window && typeof data.window === 'object') {
         out.window = Object.assign({}, out.window, data.window);
     }

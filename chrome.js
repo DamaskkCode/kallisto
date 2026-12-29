@@ -113,10 +113,12 @@
     }
 
     let aboutLoading = null;
-    /** «Програму»: about.js завантажується незалежно від керівництва. */
+    /** «Програму»: update-core.js + about.js завантажуються незалежно від керівництва. */
     function ensureAbout() {
         if (!aboutLoading) {
-            aboutLoading = whenPageReady().then(() => loadScriptOnce('about.js'));
+            aboutLoading = whenPageReady()
+                .then(() => loadScriptOnce('update-core.js?v=20261229-update1'))
+                .then(() => loadScriptOnce('about.js?v=20261229-update1'));
             aboutLoading.catch(() => { aboutLoading = null; });
         }
         return aboutLoading;
@@ -433,12 +435,28 @@
         }, true);
     }
 
+    /**
+     * Проверка новой версии при входе (один раз за запуск, обе страницы).
+     * Ошибки/офлайн здесь молчат: окно показывается только при реально
+     * доступном обновлении (решение принимает about.js).
+     */
+    function checkUpdateOnEntry() {
+        ensureAbout()
+            .then(() => {
+                if (window.WBAbout && typeof window.WBAbout.checkOnEntry === 'function') {
+                    return window.WBAbout.checkOnEntry();
+                }
+            })
+            .catch(() => { /* вход не должен ломаться из-за проверки обновлений */ });
+    }
+
     function init() {
         buildMenuDOM();
         setWindowTitle();
         wire();
         updateFrameLabels(false);
         bridgeHostMessages();
+        checkUpdateOnEntry();
 
         // Прогрів у простої на дошці: керівництво завантажується заздалегідь,
         // щоб F1 і меню «⋮» відкривали його без очікування скриптів. На

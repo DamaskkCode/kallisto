@@ -14,6 +14,29 @@ $ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
 
+# Установленная сборка: $PSScriptRoot = <installDir>\resources\app.asar.unpacked.
+# В исходниках ($PSScriptRoot — корень проекта) автоустановка браузерной версии
+# недоступна: окно обновления покажет заметки релиза и ссылку на GitHub.
+$installDir = ''
+if ($root -match '^(.*)[\\/]resources[\\/]app\.asar\.unpacked[\\/]?$') {
+    $candidate = $Matches[1]
+    if (Test-Path -LiteralPath (Join-Path $candidate 'Kallisto-Browser.bat') -PathType Leaf) {
+        $installDir = $candidate
+    }
+}
+
+function Get-UpdatesDir {
+    $base = [System.Environment]::GetFolderPath('ApplicationData')
+    if ([string]::IsNullOrWhiteSpace($base)) { $base = $env:APPDATA }
+    if ([string]::IsNullOrWhiteSpace($base)) { $base = [System.IO.Path]::GetTempPath() }
+    return (Join-Path (Join-Path $base 'Kallisto') 'updates')
+}
+
+$script:UpdatesDir = Get-UpdatesDir
+$script:UpdateStatusPath = Join-Path $script:UpdatesDir 'status.json'
+$script:UpdateCancelPath = Join-Path $script:UpdatesDir 'cancel.flag'
+$script:UpdateRequestPath = Join-Path $script:UpdatesDir 'update-request.json'
+
 $listener = $null
 try {
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
@@ -80,6 +103,35 @@ function Get-ContentType([string]$path) {
     $ext = [System.IO.Path]::GetExtension($path).ToLowerInvariant()
     if ($mime.ContainsKey($ext)) { return $mime[$ext] }
     return 'application/octet-stream'
+}
+
+function Write-JsonResponse($stream, [string]$statusText, $value, [bool]$isHead, [string]$connection) {
+    $json = $value | ConvertTo-Json -Depth 8 -Compress
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+    Write-Response $stream $statusText 'application/json; charset=utf-8' $bytes $isHead '' 'no-store, max-age=0' $connection
+}
+
+function Get-AppVersionInfo {
+    $version = '0.0.0'
+    $build = 0
+    $pkgPath = Join-Path $root 'package.json'
+    if (Test-Path -LiteralPath $pkgPath -PathType Leaf) {
+        try {
+            $pkg = [System.IO.File]::ReadAllText($pkgPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+            if ($pkg.version) { $version = [string]$pkg.version }
+            if ($null -ne $pkg.kallistoBuild) {
+                [int]$parsed = 0
+                if ([int]::TryParse([string]$pkg.kallistoBuild, [ref]$parsed) -and $parsed -gt 0) {
+                    $build = $parsed
+                }
+            }
+        } catch { }
+    }
+    return [ordered]@{
+        version = $version
+        build = $build
+        installed = -not [string]::IsNullOrWhiteSpace($installDir)
+    }
 }
 
 function Write-Response($stream, [string]$statusText, [string]$contentType, [byte[]]$body, [bool]$isHead, [string]$extraHeaders = '', [string]$cacheControl = 'no-store, max-age=0', [string]$connection = 'close') {
@@ -174,6 +226,7 @@ try {
                 # навіть наступний запит), тож читання через $stream пропустило
                 # б ці байти. ASCII-декодування порозрядно, тому кількість
                 # символів дорівнює кількості байтів.
+                $requestBody = ''
                 if ($requestHeaders.ContainsKey('content-length')) {
                     [int]$contentLength = 0
                     if ([int]::TryParse($requestHeaders['content-length'], [ref]$contentLength) -and $contentLength -gt 0) {
@@ -184,11 +237,134 @@ try {
                             if ($got -le 0) { break }
                             $read += $got
                         }
+                        if ($read -gt 0) { $requestBody = -join $bodyChars }
                     }
                 }
 
                 $path = ($target -split '\?')[0]
                 try { $path = [System.Uri]::UnescapeDataString($path) } catch { }
+
+                # ---------- Обновления браузерной версии ----------
+                if ($path -eq '/api/version') {
+                    if ($method -ne 'GET' -and -not $isHead) {
+                        Write-JsonResponse $stream '405 Method Not Allowed' ([ordered]@{ ok = $false; code = 'method' }) $isHead $connectionHeader
+                    } else {
+                        Write-JsonResponse $stream '200 OK' (Get-AppVersionInfo) $isHead $connectionHeader
+                    }
+                    if (-not $keepAlive) { break }
+                    continue
+                }
+
+                if ($path -eq '/api/update/status') {
+                    $updateStatus = [ordered]@{ phase = 'idle'; received = 0; total = 0; errorCode = ''; status = 0 }
+                    try {
+                        if (Test-Path -LiteralPath $script:UpdateStatusPath -PathType Leaf) {
+                            $raw = [System.IO.File]::ReadAllText($script:UpdateStatusPath, [System.Text.Encoding]::UTF8)
+                            if (-not [string]::IsNullOrWhiteSpace($raw)) {
+                                $parsedStatus = $raw | ConvertFrom-Json
+                                if ($null -ne $parsedStatus) { $updateStatus = $parsedStatus }
+                            }
+                        }
+                    } catch { }
+                    Write-JsonResponse $stream '200 OK' $updateStatus $isHead $connectionHeader
+                    if (-not $keepAlive) { break }
+                    continue
+                }
+
+                if ($path -eq '/api/update/start' -or $path -eq '/api/update/cancel') {
+                    $origin = ''
+                    if ($requestHeaders.ContainsKey('origin')) { $origin = $requestHeaders['origin'] }
+                    $sameOrigin = ($origin -eq '') -or ($origin -eq "http://127.0.0.1:$Port") -or ($origin -eq "http://localhost:$Port")
+                    if ($method -ne 'POST') {
+                        Write-JsonResponse $stream '405 Method Not Allowed' ([ordered]@{ ok = $false; code = 'method' }) $isHead $connectionHeader
+                    } elseif (-not $sameOrigin) {
+                        Write-JsonResponse $stream '403 Forbidden' ([ordered]@{ ok = $false; code = 'forbidden' }) $isHead $connectionHeader
+                    } elseif ($path -eq '/api/update/cancel') {
+                        try {
+                            if (Test-Path -LiteralPath $script:UpdateStatusPath -PathType Leaf) {
+                                New-Item -ItemType Directory -Force -Path $script:UpdatesDir | Out-Null
+                                [System.IO.File]::WriteAllText($script:UpdateCancelPath, '1', [System.Text.Encoding]::ASCII)
+                            }
+                        } catch { }
+                        Write-JsonResponse $stream '200 OK' ([ordered]@{ ok = $true }) $isHead $connectionHeader
+                    } else {
+                        $startResult = [ordered]@{ ok = $false; code = 'unknown' }
+                        $httpStatus = '200 OK'
+                        try {
+                            if ([string]::IsNullOrWhiteSpace($installDir)) {
+                                $startResult = [ordered]@{ ok = $false; code = 'unsupported' }
+                            } else {
+                                $request = $null
+                                try { $request = $requestBody | ConvertFrom-Json } catch { $request = $null }
+                                $assetName = ''
+                                $assetUrl = ''
+                                $version = ''
+                                [int64]$size = 0
+                                if ($null -ne $request) {
+                                    $assetName = [string]$request.assetName
+                                    $assetUrl = [string]$request.assetUrl
+                                    if ($null -ne $request.version) { $version = [string]$request.version }
+                                    [void][int64]::TryParse([string]$request.size, [ref]$size)
+                                }
+                                $nameOk = $assetName -match '^Kallisto-Setup-\d+(?:\.\d+)*\.exe$'
+                                $urlPrefix = 'https://github.com/DamaskkCode/kallisto/releases/download/'
+                                $urlOk = $assetUrl.StartsWith($urlPrefix, [System.StringComparison]::OrdinalIgnoreCase) -and
+                                    $assetUrl.EndsWith('/' + $assetName, [System.StringComparison]::OrdinalIgnoreCase)
+                                if (-not $nameOk -or -not $urlOk) {
+                                    $startResult = [ordered]@{ ok = $false; code = 'invalid' }
+                                } else {
+                                    $busy = $false
+                                    try {
+                                        if (Test-Path -LiteralPath $script:UpdateStatusPath -PathType Leaf) {
+                                            $cur = ([System.IO.File]::ReadAllText($script:UpdateStatusPath, [System.Text.Encoding]::UTF8)) | ConvertFrom-Json
+                                            if ($cur -and ($cur.phase -eq 'downloading' -or $cur.phase -eq 'installing')) {
+                                                $age = [DateTime]::UtcNow - [System.IO.File]::GetLastWriteTimeUtc($script:UpdateStatusPath)
+                                                if ($age.TotalSeconds -lt 120) { $busy = $true }
+                                            }
+                                        }
+                                    } catch { }
+                                    if ($busy) {
+                                        $startResult = [ordered]@{ ok = $false; code = 'busy' }
+                                    } else {
+                                        $helperSource = Join-Path $root 'update-helper.ps1'
+                                        if (-not (Test-Path -LiteralPath $helperSource -PathType Leaf)) {
+                                            $startResult = [ordered]@{ ok = $false; code = 'unsupported' }
+                                        } else {
+                                            New-Item -ItemType Directory -Force -Path $script:UpdatesDir | Out-Null
+                                            if (Test-Path -LiteralPath $script:UpdateCancelPath) {
+                                                Remove-Item -LiteralPath $script:UpdateCancelPath -Force -ErrorAction SilentlyContinue
+                                            }
+                                            $enc = New-Object System.Text.UTF8Encoding($false)
+                                            $initial = [ordered]@{
+                                                phase = 'downloading'; received = 0; total = $size; errorCode = ''; status = 0
+                                                version = $version; assetName = $assetName; stamp = 0
+                                                updatedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+                                            }
+                                            [System.IO.File]::WriteAllText($script:UpdateStatusPath, ($initial | ConvertTo-Json -Depth 6 -Compress), $enc)
+                                            $config = [ordered]@{
+                                                assetName = $assetName; assetUrl = $assetUrl; size = $size; version = $version
+                                                installDir = $installDir; appRoot = $root; serverPid = $PID
+                                                updatesDir = $script:UpdatesDir; statusPath = $script:UpdateStatusPath; cancelPath = $script:UpdateCancelPath
+                                            }
+                                            [System.IO.File]::WriteAllText($script:UpdateRequestPath, ($config | ConvertTo-Json -Depth 6 -Compress), $enc)
+                                            $helperTemp = Join-Path ([System.IO.Path]::GetTempPath()) 'kallisto-update-helper.ps1'
+                                            Copy-Item -LiteralPath $helperSource -Destination $helperTemp -Force
+                                            $psArgs = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $helperTemp + '" -ConfigPath "' + $script:UpdateRequestPath + '"'
+                                            Start-Process -FilePath 'powershell.exe' -ArgumentList $psArgs -WindowStyle Hidden | Out-Null
+                                            $startResult = [ordered]@{ ok = $true }
+                                        }
+                                    }
+                                }
+                            }
+                        } catch {
+                            $startResult = [ordered]@{ ok = $false; code = 'unknown'; message = [string]$_.Exception.Message }
+                            $httpStatus = '500 Internal Server Error'
+                        }
+                        Write-JsonResponse $stream $httpStatus $startResult $isHead $connectionHeader
+                    }
+                    if (-not $keepAlive) { break }
+                    continue
+                }
 
                 if ($path -eq '/health') {
                     $body = [System.Text.Encoding]::UTF8.GetBytes('ok')

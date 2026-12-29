@@ -109,6 +109,27 @@ test('регресс: явный null очищает значение, а не �
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('autoUpdate: по умолчанию выключен, сохраняется строго boolean', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-autoupdate-'));
+    assert(settings.getSettings(dir).autoUpdate === false, 'дефолт false');
+
+    settings.setSettings(dir, { autoUpdate: true });
+    assert(settings.getSettings(dir).autoUpdate === true, 'включение сохранилось');
+
+    settings.setSettings(dir, { autoUpdate: false });
+    assert(settings.getSettings(dir).autoUpdate === false, 'выключение сохранилось');
+
+    // Соседние настройки не страдают, а не-boolean не превращается в true.
+    settings.setSettings(dir, { language: 'en', autoUpdate: 'yes' });
+    const s = settings.getSettings(dir);
+    assert(s.language === 'en', 'язык не затёрся');
+    assert(s.autoUpdate === false, 'строка не считается включённой');
+
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
+    assert(raw.autoUpdate === false, 'на диске именно boolean');
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // ---------- Запуск ----------
 for (const t of tests) {
     try {

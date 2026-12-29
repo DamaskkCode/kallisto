@@ -257,9 +257,18 @@ async function requestJson(urlString, options) {
     }
 }
 
-/** Последний релиз GitHub. token — необязательный Bearer (приватный репозиторий). */
+/**
+ * Последний релиз GitHub. token — необязательный Bearer (приватный репозиторий).
+ * full+json отдаёт и body (исходник с метками kallisto-version/build), и
+ * body_html — готовое описание релиза как на странице GitHub для окна
+ * «Что нового».
+ */
 function fetchLatestRelease(apiUrl, token) {
-    return requestJson(apiUrl, { token: token || undefined, timeoutMs: CHECK_TIMEOUT_MS });
+    return requestJson(apiUrl, {
+        token: token || undefined,
+        timeoutMs: CHECK_TIMEOUT_MS,
+        accept: 'application/vnd.github.full+json'
+    });
 }
 
 // ==================== Загрузка установщика ====================

@@ -557,6 +557,15 @@ ipcMain.on('host:set-setting', (event, { key, value }) => {
     } catch (error) { /* не критично */ }
     return;
   }
+  // Автообновление при входе: если включено, окно новой версии сразу
+  // запускает скачивание, установку и перезапуск приложения.
+  if (key === 'autoUpdate') {
+    try {
+      persistSettings({ autoUpdate: value === true });
+      paths.log(USER_DATA_DIR, `setSetting autoUpdate=${value === true}`);
+    } catch (error) { /* не критично */ }
+    return;
+  }
   // Токен GitHub для приватного репозитория релизов (Этап 6). Пустое значение
   // очищает настройку: публичный репозиторий работает и без токена.
   if (key === 'githubToken') {
@@ -870,6 +879,10 @@ ipcMain.handle('updates:check', async () => {
       releaseName: typeof releaseData.name === 'string' ? releaseData.name : '',
       releaseUrl: typeof releaseData.html_url === 'string' ? releaseData.html_url : '',
       publishedAt: typeof releaseData.published_at === 'string' ? releaseData.published_at : '',
+      // Описание релиза для окна «Что нового»: body нужен для меток сборки,
+      // body_html — готовый HTML GitHub (очищается в about.js перед вставкой).
+      releaseBody: typeof releaseData.body === 'string' ? releaseData.body : '',
+      releaseBodyHtml: typeof releaseData.body_html === 'string' ? releaseData.body_html : '',
       asset: asset ? {
         name: asset.name,
         url: asset.browser_download_url || '',

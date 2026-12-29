@@ -106,6 +106,22 @@ Status of each item before the first public push.
       GitHub upload endpoint (`tools/upload-release-asset.js`), and the tag
       `v1.2.2` was created on the public mirror HEAD (8fa8fd0).
       `kallistoBuild` was reset to 1 for the new version.
+- [x] Release `v1.2.4` published on 29.12.2026: the new-version window on
+      launch (browser and Electron) with the GitHub release notes, the
+      **Auto-update on launch** switch in About (off by default) that downloads,
+      verifies the checksum, installs silently and restarts, the browser launcher
+      (`Kallisto-Browser.bat` + «Kallisto Browser» shortcuts) in the installer,
+      tile cache R1 on by default (8K×2 auto-guard, R2 worker resource cleanup),
+      light-theme polish for dialogs/About/updates and uk/en/ru localization of
+      the update flow with locale-aware numbers.
+      `Kallisto-Setup-1.2.4.exe` is 129 444 210 bytes, SHA-256
+      `db7e269efc36ee661b9e39579e252549c42f18d61e72858acca20a489f86e8b0`
+      (`dist/latest.yml` matches); the release carries the
+      `<!-- kallisto-version:1.2.4 -->` / `<!-- kallisto-build:1 -->` markers
+      and all three assets were attached through the GitHub upload endpoint
+      (`tools/upload-release-asset.js`). Verified by a real helper run from an
+      installed copy: download from GitHub → `.sha256` → silent install →
+      restart (`downloading → verifying → installing → restarting → done`).
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no

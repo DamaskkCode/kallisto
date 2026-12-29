@@ -13,6 +13,8 @@ files:
   - '*.html'
   - '*.js'
   - '*.css'
+  # Локальные серверы браузерного режима (start.bat / Kallisto-Browser.bat).
+  - '*.ps1'
   - fonts/**/*
   # Propysy не распространяется вместе с программой: автор шрифта просит
   # делиться ссылкой на первоисточник, а не файлом (см. fonts/README.md).
@@ -29,6 +31,30 @@ files:
   - '!**/*.map'
 
 asar: true
+
+# Браузерный режим (Kallisto-Browser.bat) отдаёт те же файлы через локальный
+# PowerShell-сервер, а он читает их с диска, а не из app.asar. Поэтому весь
+# веб-рантайм распаковывается рядом с архивом, в resources/app.asar.unpacked;
+# в app.asar остаётся только оболочка electron/. Дублирования файлов нет.
+asarUnpack:
+  - '*.html'
+  - '*.js'
+  - '*.css'
+  - '*.ps1'
+  # package.json нужен локальному серверу браузерного режима: он отдаёт
+  # версию и номер сборки через /api/version для проверки обновлений.
+  - package.json
+  - fonts/**/*
+  - vendor/**/*
+  - surfaces/*.jpg
+  - help/**/*
+
+# Готовый батник рядом с Kallisto.exe: поднимает оба локальных сервера и
+# открывает менеджер в браузере по умолчанию. Ярлык с иконкой создаёт
+# build/installer.nsh.
+extraFiles:
+  - from: start.bat
+    to: Kallisto-Browser.bat
 
 win:
   icon: build/icon.png

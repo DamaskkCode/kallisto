@@ -30,6 +30,12 @@
 AllowRootDirInstall true
 !echo "Kallisto: install subfolder = ${APP_FILENAME}"
 
+; Ярлык браузерного режима. Батник кладёт в папку установки extraFiles из
+; electron-builder.yml (копия start.bat); он поднимает локальные серверы и
+; открывает manager.html в браузере. Иконка — основная иконка Kallisto.exe.
+!define KALLISTO_BROWSER_BAT "Kallisto-Browser.bat"
+!define KALLISTO_BROWSER_LNK "Kallisto Browser.lnk"
+
 ; ==========================================================================
 ;    ЯЗЫКИ УСТАНОВЩИКА
 ; ==========================================================================
@@ -198,10 +204,32 @@ AllowRootDirInstall true
   !insertmacro kallisto_uk_messages
   !pragma warning enable 6030
 
+  ; Подпись ярлыка браузерного режима (свой идентификатор — не перекрытие).
+  LangString kallistoBrowserDesc 1033 "Open Kallisto in the browser via the local server"
+  LangString kallistoBrowserDesc 1049 "Открыть Kallisto в браузере через локальный сервер"
+  LangString kallistoBrowserDesc 1058 "Відкрити Kallisto у браузері через локальний сервер"
+
   Function .onInstSuccess
     ; В тихой установке (/S) язык не выбирался — профиль не трогаем.
     ${IfNot} ${Silent}
       !insertmacro kallisto_write_profile inst
     ${EndIf}
   FunctionEnd
+!macroend
+
+; Ярлыки браузерного режима создаются после основных ярлыков приложения
+; (installSection.nsh) и удаляются при удалении, если пользователь не просил
+; сохранить ярлыки при обновлении (--keep-shortcuts).
+!macro customInstall
+  CreateShortCut "$SMPROGRAMS\${KALLISTO_BROWSER_LNK}" "$INSTDIR\${KALLISTO_BROWSER_BAT}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 "" "" "$(kallistoBrowserDesc)"
+  CreateShortCut "$DESKTOP\${KALLISTO_BROWSER_LNK}" "$INSTDIR\${KALLISTO_BROWSER_BAT}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0 "" "" "$(kallistoBrowserDesc)"
+!macroend
+
+!macro customUnInstall
+  ${ifNot} ${isKeepShortcuts}
+    WinShell::UninstShortcut "$DESKTOP\${KALLISTO_BROWSER_LNK}"
+    Delete "$DESKTOP\${KALLISTO_BROWSER_LNK}"
+    WinShell::UninstShortcut "$SMPROGRAMS\${KALLISTO_BROWSER_LNK}"
+    Delete "$SMPROGRAMS\${KALLISTO_BROWSER_LNK}"
+  ${endIf}
 !macroend

@@ -417,5 +417,44 @@ test('подпись меняется при ревизии, выделении,
     assert.notStrictEqual(sigApi.staticMembershipSignature(), base, 'число объектов');
 });
 
+// ---------- зум-preview після зміни вмісту дошки ----------
+
+test('drawZoomAnimationCaches: застарілий preview не показує старі позиції під час зуму', () => {
+    const fn = extractFunction('drawZoomAnimationCaches');
+    const rectFn = extractFunction('cacheScreenRect');
+    const coversFn = extractFunction('cacheRectCoversScreen');
+    const sb = makeSandbox();
+    sb.renderScale = 1;
+    sb.state = { camera: { x: 0, y: 0, zoom: 1 }, selectedIds: new Set() };
+    sb.canvas = { width: 800, height: 600 };
+    sb.boardContentRevision = 7;
+    // Тайловий режим: єдиного бітмапа немає — точний кеш не покриває екран.
+    sb.isStaticCacheValid = true;
+    sb.staticCacheCanvas = { width: 0, height: 0 };
+    sb.staticCacheBounds = null;
+    sb.staticCacheScale = 0;
+    sb.zoomPreviewReady = true;
+    sb.zoomPreviewBounds = { x: -256, y: -256, width: 1312, height: 1112 };
+    sb.zoomPreviewScale = 1;
+    sb.zoomPreviewViewport = { width: 800, height: 600 };
+    sb.zoomPreviewCanvas = { width: 1312, height: 1112 };
+    sb.zoomPreviewContentRevision = 5; // preview збудований до останньої мутації
+    sb.zoomAnimation = { targetZoom: 1.2 };
+    const drawn = [];
+    sb.drawCacheBitmap = (cacheCanvas) => { drawn.push(cacheCanvas); };
+    sb.buildZoomPreview = () => true;
+    vm.createContext(sb);
+    vm.runInContext(`${rectFn}\n${coversFn}\n${fn}\n__draw = drawZoomAnimationCaches`, sb);
+
+    assert.strictEqual(sb.__draw(), false, 'кадр йде в прямий рендер');
+    assert.deepStrictEqual(drawn, [], 'застарілий preview не малюється');
+
+    // Той самий preview після вирівнювання ревізії — знову показується.
+    sb.zoomPreviewContentRevision = sb.boardContentRevision;
+    drawn.length = 0;
+    assert.strictEqual(sb.__draw(), true);
+    assert.deepStrictEqual(drawn, [sb.zoomPreviewCanvas], 'свіжий preview малюється');
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

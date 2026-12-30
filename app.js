@@ -1661,6 +1661,14 @@ function drawZoomAnimationCaches() {
         previewRect = cacheScreenRect(zoomPreviewCanvas, zoomPreviewBounds, zoomPreviewScale);
         previewCovers = cacheRectCoversScreen(previewRect);
     }
+    // Якщо вміст дошки змінився після збірки цього preview (revision не збігається),
+    // старий бітмап тримає об'єкти на СТАРИХ позиціях: показувати його під час
+    // анімації зуму — означає спалах старої позиції на 1–2 кадри, доки новий
+    // preview не добудується. Такий preview не покладаємося малювати: кадр
+    // йде в прямий рендер (він точний), а новий preview добудується у фоні.
+    const previewContentStale = zoomPreviewReady
+        && zoomPreviewContentRevision !== boardContentRevision;
+    if (previewContentStale) previewCovers = false;
 
     // Один кеш на кадр: без змішування й без шва.
     if (hasExact && exactCovers && (!previewCovers || staticCacheScale >= zoomPreviewScale - 1e-6)) {
@@ -21704,6 +21712,16 @@ function pointerMove(event) {
             state.dragMode.last = world;
             const after = getExportObjectBounds(object, dirtyPad);
             if (before && after) dirtyRect = unionWorldRects(before, after);
+            // Копіимо об'єднання старих і нових меж за весь жест: на завершенні
+            // обома шляхами кеша (статичним і тайловим) мусить промити обидва
+            // краї — синхронізація складу ставить лише збережену й актуальну
+            // межі, і без цього сумарного прямокутника сліди старого положення
+            // лишалися б у кеші (а сам об'єкт — намальованим не повністю).
+            if (dirtyRect) {
+                state.dragMode.dirtyUnion = state.dragMode.dirtyUnion
+                    ? unionWorldRects(state.dragMode.dirtyUnion, dirtyRect)
+                    : dirtyRect;
+            }
             if (hasAttached) {
                 const currentConnectorBounds = unionConnectorBounds(state.dragMode.connectors);
                 if (currentConnectorBounds) {
@@ -21751,8 +21769,28 @@ function pointerMove(event) {
         }
         const { x: dx, y: dy } = moveConstraintOffset(state.dragMode, world, event);
         const aligned = applyMoveAlignment(state.dragMode, dx, dy, event);
+        // Те саме для групи: об'єднання старих і нових меж усіх зсунутих об'єктів
+        // за весь жест (див. коментар у гілці 'move' вище).
+        let groupFrameRect = null;
         for (const object of state.dragMode.objects) {
-            if (object && !object.locked) moveObject(object, aligned.dx, aligned.dy);
+            if (object && !object.locked) {
+                const before = getExportObjectBounds(object, dirtyPad);
+                moveObject(object, aligned.dx, aligned.dy);
+                const after = getExportObjectBounds(object, dirtyPad);
+                const frameRect = before && after
+                    ? unionWorldRects(before, after)
+                    : (before || after);
+                if (frameRect) {
+                    groupFrameRect = groupFrameRect
+                        ? unionWorldRects(groupFrameRect, frameRect)
+                        : frameRect;
+                }
+            }
+        }
+        if (groupFrameRect) {
+            state.dragMode.dirtyUnion = state.dragMode.dirtyUnion
+                ? unionWorldRects(state.dragMode.dirtyUnion, groupFrameRect)
+                : groupFrameRect;
         }
         state.dragMode.last = world;
     } else if (state.dragMode?.kind === 'unitCircleAngle') {
@@ -21955,6 +21993,10 @@ function pointerUp(event) {
     }
     // Направляющие привязки живут только во время перетаскивания.
     state.alignGuides = [];
+    // Фінальний промит обох кінців жеста переміщення: обома шляхами кеша
+    // (статичним і тайловим) приходить один прямокутник, що покриває старе
+    // і нове положення, — сліди старого положення не лишаються.
+    if (state.dragMode?.dirtyUnion) queueStaticCacheDirty(state.dragMode.dirtyUnion);
     state.dragMode = null;
     if (event && canvas && canvas.hasPointerCapture && canvas.hasPointerCapture(event.pointerId)) {
         try { canvas.releasePointerCapture(event.pointerId); } catch (e) {}

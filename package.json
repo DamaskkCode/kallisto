@@ -1,7 +1,7 @@
 {
   "name": "kallisto",
   "productName": "Kallisto",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "kallistoBuild": 1,
   "description": "Kallisto — локальная интерактивная доска для Windows: холст, тетрадь и рабочий стол без сервера",
   "author": {

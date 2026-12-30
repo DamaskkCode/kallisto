@@ -89,10 +89,26 @@ sandbox.simplifiedStrokeObjects = new WeakSet();
 sandbox.dirtyRects = [];
 sandbox.queueStaticCacheDirty = (bounds) => { if (bounds) sandbox.dirtyRects.push(bounds); };
 sandbox.getExportObjectBounds = () => null;
+sandbox.getStaticCacheObjectBounds = object => sandbox.getExportObjectBounds(object);
+sandbox.state.page = { mode: 'free' };
+sandbox.state.camera = { x: 0, y: 0, zoom: 1 };
+sandbox.canvas = { width: 1000, height: 800 };
+sandbox.renderScale = 1;
+sandbox.isZoomAnimating = false;
+sandbox.pageRegionActive = false;
+sandbox.deferredCacheBuild = null;
+sandbox.staticCacheDirtyRects = [];
+sandbox.staticCacheOffset = () => ({ x: 0, y: 0 });
+sandbox.staticCacheCoversScreen = () => true;
+sandbox.isStaticCacheFresh = () => true;
+sandbox.$ = () => ({ hidden: true });
+sandbox.staticCacheSelectionKey = '';
+sandbox.staticCacheObjectCount = 0;
 
 const EXPORTED = [
     'selectionCacheMode', 'selectionInStaticCache', 'staticSelectionKey',
     'staticObjectCount', 'collectStaticObjects', 'invalidateSelectionCacheRects',
+    'partialRedrawRegion',
     'staticObjectHash', 'hashStaticValue', 'hashStaticNumber', 'hashStaticString',
     'thinStrokePointsPass', 'invalidateObjectBounds', 'simplifyStrokePoints'
 ];
@@ -121,11 +137,16 @@ function setBoard(objects) {
 
 console.log('large selection stays in the static cache');
 
-test('порог отделяет мелкое выделение от крупного', () => {
+test('спокойное выделение кешируется в z-порядке при любом размере, пустое и во время жеста — overlay', () => {
     const objects = makeObjects(200);
     setBoard(objects);
+    sandbox.state.selectedIds = new Set();
+    assert.strictEqual(api.selectionCacheMode(), 'overlay', 'пустое выделение не требует отдельного режима');
     sandbox.state.selectedIds = new Set(objects.slice(0, 10).map(object => object.id));
-    assert.strictEqual(api.selectionCacheMode(), 'overlay');
+    assert.strictEqual(api.selectionCacheMode(), 'cached', 'небольшое спокойное выделение остаётся в кеше на своём слое');
+    sandbox.state.dragMode = { kind: 'move' };
+    assert.strictEqual(api.selectionCacheMode(), 'overlay', 'во время перемещения выделение рисуется поверх кеша');
+    sandbox.state.dragMode = null;
     sandbox.state.selectedIds = new Set(objects.slice(0, 65).map(object => object.id));
     assert.strictEqual(api.selectionCacheMode(), 'cached');
     sandbox.state.selectedIds = new Set(objects.map(object => object.id));
@@ -161,11 +182,51 @@ test('в режиме cached выделенные объекты входят в
     assert.strictEqual(cachedList.length, 100, 'в cached кеш должны попасть все объекты');
     assert.strictEqual(api.staticObjectCount(), 100);
 
+    // Малое выделение в спокое тоже cached (сохраняет z-порядок шарів).
     sandbox.state.selectedIds = new Set(objects.slice(0, 20).map(object => object.id));
+    assert.strictEqual(api.collectStaticObjects().length, 100, 'малое спокойное выделение остаётся в кеше');
+    assert.strictEqual(api.staticObjectCount(), 100);
+    // А во время движения — overlay, без выделенных в кеше.
+    sandbox.state.dragMode = { kind: 'move' };
     const overlayList = api.collectStaticObjects();
     assert.strictEqual(overlayList.length, 80, 'в overlay кеш без выделенных');
     assert.strictEqual(api.staticObjectCount(), 80);
     assert.ok(!overlayList.some(object => sandbox.state.selectedIds.has(object.id)));
+    sandbox.state.dragMode = null;
+});
+
+test('выделенная нижняя картинка не выпадает из z-порядка слоёв в спокое', () => {
+    const image = { id: 'img', type: 'image', x: 0, y: 0, width: 100, height: 100 };
+    const line = { id: 'line', type: 'line', points: [{ x: 0, y: 0 }, { x: 100, y: 100 }], width: 3 };
+    sandbox.state.layers = [
+        { id: 'bottom', visible: true, objects: [image] },
+        { id: 'top', visible: true, objects: [line] }
+    ];
+    sandbox.state.selectedIds = new Set(['img']);
+    sandbox.state.dragMode = null;
+    sandbox.state.textEdit = null;
+    assert.strictEqual(api.selectionCacheMode(), 'cached');
+    const ordered = api.collectStaticObjects().map(object => object.id).join(',');
+    assert.strictEqual(ordered, 'img,line', 'картинка нижнего слоя рисуется раньше линии верхнего');
+});
+
+test('частковий кадр не береться, поки склад кеша не синхронізовано', () => {
+    const objects = makeObjects(4);
+    setBoard(objects);
+    sandbox.state.dragMode = { kind: 'move' };
+    sandbox.state.selectedIds = new Set(['o0']);
+    sandbox.staticCacheSelectionKey = '#cached-selection';
+    sandbox.staticCacheObjectCount = 4;
+    sandbox.staticCacheBounds = { x: -100, y: -100, width: 2000, height: 2000 };
+    const dirty = { x: 0, y: 0, width: 10, height: 10 };
+    assert.strictEqual(api.partialRedrawRegion(dirty), null,
+        'смена ключа выделения (cached → overlay) требует полного кадра');
+    sandbox.staticCacheSelectionKey = api.staticSelectionKey();
+    sandbox.staticCacheObjectCount = 3;
+    const region = api.partialRedrawRegion(dirty);
+    assert.ok(region && region.width > 0, 'после синхронизации частичный кадр снова разрешён');
+    sandbox.state.dragMode = null;
+    sandbox.state.selectedIds = new Set();
 });
 
 test('ключ выделения в cached — короткая константа, в overlay — список id', () => {
@@ -177,12 +238,14 @@ test('ключ выделения в cached — короткая констан�
     assert.strictEqual(cachedKey, api.staticSelectionKey(), 'ключ должен быть стабильным');
 
     sandbox.state.selectedIds = new Set(objects.slice(0, 3).map(object => object.id));
+    sandbox.state.dragMode = { kind: 'move' };
     const overlayKey = api.staticSelectionKey();
     assert.ok(overlayKey.includes('o0') && overlayKey.includes('o2'), 'в overlay ключ перечисляет id: ' + overlayKey);
     assert.notStrictEqual(cachedKey, overlayKey, 'смена режима обязана менять ключ (иначе кеш не пересоберётся)');
+    sandbox.state.dragMode = null;
 });
 
-test('точечная инвалидация помечает кеш один раз и только в режиме cached', () => {
+test('точечная инвалидация: большое выделение — весь кеш, малое — его прямоугольники', () => {
     const objects = makeObjects(100);
     setBoard(objects);
     sandbox.state.selectedIds = new Set(objects.map(object => object.id));
@@ -192,8 +255,16 @@ test('точечная инвалидация помечает кеш один �
 
     sandbox.dirtyRects.length = 0;
     sandbox.state.selectedIds = new Set(objects.slice(0, 5).map(object => object.id));
+    sandbox.getExportObjectBounds = object => ({ x: object.id.length, y: 0, width: 4, height: 4 });
+    api.invalidateSelectionCacheRects();
+    assert.strictEqual(sandbox.dirtyRects.length, 10, 'по два прямоугольника (старые и новые) на каждый выделенный объект');
+    assert.ok(!sandbox.dirtyRects.includes(sandbox.staticCacheBounds), 'малое выделение не должно перерисовывать весь кеш');
+
+    sandbox.dirtyRects.length = 0;
+    sandbox.state.dragMode = { kind: 'move' };
     api.invalidateSelectionCacheRects();
     assert.strictEqual(sandbox.dirtyRects.length, 0, 'в overlay кеш не трогаем');
+    sandbox.state.dragMode = null;
 });
 
 test('инвалидация не срабатывает, если выделенного нет в кеше', () => {
@@ -385,6 +456,9 @@ const sigApi = sandbox.__sig;
 
 test('подпись меняется при ревизии, выделении, видимости/порядке слоёв, странице, черновике и числе объектов', () => {
     setBoard(makeObjects(3));
+    sandbox.state.selectedIds = new Set();
+    sandbox.state.dragMode = null;
+    sandbox.state.textEdit = null;
     const base = sigApi.staticMembershipSignature();
     assert.strictEqual(sigApi.staticMembershipSignature(), base, 'неизменное состояние даёт ту же подпись');
 
@@ -394,6 +468,9 @@ test('подпись меняется при ревизии, выделении,
 
     sandbox.state.selectedIds = new Set(['o0']);
     assert.notStrictEqual(sigApi.staticMembershipSignature(), base, 'выделение');
+    sandbox.state.dragMode = { kind: 'move' };
+    assert.notStrictEqual(sigApi.staticMembershipSignature(), base, 'выделение во время жеста (overlay)');
+    sandbox.state.dragMode = null;
     sandbox.state.selectedIds = new Set();
 
     sandbox.state.layers[0].visible = false;

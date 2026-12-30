@@ -757,6 +757,27 @@ test('tileCacheFrame: dirty-прямокутник перебудовує лиш
     assert.strictEqual(sandbox.__drawnIds.length, 1, 'локальний кліп одного тайла');
 });
 
+test('tileCacheConsumeDirtyRects: доставляє ВСІ rectи в кожен перетятий тайл (не лише перший)', () => {
+    resetSandboxState();
+    const o1 = setObject('o1', 10, 10, 20, 20);
+    const o2 = setObject('o2', 100, 10, 20, 20);
+    const o3 = setObject('o3', 200, 10, 20, 20);
+    setObjects([o1, o2, o3]);
+    api.tileCacheFrame(1, '');
+    const cache = sandbox.tileCache;
+    drainBuilds(cache);
+    assert.strictEqual(api.tileCacheFrame(1, ''), true);
+    const tile = cache.tiles.get(api.tileCacheCellKey(0, 0, cache.params, cache.scale));
+    assert.ok(tile && tile.complete, 'тайл (0,0) побудовано');
+    // Три об'єкти в одному тайлі (як група штрихів після перетягування): кожен
+    // ставить свій dirty-rect; усі три мають потрапити в pendingRects тайла,
+    // інакше синхронний flush перемалює лише перший, решта зникне.
+    for (const object of [o1, o2, o3]) api.queueStaticCacheDirty(sandbox.__boundsByObject.get(object));
+    const touched = api.tileCacheConsumeDirtyRects(cache);
+    assert.strictEqual(touched.length, 1, 'тайл у touched рівно один раз');
+    assert.strictEqual(tile.pendingRects.length, 3, 'усі 3 dirty-прямокутники збережено на тайлі');
+});
+
 test('tileCacheFlushTile: перекриття домальовує сусіда усередині кліпу', () => {
     resetSandboxState();
     const o1 = setObject('o1', 10, 10, 20, 20);

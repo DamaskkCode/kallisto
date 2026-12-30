@@ -304,7 +304,7 @@ async function measureUnitCircle(page) {
   await cleanup(page);
   await page.waitForTimeout(200);
   await page.evaluate(() => {
-    const button = document.querySelector('#graph-tool');
+    const button = document.querySelector('#graph-menu-caret');
     if (button) button.click();
   });
   await page.waitForTimeout(350);

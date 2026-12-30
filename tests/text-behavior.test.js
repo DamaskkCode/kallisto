@@ -94,9 +94,12 @@ sandbox.textLayout = (object) => {
     const lines = sandbox.wrapTextLines(object);
     const cell = { side: 16 };
     const lineWidths = lines.map(line => sandbox.measureRichLine(line, object, cell));
+    const lineInkBoxes = typeof sandbox.measureRichLineInk === 'function'
+        ? lines.map(line => sandbox.measureRichLineInk(line, object, cell))
+        : undefined;
     const lineHeight = 32;
     return {
-        key: 'test', lines, lineWidths, lineEmoji: [], lineInk: [], cell,
+        key: 'test', lines, lineWidths, lineInkBoxes, lineEmoji: [], lineInk: [], cell,
         lineHeight, topPad: 0, baselineOffset: 0,
         contentHeight: Math.max(1, lines.length * lineHeight),
         inkOverhang: 0
@@ -106,6 +109,7 @@ sandbox.textLayout = (object) => {
 const EXPORTED = [
     'textAutoWidth', 'textWidthAnchor', 'setTextObjectWidth', 'fitTextObjectToContent',
     'naturalTextWidth', 'textMinimumWidth', 'wrapTextLines', 'resizeTextObject',
+    'fitTextObjectWidth', 'clampTextObjectWidth',
     'objectBounds', 'objectCenter', 'objectLocalBounds', 'rotatePoint', 'toObjectSpace'
 ];
 const script = EXPORTED.map(extractFunction).join('\n\n');
@@ -240,6 +244,30 @@ test('resizeTextObject: в фиксированном режиме угол ма
     assert.ok(object.width > 380 && object.width <= 420, 'ширина должна вырасти вдвое: ' + object.width);
 });
 
+test('ink-метрики: рамка, перенос і мінімальна ширина рахуються по видимому чорнилу', () => {
+    const hadInk = Object.prototype.hasOwnProperty.call(sandbox, 'measureRichLineInk');
+    const previousInk = sandbox.measureRichLineInk;
+    sandbox.measureRichLineInk = (text, object) => {
+        const advance = String(text || '').length * ((Number(object?.size) || 32) / 2);
+        return { width: advance, minX: -8, maxX: advance + 4, inkWidth: advance + 12 };
+    };
+    try {
+        const auto = makeText({ text: 'рука', width: 70, autoWidth: true });
+        assert.strictEqual(api.naturalTextWidth(auto), 76, 'натуральна ширина — по чорнилах, а не advance');
+        assert.ok(api.fitTextObjectWidth(auto), 'рамка розширюється під виступи гліфів');
+        assert.ok(auto.width >= 78, 'ширина покриває чорнила: ' + auto.width);
+        const fixed = makeText({ text: 'one two three', width: 118, autoWidth: false, hyphenate: false });
+        assert.strictEqual(Array.from(api.wrapTextLines(fixed)).join('|'), 'one|two|three',
+            'рядок, у який чорнила не влазять, не повинен лишатися цілим');
+        const narrow = makeText({ text: 'рука', width: 50, autoWidth: false });
+        assert.ok(api.clampTextObjectWidth(narrow), 'рамка не вужча за найширше слово');
+        assert.ok(narrow.width >= 78, 'clamp рахується по чорнилах: ' + narrow.width);
+    } finally {
+        if (hadInk) sandbox.measureRichLineInk = previousInk;
+        else delete sandbox.measureRichLineInk;
+    }
+});
+
 // ---------- Source guards ----------
 
 test('CSS: у редактора текста нет минимальной ширины 120px', () => {
@@ -257,7 +285,15 @@ test('редактор рисуется ровно по ширине блока'
 
 test('набор текста подгоняет ширину рамки под содержимое', () => {
     assert.ok(appSource.includes('fitTextObjectToContent(object);'), 'input-обработчик должен подгонять ширину');
+    assert.ok(appSource.includes('clampTextObjectWidth(object);'), 'input-обработчик держит минимальную ширину');
     assert.ok(!appSource.includes('growTextObjectWidth('), 'старый рост ширины под самое длинное слово удалён');
+});
+
+test('текст измеряется по чорнилах (actualBoundingBoxLeft/Right)', () => {
+    assert.ok(/function measureRichLineInk\(/.test(appSource), 'есть ink-измеритель строки');
+    assert.ok(appSource.includes('actualBoundingBoxLeft') && appSource.includes('actualBoundingBoxRight'),
+        'используются реальные границы чорнил');
+    assert.ok(appSource.includes('lineInkBoxes'), 'раскладка хранит ink-боксы рядков');
 });
 
 test('у текста есть боковые ручки ресайза', () => {

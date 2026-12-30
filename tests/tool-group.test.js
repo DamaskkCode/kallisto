@@ -2,11 +2,13 @@
  * Группа линий «Линия / Полилиния / Кривая» (этап 7 ТЗ 1.2.1).
  *
  * Проверяет:
- *  - в рельсе одна кнопка #line-menu-toggle с flyout #line-menu и тремя
- *    пунктами data-tool="line|polyline|curve"; отдельных кнопок в рельсе нет;
+ *  - в рельсе кнопка #line-menu-toggle с data-tool="line" сразу включает
+ *    «Линию», а треугольник #line-menu-caret открывает меню #line-menu с
+ *    тремя пунктами data-tool="line|polyline|curve";
  *  - state.lastLineTool по умолчанию 'line', запоминается в
  *    state.toolSettings.line.lastTool и переживает смену инструмента;
- *  - иконка/подпись/активность кнопки следуют за последним инструментом;
+ *  - основная кнопка всегда показывает «Линию», активность группы и выбор
+ *    в меню следуют за последним инструментом;
  *  - title кнопок рельса и пунктов меню содержат горячие клавиши
  *    («Линия (L)», «Полилиния (P)», «Кривая (J)») и обновляются при смене
  *    раскладки клавиш;
@@ -151,6 +153,7 @@ function createRuntime(translations = null) {
     const toggle = add('#line-menu-toggle', makeElement());
     const glyph = makeElement();
     toggle.querySelector = selector => (selector === '.tool-glyph' ? glyph : null);
+    const caret = add('#line-menu-caret', makeElement());
 
     const choices = ['line', 'polyline', 'curve'].map(tool => {
         const button = makeElement();
@@ -203,6 +206,7 @@ function createRuntime(translations = null) {
         api: sandbox.__api,
         toggle,
         glyph,
+        caret,
         menu,
         choices,
         map
@@ -213,13 +217,20 @@ function createRuntime(translations = null) {
 
 console.log('Группа линий:');
 
-test('в рельсе одна кнопка с flyout вместо трёх отдельных кнопок', () => {
+test('в рельсе кнопка Линия и отдельный треугольник меню вместо трёх кнопок', () => {
     const railStart = indexHtml.indexOf('<aside class="tool-rail"');
     const railEnd = indexHtml.indexOf('</aside>', railStart);
     assert.ok(railStart > 0 && railEnd > railStart, 'не найден рельс');
     const railHtml = indexHtml.slice(railStart, railEnd);
-    assert.ok(/id="line-menu-toggle"[^>]*aria-haspopup="true"/.test(railHtml), 'нет кнопки #line-menu-toggle с aria-haspopup');
-    for (const tool of ['line', 'polyline', 'curve']) {
+    assert.ok(/id="line-menu-toggle"[^>]*data-tool="line"/.test(railHtml),
+        'основная кнопка #line-menu-toggle должна сразу выбирать line');
+    assert.ok(!/id="line-menu-toggle"[^>]*aria-haspopup/.test(railHtml),
+        'основная кнопка линии не должна открывать меню');
+    assert.ok(/id="line-menu-caret"[^>]*aria-haspopup="true"/.test(railHtml),
+        'треугольник #line-menu-caret не открывает меню');
+    assert.ok(/id="line-menu-caret"[^>]*aria-expanded="false"/.test(railHtml),
+        'нет aria-expanded у треугольника меню');
+    for (const tool of ['polyline', 'curve']) {
         assert.ok(!new RegExp('data-tool="' + tool + '"').test(railHtml),
             'в рельсе осталась отдельная кнопка ' + tool);
     }
@@ -236,9 +247,49 @@ test('в рельсе одна кнопка с flyout вместо трёх от
 });
 
 test('стили меню линий добавляют аккуратную раскладку и бейдж клавиши', () => {
-    for (const fragment of ['.line-flyout {', '.line-choice-icon {', '.line-choice-key {', '.line-choice-key[hidden]', '.line-choice.active {']) {
+    for (const fragment of ['.line-flyout {', '.line-choice-icon {', '.line-choice-key {', '.line-choice-key[hidden]', '.line-choice.active {',
+        '.line-tool-split,', '.graph-tool-split {', '.line-menu-caret {']) {
         assert.ok(appCss.includes(fragment), 'в app.css нет ' + fragment);
     }
+});
+
+test('split controls share non-overlapping grid layout and divider', () => {
+    assert.ok(/\.line-tool-split,\s*\.graph-tool-split\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+12px;[^}]*width:\s*44px;/.test(appCss),
+        'split controls use grid with a separate caret column and match the rail button width');
+    assert.ok(/\.tool-button\s*\{[^}]*width:\s*44px;/.test(appCss),
+        'regular rail buttons have the same 44px width as split controls');
+    assert.ok(/--rail-width:\s*56px;/.test(appCss),
+        'rail is wide enough for a symmetric 44px tool column');
+    assert.ok(/\.line-tool-split > \.tool-button \.tool-glyph,\s*\.graph-tool-split > \.tool-button \.tool-glyph\s*\{[^}]*transform:\s*translateX\(6px\);/.test(appCss),
+        'split glyphs are centered on the same axis as regular tool glyphs');
+    const caretBlock = appCss.slice(appCss.indexOf('.line-menu-caret {'), appCss.indexOf('.line-menu-caret {') + 500);
+    assert.ok(/position:\s*relative/.test(caretBlock) && !/position:\s*absolute/.test(caretBlock.split('}')[0]),
+        'caret participates in the grid flow instead of overlapping the main button');
+    assert.ok(/\.line-tool-split > \.tool-button,\s*\.graph-tool-split > \.tool-button\s*\{[^}]*border:\s*0;/.test(appCss),
+        'line and graph main buttons share split styling');
+    assert.ok(/\.line-tool-split:has\(> \.tool-button\.active\),\s*\.graph-tool-split:has\(> \.tool-button\.active\)/.test(appCss),
+        'active state highlights the whole split wrapper');
+    assert.ok(/\.line-menu-caret::before\s*\{[^}]*position:\s*absolute;[^}]*width:\s*1px;/.test(appCss),
+        'caret has a visual divider from the main button');
+});
+test('График: основная кнопка создаёт последний тип, треугольник открывает меню', () => {
+    const railStart = indexHtml.indexOf('<aside class="tool-rail"');
+    const railEnd = indexHtml.indexOf('</aside>', railStart);
+    const railHtml = indexHtml.slice(railStart, railEnd);
+    assert.ok(/id="graph-tool"[^>]*aria-label="График"/.test(railHtml), 'нет основной кнопки графика');
+    assert.ok(!/id="graph-tool"[^>]*aria-haspopup/.test(railHtml),
+        'основная кнопка графика не должна открывать меню');
+    assert.ok(/id="graph-menu-caret"[^>]*aria-haspopup="true"/.test(railHtml),
+        'треугольник #graph-menu-caret не открывает меню');
+    assert.ok(/id="graph-menu-caret"[^>]*aria-expanded="false"/.test(railHtml),
+        'нет aria-expanded у треугольника графика');
+    assert.ok(/\$\('#graph-tool'\)\.addEventListener\('click'[\s\S]{0,260}createGraphObject\(lastGraphMode\(\)\)/.test(appSource),
+        'клик по #graph-tool должен сразу создавать график последнего типа');
+    assert.ok(/\$\('#graph-menu-caret'\)\.addEventListener\('click'[\s\S]{0,260}openGraphMenu\(event\.currentTarget\)/.test(appSource),
+        'треугольник #graph-menu-caret не открывает меню типа графика');
+    const closeBlock = appSource.slice(appSource.indexOf('function closeAllPopovers('), appSource.indexOf('function toggleFlyout('));
+    assert.ok(/graph-menu-caret'\)\.setAttribute\('aria-expanded', 'false'\)/.test(closeBlock),
+        'closeAllPopovers не сбрасывает aria-expanded у треугольника графика');
 });
 
 // ---------- B. Память последнего инструмента ----------
@@ -290,37 +341,40 @@ test('setTool помнит инструменты группы и сохраня
 test('меню группы линий выбирает инструмент, а closeAllPopovers не снимает активность группы', () => {
     assert.ok(/\$\('#line-menu'\)\.addEventListener\('click'[\s\S]{0,220}setTool\(button\.dataset\.tool\)/.test(appSource),
         'клик по пункту #line-menu не вызывает setTool');
+    assert.ok(/\$\('#line-menu-caret'\)\.addEventListener\('click'[\s\S]{0,260}toggleFlyout\('line-menu'/.test(appSource),
+        'треугольник #line-menu-caret не открывает меню линий');
     const closeBlock = appSource.slice(appSource.indexOf('function closeAllPopovers('), appSource.indexOf('function toggleFlyout('));
     assert.ok(/line-menu-toggle'\)\.classList\.toggle\('active', isLineTool\(state\.tool\)\)/.test(closeBlock),
         'closeAllPopovers снимает активность кнопки линии даже когда линия выбрана');
-    assert.ok(/line-menu-toggle'\)\.setAttribute\('aria-expanded', 'false'\)/.test(closeBlock),
-        'closeAllPopovers не сбрасывает aria-expanded');
+    assert.ok(/line-menu-caret'\)\.setAttribute\('aria-expanded', 'false'\)/.test(closeBlock),
+        'closeAllPopovers не сбрасывает aria-expanded у треугольника меню');
 });
 
 // ---------- C. Иконка, активность и подписи ----------
 
-test('иконка и активность кнопки следуют за последним инструментом', () => {
+test('основная кнопка линии всегда показывает Линию, а меню и активность следуют за инструментом', () => {
     const runtime = createRuntime();
     const { state } = runtime.sandbox;
     state.lastLineTool = 'curve';
     state.tool = 'curve';
     runtime.api.updateLineToolButton();
     assert.strictEqual(runtime.toggle.dataset.lineTool, 'curve');
-    assert.ok(runtime.glyph.innerHTML.includes('M4 19C4 9 20 15 20 5'), 'иконка кривой не установлена');
-    assert.strictEqual(runtime.toggle.classList.contains('active'), true, 'кнопка не активна при выбранной кривой');
+    assert.ok(runtime.glyph.innerHTML.includes('M4.8 19.2 19.2 4.8'), 'основная кнопка должна оставаться Линией');
+    assert.strictEqual(runtime.toggle.classList.contains('active'), true, 'группа не активна при выбранной кривой');
     assert.strictEqual(runtime.choices[2].classList.contains('active'), true, 'пункт кривой не активен');
     assert.strictEqual(runtime.choices[0].classList.contains('active'), false);
-    assert.strictEqual(runtime.toggle.title, 'Кривая (J)');
-    assert.strictEqual(runtime.toggle.getAttribute('aria-label'), 'Кривая');
+    assert.strictEqual(runtime.toggle.title, 'Линия (L)');
+    assert.strictEqual(runtime.toggle.getAttribute('aria-label'), 'Линия');
+    assert.strictEqual(runtime.caret.getAttribute('aria-label'), 'Линии');
 
     state.lastLineTool = 'polyline';
     state.tool = 'select';
     runtime.api.updateLineToolButton();
     assert.strictEqual(runtime.toggle.dataset.lineTool, 'polyline');
-    assert.ok(runtime.glyph.innerHTML.includes('M3.5 18.5 8.5 7.5'), 'иконка полилинии не установлена');
+    assert.ok(runtime.glyph.innerHTML.includes('M4.8 19.2 19.2 4.8'), 'иконка основной кнопки не должна меняться на полилинию');
     assert.strictEqual(runtime.toggle.classList.contains('active'), false, 'кнопка активна при выбранном select');
     assert.strictEqual(runtime.choices[1].classList.contains('active'), true);
-    assert.strictEqual(runtime.toggle.title, 'Полилиния (P)');
+    assert.strictEqual(runtime.toggle.title, 'Линия (L)');
 });
 
 test('shortcutTitleForAction формирует подпись с клавишей и без неё', () => {

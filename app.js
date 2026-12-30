@@ -387,7 +387,10 @@ let strokeSimplifyMemo = new WeakMap(); // object -> { points, toleranceKey, sim
 // перебудова кеша й панорамування заново роздували 8× тисячі точок і
 // створювали мільйони проміжних об'єктів — саме це давало мікрофризи.
 let taperedStrokePathMemo = new WeakMap(); // points[] -> { length, width, first, last, path }
-let brushStrokePathMemo = new WeakMap(); // points[] -> { length, width, brush, path, softPath, samples }
+let brushStrokePathMemo = new WeakMap(); // points[] -> { length, width, brush, flick, path, softPath, midPath, samples }
+// Режим накладання маркера під час експорту: null — як на дошці (за темою),
+// 'source-over' — прозорий експорт, 'multiply' — білий аркуш/папір.
+let exportBlendOverride = null;
 let textLayoutMemo = new WeakMap(); // object -> { key, lines, lineWidths, ... }
 // Ревизия содержимого доски: любое изменение (правка, undo, стирання) делает
 // старые кэши предпросмотра и маршрутов коннекторов недействительными.
@@ -651,30 +654,30 @@ function whenMathLiveReady(callback) {
     });
 }
 
-// Поріг, після якого велике виділення вигідніше тримати в статичному кеші:
-// перемальовування тисяч виділених об'єктів щокадру (десятки мс) дорожче
-// за одну збірку кеша при зміні виділення.
+// Поріг, після якого зміна властивостей виділення позначає брудним весь кеш:
+// окремі прямокутники тисяч виділених об'єктів однаково злилися б у нього.
 const LARGE_SELECTION_CACHE_THRESHOLD = 64;
 
 /**
  * Режим показу виділення.
  *
  *   'overlay' — виділені об'єкти виключені з кеша і малюються щокадру поверх
- *               нього (плюс рамка й ручки). Так було завжди: невелике
- *               виділення дешево перемалювати, зате будь-яка зміна властивостей
- *               одразу потрапляє на екран.
+ *               нього (плюс рамка й ручки). Потрібен лише під час жестів, що
+ *               змінюють геометрію виділених об'єктів, і під час правки тексту.
  *
- *   'cached'  — при великому виділенні об'єкти лишаються в кеші, а зверху
- *               малюється тільки рамка. Кеш растеризується в тому самому
- *               device-масштабі, тому пікселі не змінюються, але кадр у
- *               спокої/панорамі/зумі коштує ~1 мс замість 20–46 мс.
+ *   'cached'  — у спокої виділені об'єкти лишаються в кеші на своєму місці в
+ *               z-порядку шарів, а зверху малюється тільки рамка й ручки.
+ *               Якщо виносити виділений нижній шар в overlay поверх кеша, він
+ *               тимчасово закриває верхні шари (виділена картинка «спливає»
+ *               над лініями, і перенесення картинки в інший шар не видно, доки
+ *               не зняти виділення).
  *
  * У 'cached' не переходимо під час перетягування/ресайзу/повороту й правки
  * тексту: ці операції змінюють геометрію виділених об'єктів щокадру, і кеш
  * за ними не встигає (див. selectionCacheMode у редraw).
  */
 function selectionCacheMode() {
-    if (state.selectedIds.size <= LARGE_SELECTION_CACHE_THRESHOLD) return 'overlay';
+    if (!state.selectedIds.size) return 'overlay';
     if (state.textEdit) return 'overlay';
     const kind = state.dragMode?.kind;
     // 'lasso'/'boxSelect' лише змінюють склад виділення, 'draw' створює новий
@@ -697,15 +700,37 @@ function selectionInStaticCache() {
  * Викликати можна до або після мутації: черга прямокутників лише фіксує
  * область, а растеризація відбувається пізніше, вже з новими даними.
  *
- * Виділення тут завжди більше за LARGE_SELECTION_CACHE_THRESHOLD, тому окремі
- * прямокутники все одно злилися б у весь кеш — ставимо його одразу.
+ * Для великого виділення окремі прямокутники все одно злилися б у весь кеш —
+ * ставимо його одразу. Для малого — лише межі виділених об'єктів (старі й
+ * нові, бо товщина/стиль можуть розширити силует).
  */
 function invalidateSelectionCacheRects() {
     if (!selectionInStaticCache() || !isStaticCacheValid || !staticCacheBounds) return;
-    for (const id of state.selectedIds) {
-        if (!staticCacheIds.has(id)) continue;
-        queueStaticCacheDirty(staticCacheBounds);
+    if (state.selectedIds.size > LARGE_SELECTION_CACHE_THRESHOLD) {
+        for (const id of state.selectedIds) {
+            if (!staticCacheIds.has(id)) continue;
+            queueStaticCacheDirty(staticCacheBounds);
+            return;
+        }
         return;
+    }
+    let queued = false;
+    for (const layer of state.layers) {
+        if (!layer.visible) continue;
+        for (const object of layer.objects) {
+            if (!state.selectedIds.has(object.id) || !staticCacheIds.has(object.id)) continue;
+            const stored = staticCacheObjectBounds.get(object.id);
+            const current = getStaticCacheObjectBounds(object);
+            if (stored) { queueStaticCacheDirty(stored); queued = true; }
+            if (current) { queueStaticCacheDirty(current); queued = true; }
+        }
+    }
+    if (!queued) {
+        for (const id of state.selectedIds) {
+            if (!staticCacheIds.has(id)) continue;
+            queueStaticCacheDirty(staticCacheBounds);
+            return;
+        }
     }
 }
 
@@ -1412,6 +1437,10 @@ function previewRenderObject(object, tolerance) {
     // користувача, а не шум кисті. (Перевірка дублює isNodeCurve, щоб функція
     // лишалася самодостатньою — її витягують у тести.)
     if (object.type === 'curve' && !object.brush) return object;
+    // Штрих пензля будує Bezier-сплайн по всіх точках (fitStrokeBezierSegments),
+    // тому RDP під час зуму/кешу зрізав би вузли кутів і штрих тимчасово
+    // виглядав би згладженим, а після зуму — знову як був.
+    if (object.brush) return object;
     if ((object.type !== 'stroke' && object.type !== 'curve')
         || !Array.isArray(object.points) || object.points.length <= 2) return object;
     const toleranceKey = Math.ceil(Math.log2(Math.max(1e-9, tolerance)) * 2) / 2;
@@ -2225,15 +2254,16 @@ function tileCacheConsumeDirtyRects(cache) {
     staticCacheDirtyRects = [];
     const params = cache.params;
     const touched = [];
-    const seen = new Set();
+    // Кожен dirty-прямокутник має потрапити в pendingRects УСІХ тайлів, які він
+    // перетинає: раніше спільний seen по cellKey ковтав усі прямокутники після
+    // першого на той самий тайл (переміщення групи/серія стирань лишали старі
+    // пікселі й пропускали нові). Повторний запис у touched відсікає !tile.dirty.
     for (const rect of rects) {
         const cells = tileCacheCellsForRect(rect, params);
         if (!cells) continue;
         for (let col = cells.col0; col <= cells.col1; col++) {
             for (let row = cells.row0; row <= cells.row1; row++) {
                 const cellKey = tileCacheCellKey(col, row, params, cache.scale);
-                if (seen.has(cellKey)) continue;
-                seen.add(cellKey);
                 const tile = cache.tiles.get(cellKey);
                 if (!tile) continue;
                 // Rectи живуть на тайлі доки він не перебудується: якщо синхронна
@@ -4539,7 +4569,7 @@ const state = {
     camera: { x: 0, y: 0, zoom: 1 },
     tool: 'select',
     // Последний выбранный инструмент группы линий (line / polyline / curve).
-    // Хранит кнопка #line-menu-toggle: по нему выбираются её иконка и подпись.
+    // Подсвечивается в меню #line-menu; основная кнопка #line-menu-toggle — «Линия».
     lastLineTool: 'line',
     selectMode: 'box', // 'box' (рамка) или 'lasso' (лассо)
     grid: 'cell',
@@ -4568,8 +4598,8 @@ const state = {
     // Направляющие привязки (Alt): тонкие линии между выровненными объектами.
     alignGuides: [],
     penAssist: 'none',
-    textSize: 32,
-    textHandwriting: false,
+    textSize: 26,
+    textHandwriting: true,
     textLineHeight: 1,
     textSnapLines: true,
     textLineRows: 1,
@@ -4682,12 +4712,13 @@ const TOOL_SETTINGS_KEYS = ['pen', 'line', 'shape', 'connector', 'laser', 'text'
 const TOOL_SETTINGS_COLOR_FIELDS = ['stroke', 'secondaryColor', 'fill', 'fillEnabled', 'textFill', 'textFillEnabled', 'connectorAnimationColor'];
 /**
  * Поля, які переживають повторний вхід на дошку, за інструментами.
- * Кисть (pen) зберігає всі неколірні поля (включно з lineStyle);
- * у групи ліній — лише вибраний інструмент, у тексту — лише рукописний режим.
- * Інструменти без обмеження (shape, connector, laser, emoji) зберігають усе.
+ * Кисть (pen) зберігає всі неколірні поля (включно з brushType і lineStyle);
+ * у групи ліній — вибраний інструмент і штрих (lineStyle), у тексту — лише
+ * рукописний режим. Інструменти без обмеження (shape, connector, laser, emoji)
+ * зберігають усе.
  */
 const BOARD_TOOL_SETTINGS_FIELDS = {
-    line: ['lastTool'],
+    line: ['lastTool', 'lineStyle'],
     text: ['textHandwriting']
 };
 
@@ -4732,6 +4763,20 @@ function resetToolSettingsOnBoardEntry() {
                 if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
                     defaults[field] = value;
                 }
+            }
+        }
+        if (key === 'text') {
+            // Новий текст за замовчуванням рукописний: кегль — стандарт поточної
+            // сітки (26, на «Лінійці» — 15.8), а стара дошка зі збереженим
+            // друкованим режимом лишається на друкованому кеглі 32.
+            if (defaults.textHandwriting) {
+                defaults.textSize = typeof handwritingStandardSize === 'function'
+                    ? handwritingStandardSize()
+                    : 26;
+            } else {
+                defaults.textSize = typeof TEXT_MODE_PRESETS !== 'undefined'
+                    ? TEXT_MODE_PRESETS.printed.size
+                    : 32;
             }
         }
         if (key === 'line') {
@@ -4791,7 +4836,7 @@ function syncCurrentToolSettings() {
 /**
  * Налаштування інструментів для запису в дошку (без кольорів).
  * Набір полів обмежений isBoardStoredToolField(): кисть зберігає всі
- * неколірні поля, лінія — lastTool, текст — лише textHandwriting.
+ * неколірні поля, лінія — lastTool і lineStyle, текст — лише textHandwriting.
  */
 function boardToolSettingsSnapshot() {
     syncCurrentToolSettings();
@@ -6670,24 +6715,192 @@ function updateHistoryButtons() {
 // --- БЛОК 4: ИНТЕРФЕЙС И ИНСТРУМЕНТЫ (UI) ---
 
 /**
- * Курсор над холстом: для «кисти» — мазок в цвете выбранного карандаша,
- * для остальных инструментов — стрелка мыши (тёмная на светлом холсте,
- * светлая на тёмном). В панелях интерфейса курсор остаётся системным.
+ * Курсор над холстом: для «Кисти»/«Кривої» — SVG-инструмент выбранного
+ * штриха в цвете карандаша, для «Пипетки» — пипетка, для остальных —
+ * стрелка мыши (тёмная на светлом холсте, светлая на тёмном). В панелях
+ * интерфейса курсор остаётся системным.
  */
+let colorLoupePoint = null;
+
+// Photoshop-пропорции Sampling Ring: внешний диаметр 210, по 17 px на серую
+// внешнюю и цветную внутреннюю полосы, прозрачный центр радиусом 71.
+const COLOR_RING_RADIUS = 105;
+const COLOR_RING_BAND = 17;
+const COLOR_RING_HOLE = COLOR_RING_RADIUS - COLOR_RING_BAND * 2;
+const COLOR_RING_SIZE = 224;
+const COLOR_RING_CENTER = COLOR_RING_SIZE / 2;
+const COLOR_RING_GREY = '#7f7f7f';
+
 function updateCanvasCursor() {
     if (!canvas || typeof WBCursor === 'undefined') return;
     const cursor = WBCursor.cursorFor({
         tool: state.tool,
+        brushType: state.brushType,
+        lineStyle: state.lineStyle,
         color: state.stroke,
         surface: getBoardBackground()
     });
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+    syncColorLoupe();
+}
+
+/** HEX-подпись для пипетки: #rrggbb в верхнем регистре. */
+function colorLoupeHex(value) {
+    const color = typeof WBCursor !== 'undefined' && typeof WBCursor.parseColor === 'function'
+        ? WBCursor.parseColor(value)
+        : null;
+    if (!color) return String(value || '').toUpperCase();
+    const channel = number => Math.max(0, Math.min(255, Math.round(number)))
+        .toString(16).padStart(2, '0');
+    return `#${channel(color.r)}${channel(color.g)}${channel(color.b)}`.toUpperCase();
+}
+
+/** Sampling Ring активен только для инструмента «Пипетка». */
+function colorLoupeActive() {
+    return state.tool === 'eyedropper';
+}
+
+/** HEX пикселя полотна под курсором — того самого, что возьмёт клик пипетки. */
+function sampleBoardHex(screenPoint) {
+    if (!ctx || !canvas || !screenPoint) return null;
+    const ratio = renderScale > 0 ? renderScale : 1;
+    const maxX = Math.max(0, canvas.width - 1);
+    const maxY = Math.max(0, canvas.height - 1);
+    const bx = Math.max(0, Math.min(maxX, Math.floor(screenPoint.x * ratio)));
+    const by = Math.max(0, Math.min(maxY, Math.floor(screenPoint.y * ratio)));
+    let image;
+    try {
+        image = ctx.getImageData(bx, by, 1, 1);
+    } catch (error) {
+        return null;
+    }
+    const data = image && image.data;
+    if (!data || data.length < 4) return null;
+    return colorLoupeHex(`rgb(${data[0]}, ${data[1]}, ${data[2]})`);
+}
+
+/**
+ * Малює Sampling Ring як у Photoshop: прозорий центр із піпеткою, внутрішня
+ * кольорова полоса (верхня половина — колір під курсором, нижня — поточний
+ * колір перед забором), зовнішня нейтрально-сіра полоса і тонкі темні/світлі
+ * контурні лінії, щоб кільце читалось на будь-якому фоні.
+ * Повертає HEX кольору під курсором (він же — підпис під кільцем).
+ */
+function drawColorLoupeView(view, screenPoint) {
+    if (!view || !screenPoint) return null;
+    const viewCtx = typeof view.getContext === 'function' ? view.getContext('2d') : null;
+    if (!viewCtx) return null;
+    const currentHex = colorLoupeHex(state.stroke || '#000000');
+    const sampledHex = sampleBoardHex(screenPoint) || currentHex;
+    const scale = Math.max(1, Math.round((view.width || COLOR_RING_SIZE) / COLOR_RING_SIZE));
+    const k = scale;
+    const cx = COLOR_RING_CENTER * k;
+    const cy = COLOR_RING_CENTER * k;
+    const band = COLOR_RING_BAND * k;
+    const colorRadius = (COLOR_RING_HOLE + COLOR_RING_BAND / 2) * k;
+    const greyRadius = (COLOR_RING_HOLE + COLOR_RING_BAND * 1.5) * k;
+    viewCtx.clearRect(0, 0, view.width || COLOR_RING_SIZE, view.height || COLOR_RING_SIZE);
+
+    // Внешняя нейтрально-серая полоса.
+    viewCtx.beginPath();
+    viewCtx.arc(cx, cy, greyRadius, 0, Math.PI * 2);
+    viewCtx.lineWidth = band;
+    viewCtx.strokeStyle = COLOR_RING_GREY;
+    viewCtx.stroke();
+
+    // Нижняя половина (0..PI у экрана — это низ): текущий цвет.
+    viewCtx.beginPath();
+    viewCtx.arc(cx, cy, colorRadius, 0, Math.PI);
+    viewCtx.lineWidth = band;
+    viewCtx.strokeStyle = currentHex;
+    viewCtx.stroke();
+
+    // Верхняя половина (PI..2PI — это верх): цвет под курсором.
+    viewCtx.beginPath();
+    viewCtx.arc(cx, cy, colorRadius, Math.PI, Math.PI * 2);
+    viewCtx.lineWidth = band;
+    viewCtx.strokeStyle = sampledHex;
+    viewCtx.stroke();
+
+    // Тонкие контуры: снаружи и по краю прозрачного центра.
+    const hair = (radius, style) => {
+        viewCtx.beginPath();
+        viewCtx.arc(cx, cy, radius * k, 0, Math.PI * 2);
+        viewCtx.lineWidth = 1 * k;
+        viewCtx.strokeStyle = style;
+        viewCtx.stroke();
+    };
+    hair(COLOR_RING_RADIUS + 0.5, 'rgba(0, 0, 0, .63)');
+    hair(COLOR_RING_RADIUS + 1.5, 'rgba(255, 255, 255, .63)');
+    hair(COLOR_RING_HOLE - 0.5, 'rgba(0, 0, 0, .63)');
+    hair(COLOR_RING_HOLE - 1.5, 'rgba(255, 255, 255, .63)');
+    return sampledHex;
+}
+
+/** Sampling Ring виден только у «Пипетки», пока указатель над холстом. */
+function syncColorLoupe(screenPoint) {
+    const loupe = $('#color-loupe');
+    if (!loupe) return;
+    if (screenPoint !== undefined) colorLoupePoint = screenPoint;
+    if (!colorLoupeActive() || !colorLoupePoint || state.panning || spacePanDown) {
+        if (!loupe.hidden) loupe.hidden = true;
+        return;
+    }
+    const view = $('#color-loupe-view');
+    const label = $('#color-loupe-hex');
+    const hex = drawColorLoupeView(view, colorLoupePoint);
+    if (label) label.textContent = hex || '';
+    loupe.hidden = false;
+    // Кольцо всегда центрировано на пикселе под курсором (как в Photoshop).
+    const left = Math.round(colorLoupePoint.x - COLOR_RING_CENTER);
+    const top = Math.round(colorLoupePoint.y - COLOR_RING_CENTER);
+    loupe.style.left = `${left}px`;
+    loupe.style.top = `${top}px`;
+    if (!label) return;
+    // HEX-подпись — компактно под кольцом; у нижнего/боковых краёв сцены
+    // она остаётся в пределах сцены, не сдвигая само кольцо.
+    const stageWidth = typeof stage !== 'undefined' && stage ? stage.clientWidth : 0;
+    const stageHeight = typeof stage !== 'undefined' && stage ? stage.clientHeight : 0;
+    const labelWidth = label.offsetWidth || 62;
+    const labelHeight = label.offsetHeight || 20;
+    let labelLeft = colorLoupePoint.x - labelWidth / 2;
+    if (stageWidth) labelLeft = Math.max(6, Math.min(stageWidth - labelWidth - 6, labelLeft));
+    let labelTop = colorLoupePoint.y + COLOR_RING_RADIUS + 8;
+    if (stageHeight && labelTop + labelHeight > stageHeight - 6) {
+        labelTop = colorLoupePoint.y - COLOR_RING_RADIUS - 8 - labelHeight;
+    }
+    labelTop = Math.max(6, labelTop);
+    label.style.left = `${Math.round(labelLeft - left)}px`;
+    label.style.top = `${Math.round(labelTop - top)}px`;
+}
+
+/** Обновляет позицию и цвета Sampling Ring по событию указателя (экранные координаты сцены). */
+function updateColorLoupe(event, screen) {
+    if (!canvas) return;
+    // Точку запоминаем при любом инструменте: тогда переключение на «Пипетку»
+    // с клавиатуры сразу показывает кольцо под курсором, без движения мыши.
+    const point = screen || (event ? eventScreenPoint(event) : null);
+    if (point) colorLoupePoint = point;
+    if (!colorLoupeActive() || state.panning) {
+        hideColorLoupe();
+        return;
+    }
+    if (colorLoupePoint) syncColorLoupe(colorLoupePoint);
+}
+
+function hideColorLoupe(resetPoint = false) {
+    if (resetPoint) colorLoupePoint = null;
+    const loupe = $('#color-loupe');
+    if (loupe && !loupe.hidden) loupe.hidden = true;
 }
 
 /** Устанавливает текущий инструмент и сбрасывает связанные состояния */
 function setTool(tool, preserveColor = false) {
     if (state.textEdit && tool !== state.tool) finishTextEdit(false);
     if (connectorLabelEdit && tool !== state.tool) finishConnectorLabelEdit(false);
+    // Незавершена полілінія/крива не має лишатися привидом при зміні інструмента:
+    // дороблюємо її так само, як Enter/подвійний клік.
+    if (state.polyline && tool !== state.tool) finishPolyline();
 
     const previousSettingsKey = getToolSettingsKey(state.tool);
     const nextSettingsKey = getToolSettingsKey(tool);
@@ -6719,7 +6932,9 @@ function setTool(tool, preserveColor = false) {
         } else {
             Object.assign(state, getDefaultToolSettings());
         }
-        if (preserveColor) state.stroke = preservedStroke;
+        // «Пипетка» не меняет текущий цвет: он остаётся в нижней половине
+        // Sampling Ring как цвет, который заменит забор, и возвращается кисти.
+        if (preserveColor || tool === 'eyedropper') state.stroke = preservedStroke;
         if (preserveColor) state.toolSettings[nextSettingsKey] = getCurrentToolSettings();
     }
 
@@ -6858,9 +7073,20 @@ function updateToolTitles() {
     const lastLineTool = normalizeLineTool(state.lastLineTool);
     const toggle = $('#line-menu-toggle');
     if (toggle) {
-        const label = LINE_TOOL_LABELS[lastLineTool] || 'Линия';
-        toggle.setAttribute('aria-label', t(label));
-        toggle.title = shortcutTitleForAction(label, `tool:${lastLineTool}`);
+        // Основная часть составной кнопки всегда включает «Линию»; остальные
+        // инструменты группы выбираются из меню под треугольником-уголком.
+        toggle.setAttribute('aria-label', t('Линия'));
+        toggle.title = shortcutTitleForAction('Линия', 'tool:line');
+    }
+    const caret = $('#line-menu-caret');
+    if (caret) {
+        caret.setAttribute('aria-label', t('Линии'));
+        caret.title = t('Линии');
+    }
+    const graphCaret = $('#graph-menu-caret');
+    if (graphCaret) {
+        graphCaret.setAttribute('aria-label', t('ТИП ГРАФИКА'));
+        graphCaret.title = t('ТИП ГРАФИКА');
     }
     $$('#line-menu [data-tool]').forEach(button => {
         const tool = normalizeLineTool(button.dataset.tool);
@@ -6878,7 +7104,7 @@ function updateToolTitles() {
     });
 }
 
-/** Синхронизирует кнопку группы линий: иконка/подпись последнего инструмента и активность. */
+/** Синхронизирует кнопку группы линий: основная часть — «Линия», меню — выбор группы. */
 function updateLineToolButton() {
     const tool = normalizeLineTool(state.lastLineTool);
     state.lastLineTool = tool;
@@ -6886,9 +7112,9 @@ function updateLineToolButton() {
     if (toggle) {
         toggle.dataset.lineTool = tool;
         const glyph = toggle.querySelector('.tool-glyph');
-        if (glyph && LINE_TOOL_ICONS[tool] && glyph.dataset.lineIcon !== tool) {
-            glyph.innerHTML = LINE_TOOL_ICONS[tool];
-            glyph.dataset.lineIcon = tool;
+        if (glyph && LINE_TOOL_ICONS.line && glyph.dataset.lineIcon !== 'line') {
+            glyph.innerHTML = LINE_TOOL_ICONS.line;
+            glyph.dataset.lineIcon = 'line';
         }
         toggle.classList.toggle('active', isLineTool(state.tool));
     }
@@ -6905,7 +7131,7 @@ function updateLineToolButton() {
 function getDefaultToolSettings() {
     return {
         stroke: defaultBoardInk(), secondaryColor: defaultBoardSecondary(), fill: defaultBoardInk(), fillEnabled: false, width: 3, lineStyle: 'solid',
-        textSize: 32, textHandwriting: false, textLineHeight: 1, textSnapLines: true, textLineRows: 1,
+        textSize: 26, textHandwriting: true, textLineHeight: 1, textSnapLines: true, textLineRows: 1,
         textFill: '#ffffff', textFillEnabled: false, textCorners: 'sharp', textHyphenate: false,
         brushType: 'paint', shapeSize: 80, shapeMeasure: 'radius', fixedShapeSize: false, showShapeCenter: false,
         connectorStartCap: 'none', connectorEndCap: 'arrow', connectorRoute: 'smooth', connectorLabelEnabled: false,
@@ -6958,6 +7184,7 @@ function closeAllPopovers(except = null) {
     const allPopups = [
         $('#color-palette-popover'),
         $('#line-style-popover'),
+        $('#brush-type-popover'),
         $('#connector-cap-popover'),
         $('#thickness-popover'),
         $('#line-menu'),
@@ -6975,9 +7202,14 @@ function closeAllPopovers(except = null) {
     if (except !== $('#page-menu') && $('#page-indicator')) {
         $('#page-indicator').setAttribute('aria-expanded', 'false');
     }
-    if (except !== $('#line-menu') && $('#line-menu-toggle')) {
-        $('#line-menu-toggle').classList.toggle('active', isLineTool(state.tool));
-        $('#line-menu-toggle').setAttribute('aria-expanded', 'false');
+    if (except !== $('#line-menu')) {
+        if ($('#line-menu-toggle')) {
+            $('#line-menu-toggle').classList.toggle('active', isLineTool(state.tool));
+        }
+        if ($('#line-menu-caret')) {
+            $('#line-menu-caret').classList.remove('active');
+            $('#line-menu-caret').setAttribute('aria-expanded', 'false');
+        }
     }
     if (except !== $('#shape-menu') && $('#shape-menu-toggle')) {
         $('#shape-menu-toggle').classList.remove('active');
@@ -6987,16 +7219,19 @@ function closeAllPopovers(except = null) {
         $('#emoji-menu-toggle').classList.toggle('active', state.tool === 'emoji');
         $('#emoji-menu-toggle').setAttribute('aria-expanded', 'false');
     }
-    if (except !== $('#graph-menu') && $('#graph-tool')) {
-        $('#graph-tool').classList.remove('active');
-        $('#graph-tool').setAttribute('aria-expanded', 'false');
+    if (except !== $('#graph-menu')) {
+        if ($('#graph-tool')) $('#graph-tool').classList.remove('active');
+        if ($('#graph-menu-caret')) {
+            $('#graph-menu-caret').classList.remove('active');
+            $('#graph-menu-caret').setAttribute('aria-expanded', 'false');
+        }
     }
     if (except !== $('#emoji-text-popover') && $('#text-emoji-button')) $('#text-emoji-button').classList.remove('active');
 }
 
 /** Селекторы всіх спливаючих меню/палітр, які закриває closeAllPopovers(). */
 const TOOL_POPOVER_SELECTORS = [
-    '#color-palette-popover', '#line-style-popover', '#connector-cap-popover',
+    '#color-palette-popover', '#line-style-popover', '#brush-type-popover', '#connector-cap-popover',
     '#thickness-popover', '#line-menu', '#shape-menu',
     '#emoji-menu', '#graph-menu', '#emoji-text-popover', '#page-menu'
 ];
@@ -10560,6 +10795,13 @@ function drawPolyline(points, closed = false, fill = false) {
  * є інструмент «Полілінія». Кистеві пресети не діють — товщина рівна, як у лінії.
  */
 function nodeCurveBezierSegments(points, closed = false) {
+    // Старі замкнені криві могли зберегти останню точку, що дублює першу:
+    // для замкненого контуру вона зайва й давала б петельку на шві.
+    if (closed && points.length > 2) {
+        const first = points[0];
+        const last = points[points.length - 1];
+        if (Math.hypot(first.x - last.x, first.y - last.y) < 1e-6) points = points.slice(0, -1);
+    }
     const count = points.length;
     if (count < 2) return [];
     const at = index => {
@@ -10630,6 +10872,18 @@ function drawNodeCurve(object) {
     const points = (object.points || []).filter(point => point && Number.isFinite(point.x) && Number.isFinite(point.y));
     if (points.length < 2) return;
     const closed = Boolean(object.closed);
+    const style = object.style || state.lineStyle;
+    const width = object.width || state.width;
+    if (style === 'calligraphy' || style === 'wavy') {
+        const samples = nodeCurveSamplePoints({ points, closed }, 12);
+        if (closed && object.fill && tracePolylinePath(samples, true)) ctx.fill();
+        if (style === 'calligraphy') {
+            drawCalligraphyStroke(ctx, samples, width, object.color || state.stroke, closed, false);
+        } else {
+            drawTaperedStroke(ctx, samples, width, object.color || state.stroke, closed);
+        }
+        return;
+    }
     const segments = nodeCurveBezierSegments(points, closed);
     if (!segments.length) return;
     ctx.beginPath();
@@ -10640,7 +10894,7 @@ function drawNodeCurve(object) {
     }
     if (closed) ctx.closePath();
     if (closed && object.fill) ctx.fill();
-    applyLineStyle(object.style || state.lineStyle, object.width || state.width);
+    applyLineStyle(style, width);
     ctx.stroke();
 }
 
@@ -10747,8 +11001,12 @@ function densifyLinearPoints(points) {
  * і алокував два масиви об'єктів — на 428 щільних штрихах це давало десятки
  * мілісекунд і мікрофризи під час зуму/панорами.
  */
-function buildTaperedStrokePath(points, maxWidth) {
-    const densePoints = densifyStrokePoints(points);
+function buildTaperedStrokePath(points, maxWidth, closed = false) {
+    const first = points[0];
+    const last = points[points.length - 1];
+    const closesLoop = closed && (Math.abs(first.x - last.x) > .01 || Math.abs(first.y - last.y) > .01);
+    const sourcePoints = closesLoop ? points.concat([first]) : points;
+    const densePoints = densifyStrokePoints(sourcePoints);
     const count = densePoints.length;
     if (count < 2) return null;
 
@@ -10763,7 +11021,8 @@ function buildTaperedStrokePath(points, maxWidth) {
     }
     if (totalLength === 0) return null;
 
-    const taperLength = Math.min(45, totalLength * 0.38);
+    // Замкнений контур не має кінців — без суження на шві замикання.
+    const taperLength = closed ? 0 : Math.min(45, totalLength * 0.38);
     // Одна плоска таблиця замість двох масивів {x,y}: менше алокацій і GC.
     const coords = new Float32Array(count * 4);
     for (let i = 0; i < count; i++) {
@@ -10804,21 +11063,23 @@ function buildTaperedStrokePath(points, maxWidth) {
  * штриха масив росте (змінюється довжина), а під час перетягування кінця
  * лінії змінюється остання точка — це враховано в ключі.
  */
-function taperedStrokePath(points, maxWidth) {
+function taperedStrokePath(points, maxWidth, closed = false) {
     const first = points[0];
     const last = points[points.length - 1];
     const cached = taperedStrokePathMemo.get(points);
     if (cached
         && cached.length === points.length
         && cached.width === maxWidth
+        && cached.closed === closed
         && cached.firstX === first.x && cached.firstY === first.y
         && cached.lastX === last.x && cached.lastY === last.y) {
         return cached.path;
     }
-    const path = buildTaperedStrokePath(points, maxWidth);
+    const path = buildTaperedStrokePath(points, maxWidth, closed);
     taperedStrokePathMemo.set(points, {
         length: points.length,
         width: maxWidth,
+        closed,
         firstX: first.x,
         firstY: first.y,
         lastX: last.x,
@@ -10829,9 +11090,9 @@ function taperedStrokePath(points, maxWidth) {
 }
 
 /** Отрисовка линии с изменяющейся толщиной (кисть "wavy") */
-function drawTaperedStroke(ctx, points, maxWidth = 3, color = '#000000') {
+function drawTaperedStroke(ctx, points, maxWidth = 3, color = '#000000', closed = false) {
     if (!points || points.length < 2) return;
-    const path = taperedStrokePath(points, maxWidth);
+    const path = taperedStrokePath(points, maxWidth, closed);
     if (!path) return;
     ctx.save();
     ctx.fillStyle = color;
@@ -14981,12 +15242,15 @@ function triggerFormulaChange() {
 
 /** Отрисовка объекта с учетом его поворота */
 
-if ($('#line-menu-toggle')) $('#line-menu-toggle').addEventListener('click', event => {
-    toggleFlyout('line-menu', event.currentTarget);
+if ($('#line-menu-caret')) $('#line-menu-caret').addEventListener('click', event => {
+    event.stopPropagation();
     const menu = $('#line-menu');
-    if (menu && !menu.hidden) {
+    const opening = !!(menu && menu.hidden);
+    toggleFlyout('line-menu', event.currentTarget);
+    if (menu && opening) {
         // Меню группы линий раскрывается напротив кнопки, а не от верха оболочки.
-        const rect = event.currentTarget.getBoundingClientRect();
+        const anchor = event.currentTarget.closest('.line-tool-split') || event.currentTarget;
+        const rect = anchor.getBoundingClientRect();
         const shell = $('.app-shell')?.getBoundingClientRect();
         const top = rect.top - (shell ? shell.top : 0);
         menu.style.top = `${Math.max(8, Math.round(top))}px`;
@@ -15136,10 +15400,10 @@ if ($('#toggle-inspector')) {
 
 document.addEventListener('pointerdown', event => {
     const isPopoverClick = event.target.closest(
-        '#color-palette-popover, #line-style-popover, #connector-cap-popover, #thickness-popover, #line-menu, #shape-menu, #emoji-menu, #emoji-text-popover, #page-menu, .tool-flyout'
+        '#color-palette-popover, #line-style-popover, #brush-type-popover, #connector-cap-popover, #thickness-popover, #line-menu, #shape-menu, #emoji-menu, #emoji-text-popover, #page-menu, .tool-flyout'
     );
     const isTriggerClick = event.target.closest(
-        '#line-menu-toggle, #shape-menu-toggle, #emoji-menu-toggle, #text-emoji-button, #page-indicator, .brush-glyph, #pen-color-btn, #stroke-color-btn, #fill-color-btn, #text-color-btn, #object-text-color, [data-color-target], .color-dropdown-trigger, [id*="color-btn"], [id*="line-style-trigger"], [id*="thickness-trigger"], #connector-start-cap, #connector-end-cap'
+        '#line-menu-toggle, #line-menu-caret, #shape-menu-toggle, #emoji-menu-toggle, #text-emoji-button, #page-indicator, .brush-glyph, #pen-color-btn, #stroke-color-btn, #fill-color-btn, #text-color-btn, #object-text-color, [data-color-target], .color-dropdown-trigger, [id*="color-btn"], [id*="line-style-trigger"], [id*="thickness-trigger"], #brush-type-trigger, #selection-brush-type-trigger, #connector-start-cap, #connector-end-cap'
     );
 
     if (!isPopoverClick && !isTriggerClick) {
@@ -15165,7 +15429,7 @@ const toolNames = {
 };
 
 $$('.tool-button[data-tool]:not([data-tool="pen"])').forEach(button => button.addEventListener('click', () => setTool(button.dataset.tool)));
-if ($('#stroke-color')) $('#stroke-color').addEventListener('input', event => { state.stroke = event.target.value; updateCanvasCursor(); });
+if ($('#stroke-color')) $('#stroke-color').addEventListener('input', event => { state.stroke = event.target.value; updateCanvasCursor(); syncBrushTypeMenu(); });
 if ($('#fill-color')) $('#fill-color').addEventListener('input', event => { state.fill = event.target.value; });
 if ($('#fill-enabled')) $('#fill-enabled').addEventListener('change', event => { state.fillEnabled = event.target.checked; });
 if ($('#line-width')) {
@@ -15182,7 +15446,7 @@ if ($('#text-size')) {
         commitToolSettings();
     });
 }
-if ($('#line-style')) $('#line-style').addEventListener('change', event => { state.lineStyle = event.target.value; commitToolSettings(); });
+if ($('#line-style')) $('#line-style').addEventListener('change', event => { state.lineStyle = event.target.value; commitToolSettings(); updateCanvasCursor(); });
 if ($('#shape-size')) $('#shape-size').addEventListener('input', event => { state.shapeSize = Math.max(1, Number(event.target.value) || 1); commitToolSettings(); });
 if ($('#shape-measure')) $('#shape-measure').addEventListener('change', event => { state.shapeMeasure = event.target.value; commitToolSettings(); });
 if ($('#fixed-radius')) $('#fixed-radius').addEventListener('change', event => { state.fixedShapeSize = event.target.checked; commitToolSettings(); });
@@ -17494,7 +17758,8 @@ function openGraphMenu(trigger) {
     trigger.classList.add('active');
     trigger.setAttribute('aria-expanded', 'true');
     const shell = $('.app-shell')?.getBoundingClientRect();
-    const rect = trigger.getBoundingClientRect();
+    const anchor = trigger.closest('.graph-tool-split') || trigger;
+    const rect = anchor.getBoundingClientRect();
     if (!shell) return;
     const height = menu.offsetHeight;
     const top = Math.min(
@@ -17506,6 +17771,14 @@ function openGraphMenu(trigger) {
 
 if ($('#graph-tool')) {
     $('#graph-tool').addEventListener('click', event => {
+        event.stopPropagation();
+        closeToolFlyouts();
+        createGraphObject(lastGraphMode());
+    });
+}
+
+if ($('#graph-menu-caret')) {
+    $('#graph-menu-caret').addEventListener('click', event => {
         event.stopPropagation();
         openGraphMenu(event.currentTarget);
     });
@@ -17725,6 +17998,7 @@ const BRUSH_PRESETS = {
         pressureMax: 1,
         pressureGamma: 0.8,
         taper: 0.14,
+        tipMin: 0.08,
         grain: 0,
         softness: 0,
         smoothing: 1
@@ -17736,6 +18010,7 @@ const BRUSH_PRESETS = {
         pressureMax: 1,
         pressureGamma: 1.15,
         taper: 0.05,
+        tipMin: 0.25,
         grain: 0.5,
         softness: 0,
         smoothing: 0.7
@@ -17747,9 +18022,16 @@ const BRUSH_PRESETS = {
         pressureMax: 1,
         pressureGamma: 1,
         taper: 0,
+        tipMin: 1,
         grain: 0,
         softness: 0,
-        smoothing: 0.35
+        smoothing: 0.35,
+        // Скошене перо (nib): ширина залежить від напрямку руху — смуги
+        // вздовж пера тонкі, поперек — повні; торці плоскі, без «кистей».
+        nibAngle: -Math.PI / 4,
+        // Маркер, як і в настільних редакторах, множить колір полотна:
+        // на світлій темі multiply, на темній — screen (див. brushBlendMode).
+        blend: 'marker'
     },
     soft: {
         widthScale: 1.6,
@@ -17758,6 +18040,7 @@ const BRUSH_PRESETS = {
         pressureMax: 1,
         pressureGamma: 0.7,
         taper: 0.16,
+        tipMin: 0.08,
         grain: 0,
         softness: 0.6,
         smoothing: 1.6
@@ -17784,6 +18067,91 @@ function brushTypeName(brushType) {
         soft: t('Мягкая кисть')
     };
     return names[brushType] || names.paint;
+}
+
+/** Короткие описания пресетов для меню «Тип» (ключи i18n-dict). */
+const BRUSH_MENU_SUBS = {
+    paint: 'Щільний, широкий',
+    pencil: 'Тонкий, зернистий',
+    marker: 'Широкий, рівний',
+    soft: "М'який, розмитий"
+};
+
+/** Тема інтерфейсу темна? (контур іконок меню «Тип»). */
+function uiThemeIsDark() {
+    return document.documentElement.getAttribute('data-theme') !== 'light';
+}
+
+/**
+ * Вибір пресета кисті з меню «Тип»: стан, налаштування інструмента,
+ * збереження дошки, підказка в рядку стану, панелі й курсор.
+ * Той самий шлях, що й у гарячої клавіші Shift+B.
+ */
+function applyBrushType(brushType) {
+    const next = BRUSH_PRESETS[brushType] ? brushType : 'paint';
+    state.brushType = next;
+    state.toolSettings.pen = { ...(state.toolSettings.pen || getDefaultToolSettings()), brushType: next };
+    persistToolSettings();
+    if (boardReady) scheduleBoardSave();
+    flashStatusText(t('Кисть: {brush}', { brush: brushTypeName(next) }));
+    updatePanels();
+    redraw();
+}
+
+/**
+ * Синхронізує вміст меню «Тип»: іконки-кисті з коротким следом (те саме
+ * SVG, що й курсор), назви, підписи та активний рядок. Прев'ю малюється
+ * у кольорі карандаша на фоні полотна, тож залежить від state.stroke,
+ * теми полотна й мови — тому викликається з updatePanels().
+ */
+function syncBrushTypeMenu() {
+    const popover = $('#brush-type-popover');
+    if (!popover || !window.WBCursor) return;
+    const boardDark = WBCursor.surfacePalette(getBoardBackground()).dark;
+    // Мультивыделение: подсветка — по общему значению (или ничего при смешанном,
+    // як у поповера наконечников соединителя).
+    const selectionReading = selectionCommonModeActive()
+        ? readCommonParameterValue('brushType', selectionMultiObjects())
+        : null;
+    for (const option of popover.querySelectorAll('.brush-type-option')) {
+        const type = BRUSH_PRESETS[option.dataset.brush] ? option.dataset.brush : 'paint';
+        const nameEl = option.querySelector('.bto-name');
+        const subEl = option.querySelector('.bto-sub');
+        const previewEl = option.querySelector('.bto-preview');
+        if (nameEl) nameEl.textContent = brushTypeName(type);
+        if (subEl) subEl.textContent = t(BRUSH_MENU_SUBS[type]);
+        if (previewEl) {
+            previewEl.style.background = getBoardBackground();
+            previewEl.innerHTML = WBCursor.brushMenuPreview(type, state.stroke, boardDark);
+        }
+        const active = selectionReading
+            ? (!selectionReading.mixed && selectionReading.value === type)
+            : state.brushType === type;
+        option.classList.toggle('active', active);
+        option.setAttribute('aria-checked', String(active));
+    }
+    // Іконка тригера панелі кисті — завжди зі стану; іконка спільного
+    // тригера синхронізується syncSelectionBrushTypeTriggerIcon із
+    // updateSelectionCommonToolbar().
+    const icon = $('#brush-type-trigger-icon');
+    if (icon) icon.innerHTML = WBCursor.brushMenuIcon(state.brushType, state.stroke, uiThemeIsDark());
+}
+
+/** Контрол «Тип» показується лише для інструмента «Кисть». */
+function syncBrushTypeControls() {
+    const visible = state.tool === 'pen';
+    if ($('#brush-type-item')) $('#brush-type-item').hidden = !visible;
+    if ($('#brush-type-divider')) $('#brush-type-divider').hidden = !visible;
+    if (visible) syncBrushTypeMenu();
+}
+
+/** Іконка спільного тригера «Тип» у мультивыделении (null — смешанное). */
+function syncSelectionBrushTypeTriggerIcon(value) {
+    const icon = $('#selection-brush-type-icon');
+    if (!icon || !window.WBCursor) return;
+    icon.innerHTML = value
+        ? WBCursor.brushMenuIcon(value, state.stroke, uiThemeIsDark())
+        : '<span class="bto-mixed-dash">—</span>';
 }
 
 /**
@@ -17813,8 +18181,17 @@ function brushPressure(event, world) {
     // пресета, а медленное рисование остаётся полной толщины.
     const value = 1 - Math.max(0, Math.min(1, speed / 1200)) * .65;
     const target = Math.max(preset.pressureMin, Math.min(preset.pressureMax, value));
+    // Часозалежне асиметричне EMA: фіксований коефіцієнт на точку робив
+    // фізику залежною від частоти опиту миші (на 1000 Гц тиск реагував
+    // майже миттєво, на 60 Гц — «вязко»). Альфа тепер рахується з проміжку
+    // часу: набір товщини при гальмуванні швидкий (τ = 20 мс), утончення
+    // при розгоні — плавне (τ = 50 мс); Δt обмежений зверху.
+    const dt = Math.min(50, Math.max(1, elapsed));
+    const before = previous && Number.isFinite(previous.pressure) ? previous.pressure : target;
+    const tau = target >= before ? 20 : 50;
+    const alpha = 1 - Math.exp(-dt / tau);
     const smoothed = previous && Number.isFinite(previous.pressure)
-        ? previous.pressure + (target - previous.pressure) * .45
+        ? before + (target - before) * alpha
         : target;
     state.lastBrushSample = { point: world, time: event.timeStamp, pressure: smoothed };
     return smoothed;
@@ -18018,6 +18395,153 @@ function strokeHasPressure(points) {
 }
 
 /**
+ * Швидкість відриву для динамічного хвоста (flick):
+ * стилус — за кінцевим тиском (1 − p_end), миша/палець — середня швидкість
+ * останніх ~35 мс за точками з часом t (світові px × zoom → екранні px/с).
+ * Старі штрихи без часу поводяться як раніше (flick = 1).
+ */
+function computeBrushExitFlick(points, pointerType, zoom = 1) {
+    if (!Array.isArray(points) || !points.length) return 0;
+    if (pointerType === 'pen') {
+        const last = points[points.length - 1];
+        return Math.max(0, Math.min(1, 1 - brushPointPressure(last)));
+    }
+    let lastIndex = -1;
+    for (let index = points.length - 1; index >= 0; index--) {
+        if (Number.isFinite(Number(points[index]?.t))) { lastIndex = index; break; }
+    }
+    if (lastIndex < 0) return 1;
+    const lastTimed = points[lastIndex];
+    const lastTime = Number(lastTimed.t);
+    let previous = lastTimed;
+    let firstTime = lastTime;
+    let distance = 0;
+    let samples = 0;
+    for (let index = lastIndex - 1; index >= 0; index--) {
+        const point = points[index];
+        if (!Number.isFinite(Number(point?.t))) continue;
+        distance += Math.hypot(previous.x - point.x, previous.y - point.y);
+        previous = point;
+        firstTime = Number(point.t);
+        samples++;
+        if (lastTime - firstTime >= 35) break;
+    }
+    if (!samples) return 1;
+    const elapsed = Math.max(1, lastTime - firstTime);
+    const scale = Math.max(.05, Number(zoom) || 1);
+    const speed = distance * scale / elapsed * 1000;
+    return Math.max(0, Math.min(1, (speed - 150) / 750));
+}
+
+/**
+ * Дуглас — Пекер з урахуванням тиску: похибка точки — відстань до хорди плюс
+ * стрибок тиску відносно лінійної інтерполяції між кінцями, помножений на
+ * ширину штриха × 0.6. Точки з різким перепадом натиску не зникають навіть на
+ * прямій геометрії.
+ */
+function simplifyStrokePointsPressureAware(points, tolerance, baseWidth) {
+    if (!Array.isArray(points) || points.length < 3) return Array.isArray(points) ? points.slice() : [];
+    const pressureScale = Math.max(.5, Number(baseWidth) || 1) * .6;
+    const simplify = list => {
+        if (list.length < 3) return list.slice();
+        const first = list[0];
+        const last = list[list.length - 1];
+        const dx = last.x - first.x;
+        const dy = last.y - first.y;
+        const chord = Math.hypot(dx, dy);
+        const firstP = brushPointPressure(first);
+        const lastP = brushPointPressure(last);
+        let maxError = -1;
+        let splitIndex = 0;
+        for (let index = 1; index < list.length - 1; index++) {
+            const point = list[index];
+            const distance = chord < .0001
+                ? Math.hypot(point.x - first.x, point.y - first.y)
+                : Math.abs((point.x - first.x) * dy - (point.y - first.y) * dx) / chord;
+            let expectedP = firstP;
+            if (chord >= .0001) {
+                const t = Math.max(0, Math.min(1,
+                    ((point.x - first.x) * dx + (point.y - first.y) * dy) / (chord * chord)));
+                expectedP = firstP + (lastP - firstP) * t;
+            }
+            const error = distance + Math.abs(brushPointPressure(point) - expectedP) * pressureScale;
+            if (error > maxError) {
+                maxError = error;
+                splitIndex = index;
+            }
+        }
+        if (maxError <= tolerance) return [first, last];
+        const left = simplify(list.slice(0, splitIndex + 1));
+        const right = simplify(list.slice(splitIndex));
+        return left.slice(0, -1).concat(right);
+    };
+    return simplify(points);
+}
+
+/**
+ * Пост-корекція штриха на коміті (після відпускання пера):
+ * 1) гаусове згладжування [0.25, 0.5, 0.25] по x, y, p — 1–2 проходи,
+ *    сила k = clamp(smoothing × 0.45, 0.15, 0.85), кінці фіксовані;
+ * 2) RDP з допуском, що враховує стрибок тиску:
+ *    err = perpDist + |Δp| × baseWidth × 0.6.
+ * Прибирає тремтіння миші й «сходинки» тиску без затримки під час малювання.
+ */
+function postCorrectBrushStroke(points, brushType, width, tolerance = .45) {
+    if (!Array.isArray(points) || points.length < 3) return points;
+    const preset = brushPresetSettings(brushType);
+    const smoothing = Math.max(0, Number(preset.smoothing) || 0);
+    const strength = Math.max(.15, Math.min(.85, smoothing * .45));
+    const passes = smoothing >= 1 ? 2 : 1;
+    let current = points.map(point => ({ ...point }));
+    for (let pass = 0; pass < passes; pass++) {
+        const next = current.map(point => ({ ...point }));
+        for (let index = 1; index < current.length - 1; index++) {
+            const previous = current[index - 1];
+            const point = current[index];
+            const following = current[index + 1];
+            next[index].x = point.x + ((previous.x + 2 * point.x + following.x) / 4 - point.x) * strength;
+            next[index].y = point.y + ((previous.y + 2 * point.y + following.y) / 4 - point.y) * strength;
+            if (Number.isFinite(Number(point.p))) {
+                const pointP = brushPointPressure(point);
+                const kernelP = (brushPointPressure(previous) + 2 * pointP + brushPointPressure(following)) / 4;
+                next[index].p = pointP + (kernelP - pointP) * strength;
+            }
+        }
+        current = next;
+    }
+    const baseWidth = Math.max(.5, (Number(width) || 1) * Math.max(.1, Number(preset.widthScale) || 1));
+    const simplified = simplifyStrokePointsPressureAware(
+        current,
+        Math.max(.05, Number(tolerance) || .45),
+        baseWidth
+    );
+    // Округлення до 0.01 — як в appendStrokePoint: JSON не роздувається.
+    return simplified.map(point => {
+        const rounded = {
+            x: Math.round(point.x * 100) / 100,
+            y: Math.round(point.y * 100) / 100
+        };
+        if (Number.isFinite(Number(point.p))) {
+            rounded.p = Math.round(Math.max(.05, Math.min(1, Number(point.p))) * 100) / 100;
+        }
+        if (Number.isFinite(Number(point.t))) rounded.t = point.t;
+        return rounded;
+    });
+}
+
+/**
+ * Режим накладання для пресета: маркер множить колір полотна — на світлій
+ * темі multiply, на темній screen (як highlight у настільних редакторах).
+ * Прозорий експорт іде source-over, білий аркуш — multiply.
+ */
+function brushBlendMode(preset) {
+    if (!preset || preset.blend !== 'marker') return null;
+    if (exportBlendOverride === 'source-over') return null;
+    if (exportBlendOverride) return exportBlendOverride;
+    return boardThemeName() === 'dark' ? 'screen' : 'multiply';
+}
+
+/**
  * Контур штриха с переменной толщиной (по давлению) и сужением на концах.
  * Возвращает Path2D — результат кэшируется по массиву точек.
  */
@@ -18035,23 +18559,36 @@ function buildBrushStrokePath(samples, maxWidth, preset) {
     if (totalLength <= 1e-6) return null;
 
     const taperFraction = Math.max(0, Math.min(.5, Number(preset.taper) || 0));
-    const taperLength = taperFraction > 0 ? taperFraction * totalLength : 0;
     const baseWidth = Math.max(.5, Number(maxWidth) || 1);
+    const tipMinRaw = Number(preset.tipMin);
+    const tipMin = Number.isFinite(tipMinRaw) ? Math.max(0, Math.min(1, tipMinRaw)) : 1;
+    const flickRaw = Number(preset.flick);
+    const flick = Number.isFinite(flickRaw) ? Math.max(0, Math.min(1, flickRaw)) : 1;
+    // Суження прив'язане до ширини, а не до довжини штриха: на довгих мазках
+    // тейпер більше не розтягується в «мотузку». Вхід — короткий і щільний
+    // (до 1.5 ширин, 20% довжини), вихід — довший «хвіст» (до 4.5 ширин,
+    // 35% довжини) — як жива кисть при відриванні. Довжина хвоста залежить
+    // від швидкості відриву (flick): повільна зупинка — охайний короткий
+    // торець, швидкий мах — довгий гострий хвіст.
+    const entryLen = taperFraction > 0 ? Math.min(taperFraction * totalLength, baseWidth * 1.5) : 0;
+    const baseExitLen = taperFraction > 0 ? Math.min(taperFraction * totalLength * 2.5, baseWidth * 4.5) : 0;
+    const exitLen = baseExitLen * (.2 + .8 * flick);
+    // Скошене перо (nibAngle): половина ширини залежить від напрямку дотику.
+    const nibAngle = Number.isFinite(Number(preset.nibAngle)) ? Number(preset.nibAngle) : null;
     const coords = new Float32Array(samples.length * 4);
     const radii = new Float32Array(samples.length);
     for (let index = 0; index < samples.length; index++) {
         const current = samples[index];
         let factor = brushPressureFactor(current, preset);
-        if (taperLength > 0) {
+        if (entryLen > 0 || exitLen > 0) {
             const fromStart = lengths[index];
             const fromEnd = totalLength - fromStart;
             let edge = 1;
-            if (fromStart < taperLength) edge = Math.min(edge, fromStart / taperLength);
-            else if (fromEnd < taperLength) edge = Math.min(edge, fromEnd / taperLength);
-            factor *= Math.sin(Math.max(0, Math.min(1, edge)) * Math.PI / 2) * .65 + .35;
+            if (entryLen > 0 && fromStart < entryLen) edge = Math.min(edge, fromStart / entryLen);
+            if (exitLen > 0 && fromEnd < exitLen) edge = Math.min(edge, fromEnd / exitLen);
+            const envelope = Math.sin(Math.max(0, Math.min(1, edge)) * Math.PI / 2);
+            factor *= tipMin + (1 - tipMin) * envelope;
         }
-        const radius = Math.max(.25, (baseWidth * factor) / 2);
-        radii[index] = radius;
         const previous = samples[Math.max(0, index - 1)];
         const next = samples[Math.min(samples.length - 1, index + 1)];
         let dx = next.x - previous.x;
@@ -18059,6 +18596,12 @@ function buildBrushStrokePath(samples, maxWidth, preset) {
         const length = Math.hypot(dx, dy) || 1;
         dx /= length;
         dy /= length;
+        let radius = Math.max(.25, (baseWidth * factor) / 2);
+        if (nibAngle !== null) {
+            const theta = Math.atan2(dy, dx);
+            radius *= .35 + .65 * Math.abs(Math.sin(theta - nibAngle));
+        }
+        radii[index] = radius;
         coords[index * 4] = current.x - dy * radius;
         coords[index * 4 + 1] = current.y + dx * radius;
         coords[index * 4 + 2] = current.x + dy * radius;
@@ -18070,40 +18613,48 @@ function buildBrushStrokePath(samples, maxWidth, preset) {
     for (let index = samples.length - 1; index >= 0; index--) path.lineTo(coords[index * 4 + 2], coords[index * 4 + 3]);
     path.closePath();
     // Круглые «кисти» на концах: сплошной штрих с давлением выглядит мягче,
-    // ровно как старый штрих с круглыми наконечниками.
+    // ровно как старый штрих с круглыми наконечниками. Дуги обходяться в
+    // напрямку, зворотному до контуру ленты: при nonzero-заповненні встречний
+    // обхід витягав би «дірку» на перекриттям (біла вилазка на початку мазка).
+    // Скошене перо (маркер) лишає торці плоскими — як у справжнього маркера.
     const firstRadius = radii[0];
     const lastRadius = radii[radii.length - 1];
-    if (firstRadius > .6) {
+    if (nibAngle === null && firstRadius > .6) {
         path.moveTo(samples[0].x + firstRadius, samples[0].y);
-        path.arc(samples[0].x, samples[0].y, firstRadius, 0, Math.PI * 2);
+        path.arc(samples[0].x, samples[0].y, firstRadius, 0, Math.PI * 2, true);
     }
-    if (lastRadius > .6) {
+    if (nibAngle === null && lastRadius > .6) {
         const last = samples[samples.length - 1];
         path.moveTo(last.x + lastRadius, last.y);
-        path.arc(last.x, last.y, lastRadius, 0, Math.PI * 2);
+        path.arc(last.x, last.y, lastRadius, 0, Math.PI * 2, true);
     }
     return path;
 }
 
 /** Кэш путей кисти: points[] → { path, softPath, samples }. */
-function brushStrokePaths(points, maxWidth, brushType) {
+function brushStrokePaths(points, maxWidth, brushType, flick = null) {
     if (!points || points.length < 2) return null;
     const first = points[0];
     const last = points[points.length - 1];
+    const resolvedFlick = flick === null || flick === undefined
+        ? computeBrushExitFlick(points, 'mouse', 1)
+        : Math.max(0, Math.min(1, Number(flick) || 0));
     const cached = brushStrokePathMemo.get(points);
     if (cached
         && cached.length === points.length
         && cached.width === maxWidth
         && cached.brush === brushType
+        && cached.flick === resolvedFlick
         && cached.firstX === first.x && cached.firstY === first.y
         && cached.lastX === last.x && cached.lastY === last.y) {
         return cached;
     }
-    const preset = brushPresetSettings(brushType);
+    const preset = { ...brushPresetSettings(brushType), flick: resolvedFlick };
     const segments = strokeBezierSegments(points);
     const samples = brushSegmentSamples(segments);
     const path = buildBrushStrokePath(samples, maxWidth, preset);
     let softPath = null;
+    let midPath = null;
     if (preset.softness > 0 && path) {
         softPath = buildBrushStrokePath(samples, maxWidth * (1 + preset.softness), {
             ...preset,
@@ -18111,8 +18662,14 @@ function brushStrokePaths(points, maxWidth, brushType) {
             pressureMax: preset.pressureMax,
             taper: preset.taper
         });
+        midPath = buildBrushStrokePath(samples, maxWidth * (1 + preset.softness * .42), {
+            ...preset,
+            pressureMin: preset.pressureMin * .9,
+            pressureMax: preset.pressureMax,
+            taper: preset.taper
+        });
     }
-    const entry = { length: points.length, width: maxWidth, brush: brushType, firstX: first.x, firstY: first.y, lastX: last.x, lastY: last.y, path, softPath, samples };
+    const entry = { length: points.length, width: maxWidth, brush: brushType, flick: resolvedFlick, firstX: first.x, firstY: first.y, lastX: last.x, lastY: last.y, path, softPath, midPath, samples };
     brushStrokePathMemo.set(points, entry);
     return entry;
 }
@@ -18124,8 +18681,59 @@ function brushGrainOffset(index) {
 }
 
 /**
+ * Зернистий патерн олівця: детермінований шум в альфа-каналі, тонований
+ * під колір штриха. На відміну від пунктирного штриха кольором фону патерн
+ * «їсть» лише власний мазок — не прогризає нижні об'єкти, сітку й не ламається
+ * на експорті з прозорим фоном. Кешується за (колір, глибина зерна).
+ */
+const brushGrainPatternCache = new Map();
+function brushGrainPattern(color, grain) {
+    const depth = Math.max(0, Math.min(1, Number(grain) || 0)) * 1.6;
+    if (depth <= 0) return null;
+    const key = color + '|' + depth.toFixed(2);
+    const cached = brushGrainPatternCache.get(key);
+    if (cached !== undefined) return cached;
+    let pattern = null;
+    const match = /^#([0-9a-f]{6})$/i.exec(String(color || ''));
+    if (typeof document !== 'undefined' && document.createElement && match) {
+        const size = 128;
+        const cnv = document.createElement('canvas');
+        cnv.width = size;
+        cnv.height = size;
+        const cnvCtx = cnv.getContext('2d');
+        const img = cnvCtx.createImageData(size, size);
+        const r = parseInt(match[1].slice(0, 2), 16);
+        const g = parseInt(match[1].slice(2, 4), 16);
+        const b = parseInt(match[1].slice(4, 6), 16);
+        for (let index = 0; index < size * size; index++) {
+            // 35% «паперових» пікселів зі зниженою альфою, решта — майже
+            // суцільні; глибина «дірок» масштабується grain пресета.
+            const noise = (brushGrainOffset(index + 1) + 1) / 2;
+            const base = noise < .35
+                ? .08 + .3 * (noise / .35)
+                : .78 + .22 * ((noise - .35) / .65);
+            const alpha = 1 - depth * (1 - base);
+            const o = index * 4;
+            img.data[o] = r;
+            img.data[o + 1] = g;
+            img.data[o + 2] = b;
+            img.data[o + 3] = Math.max(0, Math.min(255, Math.round(alpha * 255)));
+        }
+        cnvCtx.putImageData(img, 0, 0);
+        pattern = cnvCtx.createPattern(cnv, 'repeat');
+    }
+    if (brushGrainPatternCache.size > 64) brushGrainPatternCache.clear();
+    brushGrainPatternCache.set(key, pattern);
+    return pattern;
+}
+
+/**
  * Отрисовка штриха кистью: переменная толщина по давлению, реальные
  * пресеты (мазок/карандаш/маркер/мягкая кисть).
+ *
+ * М'якість — три концентричні проходи (ореол/півтінь/ядро) замість
+ * ctx.filter blur: blur повільний у Skia і роздувається разом із зумом.
+ * Зерно олівця — патерн шуму в альфа-каналі замість суцільного кольору.
  */
 function drawVariableBrushStroke(ctx, object) {
     const points = object?.points || [];
@@ -18133,41 +18741,44 @@ function drawVariableBrushStroke(ctx, object) {
     const color = object.color || state.stroke || '#000000';
     const width = Math.max(.5, Number(object.width) || Number(state.width) || 3);
     const preset = brushPresetSettings(object.brush);
+    const grainPattern = preset.grain > 0 ? brushGrainPattern(color, preset.grain) : null;
+    const blendMode = brushBlendMode(preset);
+    // Швидкість відриву: у збереженому штриху вже зафіксована (object.flick),
+    // у живого чернеткового штриха рахується щокадру — хвіст «дихає» разом з рухом.
+    let flick = Number(object.flick);
+    if (!Number.isFinite(flick)) {
+        const zoom = (state.camera && state.camera.zoom) || 1;
+        flick = computeBrushExitFlick(points, object.pointerType || 'mouse', zoom);
+    }
+    flick = Math.max(0, Math.min(1, flick));
     if (points.length === 1) {
         ctx.save();
+        if (blendMode) ctx.globalCompositeOperation = blendMode;
         ctx.globalAlpha = preset.opacity;
-        ctx.fillStyle = color;
+        ctx.fillStyle = grainPattern || color;
         ctx.beginPath();
         ctx.arc(points[0].x, points[0].y, Math.max(.5, width * preset.widthScale / 2), 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
         return;
     }
-    const entry = brushStrokePaths(points, width, object.brush);
+    const entry = brushStrokePaths(points, width * preset.widthScale, object.brush, flick);
     if (!entry?.path) return;
     ctx.save();
-    ctx.globalAlpha = preset.opacity;
-    ctx.fillStyle = color;
+    if (blendMode) ctx.globalCompositeOperation = blendMode;
+    ctx.fillStyle = grainPattern || color;
     if (entry.softPath) {
-        ctx.globalAlpha = preset.opacity * .45;
+        ctx.globalAlpha = preset.opacity * .2;
         ctx.fill(entry.softPath);
+        if (entry.midPath) {
+            ctx.globalAlpha = preset.opacity * .35;
+            ctx.fill(entry.midPath);
+        }
+        ctx.globalAlpha = preset.opacity * .85;
+    } else {
         ctx.globalAlpha = preset.opacity;
     }
     ctx.fill(entry.path);
-    // Зерно карандаша: редкие светлые точки поверх мазка.
-    if (preset.grain > 0 && entry.samples?.length) {
-        const radius = Math.max(.4, width * preset.widthScale * .12);
-        ctx.fillStyle = '#FFFFFF';
-        const stride = Math.max(1, Math.round(entry.samples.length / 120));
-        for (let index = 0; index < entry.samples.length; index += stride) {
-            const sample = entry.samples[index];
-            const offset = brushGrainOffset(index) * radius * 1.6;
-            ctx.globalAlpha = preset.opacity * preset.grain * .5;
-            ctx.beginPath();
-            ctx.arc(sample.x + offset, sample.y - offset, radius, 0, Math.PI * 2);
-            ctx.fill();
-        }
-    }
     ctx.restore();
 }
 
@@ -18768,6 +19379,62 @@ function measureRichLine(line, object, metrics) {
 }
 
 /**
+ * Межі видимих чорнил рядка відносно початку набору (advance-якір):
+ *   minX, maxX — крайні точки гліфів/картинок (можуть бути за межами [0, width]);
+ *   width — advance-ширина; inkWidth — ширина самих чорнил (maxX - minX).
+ * У рукописного шрифту actualBoundingBoxLeft/Right суттєво виходять за advance,
+ * тому рамка, перенос і вирівнювання мають рахуватися саме за чорнилами.
+ */
+function measureRichLineInk(line, object, metrics) {
+    const cell = metrics || textEmojiMetrics(object);
+    const segments = richTextSegments(line);
+    let cursor = 0;
+    let minX = 0;
+    let maxX = 0;
+    let hasInk = false;
+    let savedAlign;
+    let alignChanged = false;
+    if (ctx && ctx.textAlign !== 'left') {
+        savedAlign = ctx.textAlign;
+        ctx.textAlign = 'left';
+        alignChanged = true;
+    }
+    for (const segment of segments) {
+        if (segment.emoji) {
+            const advance = Number(cell.advance) || 0;
+            const left = cursor + (advance - cell.side) / 2;
+            const right = cursor + (advance + cell.side) / 2;
+            minX = hasInk ? Math.min(minX, left) : left;
+            maxX = hasInk ? Math.max(maxX, right) : right;
+            hasInk = true;
+            cursor += advance;
+        } else {
+            const measured = ctx.measureText(segment.text);
+            const advance = Number(measured.width) || 0;
+            const inkLeft = Number.isFinite(measured.actualBoundingBoxLeft)
+                ? measured.actualBoundingBoxLeft
+                : 0;
+            const inkRight = Number.isFinite(measured.actualBoundingBoxRight)
+                ? measured.actualBoundingBoxRight
+                : advance;
+            const left = cursor - inkLeft;
+            const right = cursor + inkRight;
+            minX = hasInk ? Math.min(minX, left) : left;
+            maxX = hasInk ? Math.max(maxX, right) : right;
+            hasInk = true;
+            cursor += advance;
+        }
+    }
+    if (alignChanged) ctx.textAlign = savedAlign;
+    return {
+        width: cursor,
+        minX: hasInk ? minX : 0,
+        maxX: hasInk ? maxX : 0,
+        inkWidth: hasInk ? Math.max(0, maxX - minX) : 0
+    };
+}
+
+/**
  * Рисует строку текста, подменяя эмодзи на Apple-картинки.
  * `x` — якорь по горизонтали с учётом выравнивания object.align,
  * `y` — верх em-квадрата строки (як у fillText с textBaseline = 'top').
@@ -18775,8 +19442,19 @@ function measureRichLine(line, object, metrics) {
 function drawRichTextLine(line, x, y, object, metrics) {
     const cell = metrics || textEmojiMetrics(object);
     const align = object.align || 'left';
-    const width = measureRichLine(line, object, cell);
-    let cursor = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
+    const box = typeof measureRichLineInk === 'function'
+        ? measureRichLineInk(line, object, cell)
+        : (() => {
+            const width = measureRichLine(line, object, cell);
+            return { width, minX: 0, maxX: width, inkWidth: width };
+        })();
+    // Вирівнюємо по видимих чорнилах, а не по advance: тоді ліві/праві виступи
+    // рукописних гліфів лишаються всередині рамки блока.
+    let cursor = align === 'center'
+        ? x - (box.minX + box.maxX) / 2
+        : align === 'right'
+            ? x - box.maxX
+            : x - box.minX;
     // Привязываем картинку к базовой линии шрифта, иначе эмодзи «проваливается» вниз.
     const imageTop = y + textBaselineOffset(object) - cell.side * TEXT_EMOJI_BASELINE_RATIO;
 
@@ -18966,13 +19644,16 @@ function splitWordForWidth(word, available, object, cell) {
     if (!(available > 0)) return null;
     const language = hyphenLanguage(word);
     const characters = [...String(word)];
+    const inkWidthOf = text => (typeof measureRichLineInk === 'function'
+        ? measureRichLineInk(text, object, cell).inkWidth
+        : measureRichLine(text, object, cell));
     const attempt = (candidates) => {
         for (let index = candidates.length - 1; index >= 0; index--) {
             const position = candidates[index];
             const tail = characters.slice(position).join('');
             if (tail.length < 2) continue;
             const head = characters.slice(0, position).join('') + '-';
-            if (measureRichLine(head, object, cell) <= available) return { head, tail };
+            if (inkWidthOf(head) <= available) return { head, tail };
         }
         return null;
     };
@@ -18995,7 +19676,11 @@ function wrapTextLines(object) {
     // ctx.font: інакше перенос рахувався б «чужим» кеглем.
     ctx.save();
     ctx.font = textCssFont(object, object.size);
-    const fits = text => measureRichLine(text, object, cell) <= maxWidth;
+    ctx.textAlign = 'left';
+    const inkWidthOf = text => (typeof measureRichLineInk === 'function'
+        ? measureRichLineInk(text, object, cell).inkWidth
+        : measureRichLine(text, object, cell));
+    const fits = text => inkWidthOf(text) <= maxWidth;
 
     for (const paragraph of String(object.text || '').split('\n')) {
         if (!paragraph) { result.push(''); continue; }
@@ -19011,7 +19696,9 @@ function wrapTextLines(object) {
 
             if (hyphenate) {
                 // Пробуємо залишити на поточному рядку хоча б частину слова.
-                const used = line ? measureRichLine(line + ' ', object, cell) : 0;
+                const used = line
+                    ? Math.max(measureRichLine(line + ' ', object, cell), inkWidthOf(line + ' '))
+                    : 0;
                 const split = splitWordForWidth(word, maxWidth - used, object, cell);
                 if (split) {
                     result.push((line ? line + ' ' : '') + split.head);
@@ -19078,13 +19765,24 @@ function textLayout(object) {
     const topPad = textTopPadding(object);
     const baselineOffset = textBaselineOffset(object);
     const lineWidths = [];
+    const lineInkBoxes = [];
     const lineEmoji = [];
     const lineInk = [];
 
     ctx.save();
     ctx.font = textCssFont(object, object.size);
+    ctx.textAlign = 'left';
     for (const line of lines) {
-        lineWidths.push(line ? measureRichLine(line, object, cell) : 0);
+        const box = line
+            ? (typeof measureRichLineInk === 'function'
+                ? measureRichLineInk(line, object, cell)
+                : (() => {
+                    const width = measureRichLine(line, object, cell);
+                    return { width, minX: 0, maxX: width, inkWidth: width };
+                })())
+            : { width: 0, minX: 0, maxX: 0, inkWidth: 0 };
+        lineInkBoxes.push(box);
+        lineWidths.push(line ? box.width : 0);
         const hasEmoji = line ? richTextSegments(line).some(segment => segment.emoji) : false;
         lineEmoji.push(hasEmoji);
         // Реальні чорнила рядка відносно базової лінії: саме вони, а не повний
@@ -19125,6 +19823,7 @@ function textLayout(object) {
         key,
         lines,
         lineWidths,
+        lineInkBoxes,
         lineEmoji,
         lineInk,
         cell,
@@ -19151,13 +19850,17 @@ function invalidateTextLayoutCache() {
 function textMinimumWidth(object) {
     if (!object || object.type !== 'text') return 40;
     const cell = textEmojiMetrics(object);
+    const inkWidthOf = value => (typeof measureRichLineInk === 'function'
+        ? measureRichLineInk(value, object, cell).inkWidth
+        : measureRichLine(value, object, cell));
     let widest = 0;
     ctx.save();
     ctx.font = textCssFont(object, object.size);
+    ctx.textAlign = 'left';
     for (const paragraph of String(object.text || '').split('\n')) {
         for (const word of paragraph.split(' ')) {
             if (!word) continue;
-            widest = Math.max(widest, measureRichLine(word, object, cell));
+            widest = Math.max(widest, inkWidthOf(word));
         }
     }
     ctx.restore();
@@ -19186,12 +19889,16 @@ function textAutoWidth(object) {
 function naturalTextWidth(object) {
     if (!object || object.type !== 'text') return 0;
     const cell = textEmojiMetrics(object);
+    const inkWidthOf = value => (typeof measureRichLineInk === 'function'
+        ? measureRichLineInk(value, object, cell).inkWidth
+        : measureRichLine(value, object, cell));
     let widest = 0;
     ctx.save();
     ctx.font = textCssFont(object, object.size);
+    ctx.textAlign = 'left';
     for (const paragraph of String(object.text || '').split('\n')) {
         if (!paragraph) continue;
-        widest = Math.max(widest, measureRichLine(paragraph, object, cell));
+        widest = Math.max(widest, inkWidthOf(paragraph));
     }
     ctx.restore();
     return widest;
@@ -19260,18 +19967,21 @@ function fitTextObjectWidth(object) {
     if (!object || object.type !== 'text') return false;
     const current = Math.max(1, Number(object.width) || 240);
     const layout = textLayout(object);
-    const widest = layout.lineWidths.reduce((max, width) => Math.max(max, width), 0);
+    const boxes = layout.lineInkBoxes;
+    const widest = boxes && boxes.length === layout.lineWidths.length
+        ? boxes.reduce((max, box) => Math.max(max, box ? box.inkWidth || 0 : 0), 0)
+        : layout.lineWidths.reduce((max, width) => Math.max(max, width), 0);
     if (!Number.isFinite(widest) || widest <= 0.5) return false;
     // Після ручного ресайзу (height > 0) ширину не піджимаємо: користувач
     // сам обрав, де має переноситися текст. Розширюємо лише тоді, коли
     // слово фізично не влізає.
     const autoWidth = textAutoWidth(object);
-    // Невеликий запас на антиаліасинг і виступи гліфів за advance-width.
+    // Невеликий запас на антиаліасинг; самі виступи гліфів уже в widest.
     const pad = Math.max(1, textRenderSize(object) * 0.06);
     const next = autoWidth
         ? Math.ceil(widest + pad)
         : widest > current + 0.5
-            ? Math.ceil(widest)
+            ? Math.ceil(widest + pad)
             : current;
     if (Math.abs(next - current) < 0.5) return false;
     // Рамка змінюється, а текст лишається на місці: якір вирівнювання зберігається.
@@ -19301,7 +20011,7 @@ function fitDefaultTextObjectsImpl() {
             }
             const defaultBox = Number(object.height) <= 0
                 && Math.abs((Number(object.width) || 240) - 240) <= 0.5;
-            if (defaultBox) {
+            if (defaultBox || textAutoWidth(object)) {
                 if (fitTextObjectWidth(object)) changed = true;
             } else if (clampTextObjectWidth(object)) {
                 changed = true;
@@ -19585,23 +20295,40 @@ function drawObjectContent(object) {
     if (isNodeCurve(object)) {
         drawNodeCurve(object);
     } else if (object.type === 'stroke' || object.type === 'curve') {
+        // Пресет кисти впливає на будь-який спосіб штриха: ширина, щільність,
+        // зернистість і м'якість краю (рішення користувача: пунктир і тире
+        // доступні всім пресетам і «намальовані» під кожен вид кисти).
+        const brushPreset = object.brush ? brushPresetSettings(object.brush) : null;
+        // Середня ширина пресета: у скошеного пера (маркер) суцільний штрих
+        // в середньому вужчий за повну ширину (nib залежить від напрямку,
+        // середнє |sin| = 2/π), тож пунктир/крапки/старі штрихи тримають
+        // той самий «середній» розмір і не виглядають товщими за суцільні.
+        const nibAvg = brushPreset && Number.isFinite(Number(brushPreset.nibAngle))
+            ? .35 + .65 * (2 / Math.PI)
+            : 1;
+        const presetWidth = lineWidth * (brushPreset ? brushPreset.widthScale : 1) * nibAvg;
         if (lineStyle === 'calligraphy') {
-            drawCalligraphyStroke(ctx, points, lineWidth, lineColor);
+            if (brushPreset) ctx.globalAlpha *= brushPreset.opacity;
+            drawCalligraphyStroke(ctx, points, presetWidth, lineColor);
         } else if (lineStyle === 'wavy') {
-            drawTaperedStroke(ctx, points, lineWidth, lineColor);
+            if (brushPreset) ctx.globalAlpha *= brushPreset.opacity;
+            drawTaperedStroke(ctx, points, presetWidth, lineColor);
         } else if (object.type === 'stroke' && object.brush && lineStyle === 'solid' && strokeHasPressure(points)) {
             // Настоящая кисть: переменная толщина по давлению + пресет.
-            // Только для сплошного штриха: волна, каллиграфия и пунктирные
-            // стили рисуются ровно как раньше. Штрихи без данных о давлении
-            // (старые доски) тоже остаются на старом рендере.
+            // Сплошной штрих із даними про тиск; решта стилів і старі штрихи
+            // без тиску малюються нижче — уже з урахуванням пресета.
             drawVariableBrushStroke(ctx, object);
         } else {
             if (points.length === 1) {
                 ctx.beginPath();
-                ctx.fillStyle = object.color || state.stroke;
-                ctx.arc(points[0].x, points[0].y, Math.max(1, (object.width || state.width) / 2), 0, Math.PI * 2);
+                const dotColor = object.color || state.stroke;
+                ctx.fillStyle = (brushPreset && brushPreset.grain > 0)
+                    ? (brushGrainPattern(dotColor, brushPreset.grain) || dotColor)
+                    : dotColor;
+                if (brushPreset) ctx.globalAlpha *= brushPreset.opacity;
+                ctx.arc(points[0].x, points[0].y, Math.max(1, presetWidth / 2), 0, Math.PI * 2);
                 ctx.fill();
-        } else if (points.length > 1) {
+            } else if (points.length > 1) {
             // Catmull-Rom сплайн → cubic Bezier.
             // Плавная кривая даже при малом числе точек: восстанавливает «скругления»,
             // которые потерялись после прореживания.
@@ -19622,8 +20349,39 @@ function drawObjectContent(object) {
                     ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
                 }
             }
-            applyLineStyle(object.style || state.lineStyle, object.width || state.width);
-            ctx.stroke();
+            // Товщина фіксована (ширина пресета): пунктир/крапки не «дихають»
+            // від швидкості — так передбачуваніше (як у векторних дошках).
+            // Реакція на тиск лишається лише в суцільному штриху з даними
+            // про тиск (drawVariableBrushStroke).
+            const drawnWidth = presetWidth;
+            if (brushPreset) {
+                ctx.lineWidth = drawnWidth;
+                ctx.globalAlpha *= brushPreset.opacity;
+            }
+            applyLineStyle(object.style || state.lineStyle, drawnWidth);
+            if (brushPreset && brushPreset.softness > 0) {
+                // М'якість — три концентричні проходу замість ctx.filter blur
+                // (blur повільний у Skia і роздувається разом із зумом).
+                const alpha = ctx.globalAlpha;
+                ctx.lineWidth = drawnWidth * (1 + brushPreset.softness);
+                ctx.globalAlpha = alpha * .2;
+                ctx.stroke();
+                ctx.lineWidth = drawnWidth * (1 + brushPreset.softness * .42);
+                ctx.globalAlpha = alpha * .35;
+                ctx.stroke();
+                ctx.lineWidth = drawnWidth;
+                ctx.globalAlpha = alpha * .85;
+                ctx.stroke();
+            } else {
+                if (brushPreset && brushPreset.grain > 0) {
+                    // Зерно (олівець): патерн шуму в альфа-каналі замість
+                    // пунктирного штриха кольором фону — не прогризає нижні
+                    // об'єкти, сітку і не ламається на експорті з прозорістю.
+                    const pattern = brushGrainPattern(lineColor, brushPreset.grain);
+                    if (pattern) ctx.strokeStyle = pattern;
+                }
+                ctx.stroke();
+            }
         }
         }
     } else if (object.type === 'line') {
@@ -19641,7 +20399,8 @@ function drawObjectContent(object) {
             if (object.closed && object.fill && tracePolylinePath(points, true)) ctx.fill();
             drawCalligraphyStroke(ctx, points, lineWidth, lineColor, Boolean(object.closed), false);
         } else if (lineStyle === 'wavy') {
-            drawTaperedStroke(ctx, points, lineWidth, lineColor);
+            if (object.closed && object.fill && tracePolylinePath(points, true)) ctx.fill();
+            drawTaperedStroke(ctx, points, lineWidth, lineColor, Boolean(object.closed));
         } else {
             drawPolyline(points, object.closed, object.closed && object.fill);
         }
@@ -19669,6 +20428,18 @@ function drawObjectContent(object) {
                     extent >= 360,
                     false
                 );
+            } else if (lineStyle === 'wavy') {
+                if (extent >= 360 && object.fill) {
+                    traceEllipsePath(cx, cy, outlineRadiusX, outlineRadiusY, extent, arcStart);
+                    ctx.fill();
+                }
+                drawTaperedStroke(
+                    ctx,
+                    ellipseOutlinePoints(cx, cy, outlineRadiusX, outlineRadiusY, extent, arcStart),
+                    lineWidth,
+                    lineColor,
+                    extent >= 360
+                );
             } else {
                 ctx.beginPath();
                 if (object.shape === 'circle') {
@@ -19694,6 +20465,9 @@ function drawObjectContent(object) {
             if (lineStyle === 'calligraphy') {
                 if (object.fill && tracePolylinePath(vertices, true)) ctx.fill();
                 drawCalligraphyStroke(ctx, vertices, lineWidth, lineColor, true, false);
+            } else if (lineStyle === 'wavy') {
+                if (object.fill && tracePolylinePath(vertices, true)) ctx.fill();
+                drawTaperedStroke(ctx, vertices, lineWidth, lineColor, true);
             } else {
                 drawPolyline(vertices, true, object.fill);
             }
@@ -19950,7 +20724,13 @@ function partialRedrawRegion(dirty) {
     if ($('#export-region-overlay')?.hidden === false) return null;
     const ratio = renderScale;
     const scale = state.camera.zoom * ratio;
-    if (staticObjectCount() > 0) {
+    // Кеш має містити саме той набір об'єктів, який очікує рендер: старт жесту
+    // переводить виділення в overlay (його треба прибрати з кеша), інакше
+    // частковий кадр намалював би стару копію об'єкта під рухомою.
+    const objectCount = staticObjectCount();
+    if (staticSelectionKey() !== staticCacheSelectionKey
+        || objectCount !== staticCacheObjectCount) return null;
+    if (objectCount > 0) {
         // Є що малювати з кеша — він має бути актуальним і покривати екран.
         if (!isStaticCacheFresh(scale) || !staticCacheBounds) return null;
         if (!staticCacheCoversScreen(staticCacheOffset())) return null;
@@ -20498,7 +21278,31 @@ function updateInlineTextEditor() {
     const fontSize = textRenderSize(object) * zoom;
     const fontFamily = textFontFamily(object);
     editor.hidden = false;
-    editor.style.left = `${object.x * zoom + state.camera.x}px`;
+    // Canvas вирівнює видимі чорнила в рамці (див. drawRichTextLine). Редактор
+    // ставимо з тим самим зсувом, щоб під час вводу текст не стрибав.
+    const layout = textLayout(object);
+    const align = object.align || 'left';
+    let inkShift = 0;
+    const boxes = layout.lineInkBoxes || [];
+    if (boxes.length && layout.lines.length) {
+        let index = -1;
+        if (align === 'left') {
+            index = layout.lines.findIndex(line => Boolean(line));
+        } else {
+            let widestWidth = -1;
+            layout.lineWidths.forEach((width, lineIndex) => {
+                if (width > widestWidth) { widestWidth = width; index = lineIndex; }
+            });
+        }
+        const box = index >= 0 ? boxes[index] : null;
+        if (box) {
+            const advance = layout.lineWidths[index] || 0;
+            if (align === 'left') inkShift = -(box.minX || 0);
+            else if (align === 'right') inkShift = advance - (box.maxX || advance);
+            else inkShift = (advance - (box.minX || 0) - (box.maxX || advance)) / 2;
+        }
+    }
+    editor.style.left = `${(object.x + inkShift) * zoom + state.camera.x}px`;
     // Ширина редактора точно повторює ширину рамки блока: інакше DOM переносить
     // текст по іншій ширині, ніж canvas, і під час набору рядки «розїжджаються».
     editor.style.width = `${Math.max(1, (object.width || 240) * zoom)}px`;
@@ -20922,6 +21726,7 @@ if ($('#text-editor')) {
             // текст не загортається і не тягне блок вниз. У фіксованому режимі
             // ширина лишається, текст переноситься по словах.
             fitTextObjectToContent(object);
+            clampTextObjectWidth(object);
             invalidateObjectBounds(object);
             // Редактор мусить слідувати за рамкою: інакше DOM і canvas
             // переносять текст по різних ширинах.
@@ -20988,6 +21793,7 @@ function pointerDown(event) {
     // Любое нажатие по холсту прерывает плавный зум, иначе анимация будет
     // «бороться» с рисованием/панорамированием за позицию камеры.
     if (isZoomAnimating) cancelZoomAnimation();
+    updateColorLoupe(event, screen);
 
     // Дополнительная кнопка пера (бочонок) и ластик на стилусе: если для неё
     // назначено действие, выполняем его вместо рисования/контекстного меню.
@@ -21007,6 +21813,7 @@ function pointerDown(event) {
         state.panning = true;
         state.panOrigin = { x: screen.x - state.camera.x, y: screen.y - state.camera.y };
         stage.classList.add('is-panning');
+        hideColorLoupe();
         // Захват указателя: без него отпускание кнопки вне холста/окна теряется,
         // и панорамирование остаётся включённым до следующего pointerup. Тогда
         // мышь без нажатой кнопки продолжает «везти» доску, а зум под курсором
@@ -21453,11 +22260,14 @@ function pointerDown(event) {
     if (state.tool === 'pen') {
         state.lastBrushSample = null;
         startBrushStabilizer(screen, event.pointerType);
+        const startPoint = { x: Math.round(world.x * 100) / 100, y: Math.round(world.y * 100) / 100, p: 1 };
+        if (Number.isFinite(event.timeStamp)) startPoint.t = Math.round(event.timeStamp);
         state.draft = {
             id: makeId(),
             type: 'stroke',
             brush: state.brushType,
-            points: [{ x: Math.round(world.x * 100) / 100, y: Math.round(world.y * 100) / 100, p: 1 }],
+            pointerType: event.pointerType || 'mouse',
+            points: [startPoint],
             ...styleOptions()
         };
     } else if (state.tool === 'line') {
@@ -21477,20 +22287,23 @@ function pointerDown(event) {
     }
 }
 
-function appendStrokePoint(world, pressure = null) {
+function appendStrokePoint(world, pressure = null, timestamp = null) {
     const points = state.draft?.points;
     if (!points?.length) return;
     const lastPoint = points[points.length - 1];
     // Порог 0.8 px + округление до 0.01 — визуально не отличить,
     // JSON в 2–3 раза меньше. Давление (p) сохраняем: по нему считается
     // переменная толщина мазка, поэтому оно должно пережить сохранение доски.
+    // Время (t) нужно для швидкості відриву (flick-хвіст); старі штрихи без t.
     if (Math.hypot(world.x - lastPoint.x, world.y - lastPoint.y) >= 0.8 / state.camera.zoom) {
         const value = Number.isFinite(pressure) ? Math.max(.05, Math.min(1, pressure)) : 1;
-        points.push({
+        const point = {
             x: Math.round(world.x * 100) / 100,
             y: Math.round(world.y * 100) / 100,
             p: Math.round(value * 100) / 100
-        });
+        };
+        if (Number.isFinite(timestamp)) point.t = Math.round(timestamp);
+        points.push(point);
     }
 }
 
@@ -21498,6 +22311,7 @@ function appendStrokePoint(world, pressure = null) {
 function startBrushStabilizer(screen, pointerType) {
     state.brushStabilizer = {
         mouse: pointerType === 'mouse',
+        pointerType: pointerType || 'mouse',
         buffer: [{ x: screen.x, y: screen.y }]
     };
 }
@@ -21571,7 +22385,8 @@ function appendPointerStrokeSamples(event, fallbackWorld) {
                 : screenToWorld(smoothed.x, smoothed.y);
             // Давление считаем по каждому coalesced-сэмплу: у стилуса оно
             // реальное, у мыши — обратная зависимость от скорости.
-            appendStrokePoint(pointWorld, brushPressure(sample, rawWorld));
+            const timeStamp = Number.isFinite(sample.timeStamp) ? sample.timeStamp : event.timeStamp;
+            appendStrokePoint(pointWorld, brushPressure(sample, rawWorld), timeStamp);
         }
         return;
     }
@@ -21580,7 +22395,7 @@ function appendPointerStrokeSamples(event, fallbackWorld) {
     const pointWorld = smoothed === screen
         ? fallbackWorld
         : screenToWorld(smoothed.x, smoothed.y);
-    appendStrokePoint(pointWorld, brushPressure(event, fallbackWorld));
+    appendStrokePoint(pointWorld, brushPressure(event, fallbackWorld), event.timeStamp);
 }
 
 function pointerMove(event) {
@@ -21589,6 +22404,7 @@ function pointerMove(event) {
         // Страховка от «залипшего» панорамирования: если кнопка уже отпущена
         // (сбой мыши/драйвера, потерянный pointerup), не везём доску за курсором.
         updateUnitCircleHover(null);
+        hideColorLoupe();
         if (event.buttons === 0) {
             stopPanning();
             requestRedraw();
@@ -21606,6 +22422,7 @@ function pointerMove(event) {
         return;
     }
     state.pointer = world;
+    updateColorLoupe(event, screen);
     // Над ручкою рамки показуємо стрілку ресайзу замість звичайного курсора.
     updatePointerCursor(world);
     // Подсказка значения угла: показываем, когда курсор над точкой на круге.
@@ -21853,6 +22670,8 @@ function setSpacePan(active) {
     if (spacePanDown === active) return;
     spacePanDown = active;
     stage.classList.toggle('is-pan-ready', active);
+    if (active) hideColorLoupe();
+    else syncColorLoupe();
 }
 
 function pointerUp(event) {
@@ -21888,20 +22707,61 @@ function pointerUp(event) {
             state.draft.height = size;
         }
         const layer = activeLayer();
-        const finishedStroke = applyPenAssist(state.draft);
-        // Новый штрих уже сглажен на входе и не должен меняться после рисования:
-        // помечаем его, чтобы idle-прореживание никогда не трогало его точки.
-        if (finishedStroke?.type === 'stroke' || finishedStroke?.type === 'curve') {
-            simplifiedStrokeObjects.add(finishedStroke);
+        // Коміт штриха: фіксуємо швидкість відриву (flick) за сирими точками,
+        // вважаємо пост-корекцію (гаус + RDP з тиском) для вільного штриха,
+        // а помічник запускаємо до неї: «Фігури» розпізнають сирі щільні точки,
+        // бо RDP схлопує сторони багатокутника до вершин; «Лінії» беруть уже
+        // згладжені точки, щоб дрібне тремтіння не заважало порогу.
+        const exitFlick = state.draft?.type === 'stroke'
+            ? computeBrushExitFlick(state.draft.points, state.draft.pointerType, state.camera.zoom)
+            : null;
+        const rawStrokePoints = state.draft?.type === 'stroke' && Array.isArray(state.draft.points)
+            ? state.draft.points
+            : null;
+        let correctedStrokePoints = rawStrokePoints;
+        if (rawStrokePoints && rawStrokePoints.length >= 3) {
+            const zoom = Math.max(.05, Number(state.camera.zoom) || 1);
+            correctedStrokePoints = postCorrectBrushStroke(rawStrokePoints, state.draft.brush, state.draft.width, .45 / zoom);
         }
-        layer.objects.push(finishedStroke);
-        state.selected = null;
-        state.selectedIds.clear();
+        let finishedStroke = state.draft;
+        if (rawStrokePoints) {
+            const assistDraft = {
+                ...state.draft,
+                points: state.penAssist === 'shapes' ? rawStrokePoints : correctedStrokePoints
+            };
+            finishedStroke = applyPenAssist(assistDraft);
+            if (finishedStroke?.type === 'stroke') finishedStroke.points = correctedStrokePoints;
+        }
+        if ((finishedStroke?.type === 'stroke' || finishedStroke?.type === 'curve') && Number.isFinite(exitFlick)) {
+            finishedStroke.flick = Math.round(exitFlick * 1000) / 1000;
+        }
+        // Клик без протяжки инструментом «Линия» не должен оставлять
+        // невидимую линию нулевой длины: прибираем и власний запис історії.
+        const linePoints = finishedStroke?.type === 'line' ? finishedStroke.points || [] : null;
+        const degenerateLine = linePoints && Math.hypot(
+            (linePoints[1]?.x || 0) - (linePoints[0]?.x || 0),
+            (linePoints[1]?.y || 0) - (linePoints[0]?.y || 0)
+        ) * Math.max(.05, Number(state.camera.zoom) || 1) < 2;
+        if (degenerateLine) {
+            if (undoStack.length) {
+                undoStack.pop();
+                updateHistoryButtons();
+            }
+        } else {
+            // Новый штрих уже сглажен на входе и не должен меняться после рисования:
+            // помечаем его, чтобы idle-прореживание никогда не трогало его точки.
+            if (finishedStroke?.type === 'stroke' || finishedStroke?.type === 'curve') {
+                simplifiedStrokeObjects.add(finishedStroke);
+            }
+            layer.objects.push(finishedStroke);
+            state.selected = null;
+            state.selectedIds.clear();
+            shouldSave = true;
+        }
         state.draft = null;
         state.lastBrushSample = null;
         state.brushStabilizer = null;
         updatePanels();
-        shouldSave = true;
     }
     if (state.dragMode?.kind === 'connector' && state.draft?.type === 'connector') {
         const connector = state.draft;
@@ -22261,15 +23121,19 @@ function polygonSelfIntersects(vertices) {
 
 /** Майже прямий штрих перетворюється на звичайний об'єкт «лінія». */
 function straightenPenStroke(draft, points, zoom) {
-    if (points.length < 3) return null;
+    if (points.length < 2) return null;
     const path = strokePathLength(points);
     if (path * zoom < 30) return null;
     const { chord, deviation } = strokeChordMetrics(points);
     if (chord * zoom < 30) return null;
     if (path / chord > 1.08) return null;
     if (deviation > Math.max(2.4 / zoom, chord * .022)) return null;
+    const lineDraft = { ...draft };
+    delete lineDraft.brush;
+    delete lineDraft.pointerType;
+    delete lineDraft.flick;
     return {
-        ...draft,
+        ...lineDraft,
         type: 'line',
         points: [
             { x: points[0].x, y: points[0].y },
@@ -22430,7 +23294,7 @@ function applyPenAssist(draft) {
     const mode = state.penAssist || 'none';
     if (mode === 'none' || !draft || draft.type !== 'stroke') return draft;
     const points = draft.points || [];
-    if (points.length < 3) return draft;
+    if (points.length < 2) return draft;
     const zoom = Math.max(.05, Number(state.camera.zoom) || 1);
     const result = mode === 'straighten'
         ? straightenPenStroke(draft, points, zoom)
@@ -22880,8 +23744,10 @@ function moveObject(object, dx, dy) {
         if (object.to && !object.to.objectId) { object.to.x += dx; object.to.y += dy; }
         return;
     }
-    if (object.points) object.points = object.points.map(point => ({ x: point.x + dx, y: point.y + dy }));
-    if (Array.isArray(object.vertices)) object.vertices = object.vertices.map(point => ({ x: point.x + dx, y: point.y + dy }));
+    // Поля точки (p — тиск, t — час, тощо) мають пережити перенесення: без них
+    // кисть втрачає товщину/хвіст і штрих малюється іншим стилем.
+    if (object.points) object.points = object.points.map(point => ({ ...point, x: point.x + dx, y: point.y + dy }));
+    if (Array.isArray(object.vertices)) object.vertices = object.vertices.map(point => ({ ...point, x: point.x + dx, y: point.y + dy }));
     if (object.solidMesh) {
         for (const vertex of object.solidMesh.vertices || []) { vertex.x += dx; vertex.y += dy; }
         for (const curve of object.solidMesh.curves || []) { curve.cx += dx; curve.cy += dy; }
@@ -22891,7 +23757,7 @@ function moveObject(object, dx, dy) {
 
 /** Чи можна дзеркалити об'єкт: 2D-фігури й лінії, крім штрихів кисті. */
 function isFlippableObject(object) {
-    return Boolean(object) && (object.type === 'shape' || object.type === 'line' || object.type === 'polyline');
+    return Boolean(object) && (object.type === 'shape' || object.type === 'line' || object.type === 'polyline' || isNodeCurve(object));
 }
 
 /**
@@ -23081,7 +23947,8 @@ function textContentBounds(object) {
     let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
     layout.lines.forEach((line, index) => {
         if (!line) return;
-        const width = layout.lineWidths[index] || 0;
+        const box = layout.lineInkBoxes && layout.lineInkBoxes[index];
+        const width = box ? box.inkWidth || 0 : (layout.lineWidths[index] || 0);
         const lineLeft = align === 'center'
             ? object.x + (object.width || 240) / 2 - width / 2
             : align === 'right'
@@ -24264,6 +25131,7 @@ function resizeObjectFromHandle(object, original, worldPoint, corner, lockAspect
         return;
     }
     object.points = original.points.map(point => ({
+        ...point,
         x: nextBounds.x + (point.x - bounds.x) * scaleX,
         y: nextBounds.y + (point.y - bounds.y) * scaleY
     }));
@@ -24271,6 +25139,7 @@ function resizeObjectFromHandle(object, original, worldPoint, corner, lockAspect
     // інакше після розтягування рамки вершини лишилися б на старих місцях.
     if (Array.isArray(original.vertices)) {
         object.vertices = original.vertices.map(point => ({
+            ...point,
             x: nextBounds.x + (point.x - bounds.x) * scaleX,
             y: nextBounds.y + (point.y - bounds.y) * scaleY
         }));
@@ -24607,6 +25476,17 @@ function eraseAt(point) {
     if (!hit) return;
     const entry = hit.layer.objects.findIndex(object => object.id === hit.object.id);
     if (entry !== -1) {
+        // Один снимок истории на весь жест ластика, но только если он реально
+        // что-то стёр: иначе Undo после стирания откатывал бы предыдущий штрих
+        // вместо удалённого объекта (и терял бы последний нарисованный штрих).
+        if (!state.dragMode?.remembered) {
+            remember();
+            if (state.dragMode) state.dragMode.remembered = true;
+        }
+        // Брудний прямокутник — до видалення, за актуальними межами об'єкта:
+        // знімок staticCacheObjectBounds міг застаріти після зміни товщини/стилю,
+        // і тоді в кеші лишався б «привид» штриха до перебудови на зумі.
+        queueStaticCacheDirty(getStaticCacheObjectBounds(hit.object));
         unlinkConnectorsFromObject(hit.object.id);
         hit.layer.objects.splice(entry, 1);
         state.selectedIds.delete(hit.object.id);
@@ -24617,7 +25497,13 @@ function eraseAt(point) {
 
 function finishPolyline() {
     if (!state.polyline) return;
-    if (state.polyline.points.length > 2 && Math.hypot(state.polyline.points[0].x - state.polyline.points.at(-1).x, state.polyline.points[0].y - state.polyline.points.at(-1).y) < 12 / state.camera.zoom) state.polyline.closed = true;
+    if (state.polyline.points.length > 2 && Math.hypot(state.polyline.points[0].x - state.polyline.points.at(-1).x, state.polyline.points[0].y - state.polyline.points.at(-1).y) < 12 / state.camera.zoom) {
+        state.polyline.closed = true;
+        // Останній клік по початку замикає контур: для замкненої кривої/полілінії
+        // ця дублююча точка зайва — вона давала нульове ребро й петлю на шві.
+        // Лишаємо щонайменше три справжні вузли.
+        if (state.polyline.points.length > 3) state.polyline.points.pop();
+    }
     if (state.polyline.points.length > 1) {
         activeLayer().objects.push(state.polyline);
         state.selected = null;
@@ -24639,6 +25525,7 @@ canvas.addEventListener('pointerdown', pointerDown);
 canvas.addEventListener('pointermove', pointerMove);
 canvas.addEventListener('pointerleave', () => {
     updateUnitCircleHover(null);
+    hideColorLoupe(true);
     if (state.tool !== 'connector' || state.dragMode) return;
     if (!state.connectorHover) return;
     state.connectorHover = null;
@@ -24647,6 +25534,7 @@ canvas.addEventListener('pointerleave', () => {
 });
 canvas.addEventListener('pointercancel', event => {
     if (event && event.pointerId !== undefined) activeCanvasPointers.delete(event.pointerId);
+    hideColorLoupe(true);
     if (state.laserStroke) finishLaserStroke();
     // Потеря указателя (сбой сенсора, переподключение мыши, системный жест)
     // не присылает pointerup — иначе панорамирование «залипло» бы навсегда.
@@ -24663,6 +25551,7 @@ canvas.addEventListener('lostpointercapture', event => {
 // Отпускание кнопки вне окна и сворачивание окна тоже не дают pointerup.
 window.addEventListener('blur', () => {
     activeCanvasPointers.clear();
+    hideColorLoupe(true);
     setSpacePan(false);
     stopPanning();
 });
@@ -25964,6 +26853,14 @@ const SELECTION_COMMON_PARAMETERS = [
         write: (object, value) => { object.style = value; }
     },
     {
+        id: 'brushType',
+        control: 'brushType',
+        supportsObject: object => Boolean(object) && (object.type === 'stroke' || object.type === 'curve'),
+        readValues: object => [object.brush || 'paint'],
+        equal: selectionStringEqual,
+        write: (object, value) => { object.brush = value; }
+    },
+    {
         id: 'circleCenter',
         control: 'checkbox',
         supportsObject: object => Boolean(object) && object.type === 'shape' && object.shape === 'circle',
@@ -26275,6 +27172,8 @@ function syncSelectionCommonControl(control, param, objects, allLocked) {
         if (val) val.textContent = mixed ? '—' : String(Math.round(Number(value) || 0));
     } else if (param === 'lineStyle') {
         syncSelectionStyleTriggerIcon(mixed ? null : value);
+    } else if (param === 'brushType') {
+        syncSelectionBrushTypeTriggerIcon(mixed ? null : value);
     } else if (param === 'emoji.glyph') {
         if (!mixed && value) renderEmojiVisual(control, value);
         else control.textContent = '—';
@@ -26312,6 +27211,7 @@ function updateSelectionCommonToolbar() {
         fill: parameters.includes('fill'),
         thickness: parameters.includes('thickness'),
         lineStyle: parameters.includes('lineStyle'),
+        brushType: parameters.includes('brushType'),
         circleCenter: parameters.includes('circleCenter'),
         textBlock: parameters.includes('textBlock'),
         emojiBlock: parameters.includes('emojiBlock'),
@@ -26459,7 +27359,10 @@ function updatePanels() {
 
     // Одиночные синхронизации от имени одного объекта в мультивыделении
     // не выполняются (ТЗ §3.7.6).
-    if (!selectionMode) syncPenAssistControls();
+    if (!selectionMode) {
+        syncPenAssistControls();
+        syncBrushTypeControls();
+    }
 
     // Синхронизация специфических настроек графика в контекстном баре
     if ((effectiveTool === 'graph' || effectiveTool === 'unitCircle') && selected?.type === 'graph') {
@@ -26847,6 +27750,7 @@ function updatePanels() {
     // Група спільних параметрів мультивыделения (ТЗ §3.7) — синхронизируется
     // последней: она переопределяет общее состояние поповеров из значений выделения.
     updateSelectionCommonToolbar();
+    syncBrushTypeMenu();
     updateCanvasCursor();
     updateStatus();
 }
@@ -26906,6 +27810,11 @@ function deleteSelection() {
     // Спершу відв'язуємо стрілки від фігур, які зараз зникнуть: конектор
     // лишається на дошці з вільною точкою, а не ламається.
     for (const id of state.selectedIds) unlinkConnectorsFromObject(id);
+    for (const layer of state.layers) {
+        for (const object of layer.objects) {
+            if (state.selectedIds.has(object.id)) queueStaticCacheDirty(getStaticCacheObjectBounds(object));
+        }
+    }
     for (const layer of state.layers) layer.objects = layer.objects.filter(object => !state.selectedIds.has(object.id));
     state.selected = null;
     state.selectedIds.clear();
@@ -27500,17 +28409,12 @@ function runShortcutAction(actionId) {
             break;
         }
         case 'setting:cycle-brush': {
-            // Пресеты кисти не имеют отдельного элемента управления в
-            // интерфейсе (решение этапа 2.6): их переключает горячая клавиша,
+            // Пресет кисти выбирается также меню «Тип» в верхней панели
+            // (applyBrushType); горячая клавиша лишь циклически меняет тип,
             // а текущий тип показывается подсказкой в строке состояния.
             const brushes = Object.keys(BRUSH_PRESETS);
             const index = brushes.indexOf(state.brushType);
-            state.brushType = brushes[(index + 1) % brushes.length] || 'paint';
-            state.toolSettings.pen = { ...(state.toolSettings.pen || getDefaultToolSettings()), brushType: state.brushType };
-            persistToolSettings();
-            if (boardReady) scheduleBoardSave();
-            flashStatusText(t('Кисть: {brush}', { brush: brushTypeName(state.brushType) }));
-            updatePanels(); redraw();
+            applyBrushType(brushes[(index + 1) % brushes.length] || 'paint');
             break;
         }
         case 'setting:text-size-up':
@@ -29010,9 +29914,25 @@ function getExportObjectBounds(object, extraPad = 0) {
     const bottom = bounds.y + bounds.height;
     const strokeWidth = Math.max(1, object.width || state.width || 1);
     const calligraphy = (object.style || state.lineStyle) === 'calligraphy';
-    const strokePad = ['text', 'image', 'video', 'graph', 'emoji'].includes(object.type)
-        ? 0
-        : (calligraphy ? strokeWidth * .9 + 1 : strokeWidth / 2);
+    // Кисть рисует шире номінальної товщини (widthScale пресета) і ще ширше
+    // для м'якої (зовнішній прохід softness), тож діру-рек мусить покривати
+    // реальний силует: інакше після стирання/зміни об'єкта краї лишаються.
+    const brushPreset = object.brush && typeof brushPresetSettings === 'function'
+        ? brushPresetSettings(object.brush)
+        : null;
+    let strokePad;
+    if (['text', 'image', 'video', 'graph', 'emoji'].includes(object.type)) {
+        strokePad = 0;
+    } else if (brushPreset) {
+        const base = strokeWidth * Math.max(.1, Number(brushPreset.widthScale) || 1);
+        const softness = Math.max(0, Number(brushPreset.softness) || 0);
+        const nibAvg = Number.isFinite(Number(brushPreset.nibAngle)) ? .35 + .65 * (2 / Math.PI) : 1;
+        strokePad = calligraphy
+            ? Math.max(strokeWidth * .9 + 1, base * nibAvg * .85 + 1)
+            : Math.max(strokeWidth / 2, base * (1 + softness) / 2);
+    } else {
+        strokePad = calligraphy ? strokeWidth * .9 + 1 : strokeWidth / 2;
+    }
     const pad = strokePad + Math.max(0, Number(extraPad) || 0);
     if (!rotation) {
         return { x: left - pad, y: top - pad, width: right - left + pad * 2, height: bottom - top + pad * 2 };
@@ -29358,9 +30278,13 @@ function renderExportCanvas(settings) {
         ))
         : [];
     const previousAnimationSuppression = suppressConnectorAnimation;
+    const previousExportBlend = exportBlendOverride;
     suppressConnectorAnimation = true;
     try {
         ctx = outputContext;
+        exportBlendOverride = settings.background === 'transparent' && settings.format !== 'pdf'
+            ? 'source-over'
+            : (settings.background === 'board' ? null : 'multiply');
         state.camera.zoom = 1;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         if (settings.background !== 'transparent' || settings.format === 'pdf') {
@@ -29421,6 +30345,7 @@ function renderExportCanvas(settings) {
         }
     } finally {
         ctx = previousContext;
+        exportBlendOverride = previousExportBlend;
         state.camera.zoom = previousZoom;
         suppressConnectorAnimation = previousAnimationSuppression;
     }
@@ -29450,9 +30375,13 @@ function renderPageExportCanvas(index, settings) {
     const previousContext = ctx;
     const previousZoom = state.camera.zoom;
     const previousAnimationSuppression = suppressConnectorAnimation;
+    const previousExportBlend = exportBlendOverride;
     suppressConnectorAnimation = true;
     try {
         ctx = outputContext;
+        exportBlendOverride = settings.background === 'transparent' && !isPdf
+            ? 'source-over'
+            : (settings.background === 'board' ? null : 'multiply');
         state.camera.zoom = 1;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         if (settings.background !== 'transparent' || isPdf) {
@@ -29488,6 +30417,7 @@ function renderPageExportCanvas(index, settings) {
         drawExportPageMargins([rect]);
     } finally {
         ctx = previousContext;
+        exportBlendOverride = previousExportBlend;
         state.camera.zoom = previousZoom;
         suppressConnectorAnimation = previousAnimationSuppression;
     }
@@ -30949,6 +31879,42 @@ document.addEventListener('DOMContentLoaded', () => {
     setupLineStyleTrigger($('#line-style-trigger-4'));
     setupLineStyleTrigger($('#selection-style-trigger'));
 
+    // Меню «Тип»: тригер у панелі кисті та спільний тригер мультивыделения
+    // відкривають один поповер із чотирма пресетами.
+    const brushTypePopover = $('#brush-type-popover');
+    function openBrushTypePopover(triggerElement) {
+        if (!brushTypePopover) return;
+        const rect = triggerElement.getBoundingClientRect();
+        closeAllPopovers(brushTypePopover);
+        brushTypePopover.style.position = 'fixed';
+        brushTypePopover.style.left = `${Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - 266))}px`;
+        brushTypePopover.style.top = `${rect.bottom + 6}px`;
+        syncBrushTypeMenu();
+        brushTypePopover.hidden = false;
+    }
+    for (const brushTrigger of [$('#brush-type-trigger'), $('#selection-brush-type-trigger')]) {
+        brushTrigger?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!brushTypePopover) return;
+            if (brushTypePopover.hidden) openBrushTypePopover(brushTrigger);
+            else brushTypePopover.hidden = true;
+        });
+    }
+    $$('.brush-type-option').forEach(option => {
+        option.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const type = option.dataset.brush;
+            if (brushTypePopover) brushTypePopover.hidden = true;
+            // Мультивыделение: реестр пишет во все незаблокированные объекты
+            // (stroke/curve); state и toolSettings не меняются (решение Q4).
+            if (selectionCommonModeActive()) {
+                applyCommonParameter('brushType', type, selectionMultiObjects());
+                return;
+            }
+            applyBrushType(type);
+        });
+    });
+
     $$('.line-style-option').forEach(option => {
         option.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -30988,6 +31954,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (state.tool === 'connector' || findSelectedObject()?.object?.type === 'connector') persistConnectorSettings();
             commitToolSettings();
+            // Выбранный «Штрих» меняет рабочий кончик курсора кисти.
+            updateCanvasCursor();
             redraw();
         });
     });

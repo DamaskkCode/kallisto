@@ -421,6 +421,7 @@ function loadPointerHandlers(app) {
     app.ctx.document.addEventListener = (type, fn) => { handlers.document[type] = fn; };
     app.ctx.stopPanning = () => { calls.stopPanning++; app.ctx.state.panning = false; };
     app.ctx.setSpacePan = (value) => { calls.setSpacePan.push(value); };
+    app.ctx.hideColorLoupe = () => {};
     app.ctx.finishLaserStroke = () => { calls.finishLaserStroke++; };
     app.ctx.pointerUp = (event) => { calls.pointerUp.push(event); };
     const block = section(APP_SOURCE,

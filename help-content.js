@@ -442,9 +442,9 @@
                         shortcut: 'tool:graph',
                         title: L('Графіки функцій', 'Function graphs', 'Графики функций'),
                         text: L(
-                            'Введіть формулу (можна LaTeX), налаштуйте масштаб і колір — графік з’явиться на полотні. Панель символів допомагає вставляти дроби, корені та тригонометричні функції. Фон графіка можна залити кольором; вимкнена заливка позначається клітинкою й стоїть за замовчуванням.',
-                            'Enter a formula (LaTeX works), set scale and colour — the graph appears on the canvas. The symbol bar helps with fractions, roots and trigonometry. The graph background can be filled with a colour; a disabled fill is shown as a checkerboard and is the default.',
-                            'Введите формулу (можно LaTeX), настройте масштаб и цвет — график появится на полотне. Панель символов помогает вставлять дроби, корни и тригонометрические функции. Фон графика можно залить цветом; выключенная заливка обозначается клетчаткой и выбрана по умолчанию.'
+                            'Введіть формулу (можна LaTeX), налаштуйте масштаб і колір — графік з’явиться на полотні. Кнопка створює останній вибраний тип графіка; трикутник у кутку відкриває вибір між координатною площиною та одиничним колом. Панель символів допомагає вставляти дроби, корені та тригонометричні функції. Фон графіка можна залити кольором; вимкнена заливка позначається клітинкою й стоїть за замовчуванням.',
+                            'Enter a formula (LaTeX works), set scale and colour — the graph appears on the canvas. The button creates the last used graph type; the corner triangle chooses between the coordinate plane and the unit circle. The symbol bar helps with fractions, roots and trigonometry. The graph background can be filled with a colour; a disabled fill is shown as a checkerboard and is the default.',
+                            'Введите формулу (можно LaTeX), настройте масштаб и цвет — график появится на полотне. Кнопка создаёт последний выбранный тип графика; треугольник в углу открывает выбор между координатной плоскостью и единичной окружностью. Панель символов помогает вставлять дроби, корни и тригонометрические функции. Фон графика можно залить цветом; выключенная заливка обозначается клетчаткой и выбрана по умолчанию.'
                         ),
                         action: { type: 'click', value: '#graph-tool' },
                         actionLabel: TRY
@@ -709,9 +709,9 @@
                     placement: 'right',
                     title: L('Група ліній', 'Line group', 'Группа линий'),
                     text: L(
-                        'Пряма, полілінія та гладка крива — в одному меню; кнопка показує останній інструмент.',
-                        'A straight line, polyline and smooth curve live in one menu; the button shows the last tool used.',
-                        'Прямая, ломаная и гладкая кривая — в одном меню; кнопка показывает последний инструмент.'
+                        'Натиск на лінію вмикає пряму; трикутник у кутку відкриває полілінію та гладку криву.',
+                        'Clicking the line activates a straight line; the corner triangle opens polyline and smooth curve.',
+                        'Нажатие на линию включает прямую; треугольник в углу открывает ломаную и гладкую кривую.'
                     )
                 },
                 {

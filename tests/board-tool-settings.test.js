@@ -3,8 +3,8 @@
  *
  * Модель:
  *   - при повторному вході на дошку налаштування відновлюються вибірково:
- *     кисть (pen) зберігає всі неколірні поля (включно з lineStyle),
- *     лінія/полілінія/крива — лише lastTool, текст — лише textHandwriting;
+ *     кисть (pen) зберігає всі неколірні поля (включно з brushType і lineStyle),
+ *     лінія/полілінія/крива — lastTool і lineStyle, текст — лише textHandwriting;
  *     решта інструментів (shape, connector, laser, emoji) — як раніше;
  *   - кольори в дошку не пишуться: перший колір задає тема полотна, другий
  *     відновлює applyStoredSecondaryColor();
@@ -358,7 +358,7 @@ test('applyStoredToolSettings переносит только разрешённ
     const runtime = loadStoredToolSettings();
     runtime.api.applyStoredToolSettings({
         toolSettings: {
-            pen: { width: 9, lineStyle: 'wavy', stroke: '#ff0000', secondaryColor: '#00ff00' },
+            pen: { width: 9, lineStyle: 'wavy', brushType: 'marker', stroke: '#ff0000', secondaryColor: '#00ff00' },
             text: { textHandwriting: true, textSize: 48, textLineHeight: 1.5, stroke: '#ff0000', secondaryColor: '#00ff00' },
             line: { width: 7, lineStyle: 'dashed', lastTool: 'curve' }
         }
@@ -371,10 +371,11 @@ test('applyStoredToolSettings переносит только разрешённ
     assert(ts.text.secondaryColor === '#abcdef', 'чужой второй цвет перезаписал цвет');
     assert(ts.line.lastTool === 'curve', 'lastTool линии не перенесён');
     assert(!('width' in ts.line), 'ширина линии не должна переноситься на доску');
-    assert(!('lineStyle' in ts.line), 'штрих линии не должен переноситься на доску');
+    assert(ts.line.lineStyle === 'dashed', 'штрих линии не перенесён');
     assert(ts.line.secondaryColor === '#d83200', 'второй цвет линии перезаписан');
     assert(ts.pen.width === 9, 'ширина кисти не перенесена');
     assert(ts.pen.lineStyle === 'wavy', 'штрих кисти не перенесён');
+    assert(ts.pen.brushType === 'marker', 'тип кисти не перенесён');
     assert(ts.pen.stroke === '#000000', 'чужой цвет кисти перезаписал цвет');
     assert(runtime.state.lastLineTool === 'curve', 'lastLineTool не восстановлен');
     assert(runtime.api.isPresent() === true, 'флаг наличия настроек доски не выставлен');
@@ -400,8 +401,8 @@ test('boardToolSettingsSnapshot синхронизирует текущий ин
     assert(snapshot.pen.lineStyle === 'wavy', 'штрих кисти не попал в снимок');
     assert(snapshot.pen.brushType === 'marker', 'тип кисти не попал в снимок');
     assert(snapshot.line.lastTool === 'curve', 'lastTool линии не попал в снимок');
-    assert(!('width' in snapshot.line) && !('lineStyle' in snapshot.line),
-        'ширина/штрих линии не должны попадать в снимок доски');
+    assert(snapshot.line.lineStyle === 'dashed', 'штрих линии не попал в снимок');
+    assert(!('width' in snapshot.line), 'ширина линии не должна попадать в снимок доски');
     const colorFields = ['stroke', 'secondaryColor', 'fill', 'fillEnabled', 'textFill', 'textFillEnabled', 'connectorAnimationColor'];
     for (const [key, settings] of Object.entries(snapshot)) {
         for (const field of colorFields) {
@@ -410,21 +411,21 @@ test('boardToolSettingsSnapshot синхронизирует текущий ин
     }
 });
 
-test('resetToolSettingsOnBoardEntry: кисть хранит штрих, линия и текст сбрасываются к дефолтам', () => {
+test('resetToolSettingsOnBoardEntry: кисть и штрих линий сохраняются, остальное сбрасывается', () => {
     const runtime = loadBoardEntryReset();
     runtime.api.resetToolSettingsOnBoardEntry();
     const ts = runtime.state.toolSettings;
     assert(ts.pen.width === 9 && ts.pen.lineStyle === 'wavy' && ts.pen.brushType === 'marker',
         'настройки кисти потеряны: ' + JSON.stringify(ts.pen));
-    assert(ts.line.width === 3 && ts.line.lineStyle === 'solid',
-        'настройки линии не сброшены к дефолтам: ' + JSON.stringify(ts.line));
+    assert(ts.line.width === 3 && ts.line.lineStyle === 'dashed',
+        'ширина линии сбрасывается, а штрих сохраняется: ' + JSON.stringify(ts.line));
     assert(ts.line.lastTool === 'curve', 'выбранный инструмент группы линий потерян: ' + ts.line.lastTool);
     assert(ts.text.textHandwriting === true, 'рукописный режим текста не сохранён');
-    assert(ts.text.textSize === 32 && ts.text.textLineHeight === 1 && ts.text.textCorners === 'sharp',
+    assert(ts.text.textSize === 26 && ts.text.textLineHeight === 1 && ts.text.textCorners === 'sharp',
         'остальные настройки текста не сброшены: ' + JSON.stringify(ts.text));
     assert(ts.shape.shapeSize === 120, 'настройки фигур не должны меняться');
     assert(runtime.state.textHandwriting === true, 'textHandwriting не применён к активному тексту');
-    assert(runtime.state.textSize === 32, 'textSize активного текста не сброшен');
+    assert(runtime.state.textSize === 26, 'textSize активного текста не сброшен');
     assert(runtime.calls.includes('persist') && runtime.calls.includes('lineButton'),
         'reset не обновляет сохранение/кнопку линий');
 });
@@ -435,8 +436,19 @@ test('resetToolSettingsOnBoardEntry: старая доска без toolSettings
     runtime.api.resetToolSettingsOnBoardEntry();
     const ts = runtime.state.toolSettings;
     assert(ts.pen.width === 3 && ts.pen.lineStyle === 'solid', 'кисть не сброшена к дефолтам');
-    assert(ts.text.textHandwriting === false && ts.text.textSize === 32, 'текст не сброшен к дефолтам');
-    assert(runtime.state.textHandwriting === false, 'активный текст сохранил рукописный режим старой доски');
+    assert(ts.text.textHandwriting === true && ts.text.textSize === 26, 'текст не сброшен к дефолтам');
+    assert(runtime.state.textHandwriting === true, 'активный текст не перешёл на рукописный дефолт');
+});
+
+test('resetToolSettingsOnBoardEntry: стара дошка з друкованим текстом лишається на 32', () => {
+    const runtime = loadBoardEntryReset();
+    runtime.state.toolSettings.text.textHandwriting = false;
+    runtime.api.resetToolSettingsOnBoardEntry();
+    const ts = runtime.state.toolSettings;
+    assert(ts.text.textHandwriting === false, 'друкований режим старої дошки збережено');
+    assert(ts.text.textSize === 32, 'друкованому тексту потрібен кегль 32: ' + ts.text.textSize);
+    assert(runtime.state.textHandwriting === false && runtime.state.textSize === 32,
+        'активний текст старої дошки має лишитися друкованим 32');
 });
 
 test('настройки инструментов пишутся в четыре сериализатора и восстанавливаются на четырёх путях', () => {

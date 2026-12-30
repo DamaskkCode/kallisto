@@ -7,7 +7,7 @@
     <meta name="color-scheme" content="dark light">
     <title>Чертёжная | Интерактивная доска</title>
     <link rel="stylesheet" href="typography.css">
-    <link rel="stylesheet" href="app.css?v=20261212-emoji1">
+    <link rel="stylesheet" href="app.css?v=20261229-brushtype2">
     <link rel="stylesheet" href="i18n.css">
     <!-- Рукописный шрифт нужен для текстовых блоков: грузим его параллельно
          чтению доски, а не после первого запроса метрик. -->
@@ -132,7 +132,10 @@
                 <button class="tool-button active" data-tool="select" aria-label="Выбор"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.5v12l3.2-3.1 2.1 6.8 2.5-.8-2.2-6.7h5.1L4 3.5Z"/><path d="M14 4.5c3.5 0 6 2.1 6 5.1 0 1.4-.7 2.5-1.8 3.3"/></svg></span></button>
                 <button class="tool-button" data-tool="pen" aria-label="Кисть"><span class="tool-glyph brush-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.6 4.2 5.2 5.2-9.1 9.1-5.2-5.2 9.1-9.1Z"/><path d="m12.8 6 5.2 5.2M5.6 13.3c-2.1 2.1-2.5 4.2-2 6.2 2 .5 4.1.1 6.2-2"/><path d="m15.4 3.4 1.1-1.1a1.7 1.7 0 0 1 2.4 0l2.8 2.8a1.7 1.7 0 0 1 0 2.4l-1.1 1.1"/></svg></span></button>
                 <button class="tool-button" data-tool="laser" aria-label="Лазер"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 19.8 7.6 15.6" style="stroke-width:3.6"/><path d="M9.1 14.1 11.2 12"/><path d="M12.4 10.8 14.9 8.3" opacity=".45"/><circle cx="16.6" cy="6.6" r="1.6" fill="currentColor" stroke="none"/><path d="M16.6 2.2v1.4M21 6.6h-1.4M19.9 3.3l-1 1"/></svg></span></button>
-                <button class="tool-button has-flyout" id="line-menu-toggle" aria-label="Линия" aria-haspopup="true" aria-expanded="false"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 19.2 19.2 4.8"/><circle cx="4.8" cy="19.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="19.2" cy="4.8" r="1.5" fill="currentColor" stroke="none"/></svg></span></button>
+                <div class="line-tool-split">
+                    <button class="tool-button" id="line-menu-toggle" data-tool="line" aria-label="Линия"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 19.2 19.2 4.8"/><circle cx="4.8" cy="19.2" r="1.5" fill="currentColor" stroke="none"/><circle cx="19.2" cy="4.8" r="1.5" fill="currentColor" stroke="none"/></svg></span></button>
+                    <button class="line-menu-caret" id="line-menu-caret" type="button" aria-label="Линии" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M1 2.4 4 6l3-3.6Z" fill="currentColor"/></svg></button>
+                </div>
                 <button class="tool-button" data-tool="connector" aria-label="З'єднання"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c4.5-9.5 11.5-9.5 16-4"/><circle cx="4" cy="18" r="1.5" fill="currentColor" stroke="none"/><path d="M16.8 11.4 20.7 14l-4.1 2.6Z" fill="currentColor" stroke="none"/></svg></span></button>
                 <button class="tool-button" data-tool="eraser" aria-label="Ластик">
                     <span class="tool-glyph">
@@ -173,7 +176,10 @@
                 <button class="tool-button" id="text-tool" data-tool="text" aria-label="Текст"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 6.4h14.4M12 6.4v11.4"/></svg></span></button>
                 <button class="tool-button" id="video-tool" aria-label="Видео"><span class="tool-glyph video-glyph"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="2.6" y="5.2" width="18.8" height="13.6" rx="3.1" stroke="currentColor" stroke-width="1.7"/><path d="M6.1 5.2v13.6M17.9 5.2v13.6" stroke="currentColor" stroke-width="1.1" opacity=".45"/><path d="M10.2 9.1v5.8l5-2.9-5-2.9Z" fill="currentColor"/></svg></span></button>
                 <button class="tool-button" id="image-tool" aria-label="Изображение"><span class="tool-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.2" width="18" height="13.6" rx="2.6"/><circle cx="8.6" cy="10.2" r="1.5"/><path d="m4.6 17.4 4.6-4.4 3 2.8 2.6-2.3 4.6 4.1"/></svg></span></button>
-                <button class="tool-button has-flyout" id="graph-tool" aria-label="График" aria-haspopup="true" aria-expanded="false"><span class="tool-glyph graph-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.2 3.8v16.4h15.6"/><path d="M7 16.6c3.2 0 3.6-8.4 6.8-8.4 2.3 0 2.6 3 5.4 3"/></svg></span></button>
+                <div class="graph-tool-split">
+                    <button class="tool-button" id="graph-tool" aria-label="График"><span class="tool-glyph graph-glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.2 3.8v16.4h15.6"/><path d="M7 16.6c3.2 0 3.6-8.4 6.8-8.4 2.3 0 2.6 3 5.4 3"/></svg></span></button>
+                    <button class="line-menu-caret graph-menu-caret" id="graph-menu-caret" type="button" aria-label="ТИП ГРАФИКА" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M1 2.4 4 6l3-3.6Z" fill="currentColor"/></svg></button>
+                </div>
                 <input id="image-file" type="file" accept="image/*" hidden>
             </div>
             <div class="rail-section rail-settings">
@@ -288,6 +294,13 @@
                         <span class="tb-label">Штрих</span>
                         <div class="line-style-trigger" id="selection-style-trigger" data-param="lineStyle" title="Выбрать стиль линии">
                             <svg viewBox="0 0 40 16" width="40" height="16" aria-hidden="true"><path d="M2 8h36" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                        </div>
+                    </div>
+                    <span class="toolbar-divider" data-chunk="brushType"></span>
+                    <div class="tb-item" data-chunk="brushType">
+                        <span class="tb-label">Тип</span>
+                        <div class="line-style-trigger" id="selection-brush-type-trigger" data-param="brushType" title="Выбрать тип кисти">
+                            <span class="bto-trigger-icon" id="selection-brush-type-icon"></span>
                         </div>
                     </div>
                     <span class="toolbar-divider" data-chunk="circleCenter"></span>
@@ -470,6 +483,14 @@
                             <button class="toolbar-color-swap" type="button" title="Поменять цвета местами" aria-label="Поменять цвета местами">
                                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3 3 6l3 3M3 6h10a3 3 0 0 1 3 3M14 17l3-3-3-3m3 3H7a3 3 0 0 1-3-3"/></svg>
                             </button>
+                        </div>
+                    </div>
+                    <span class="toolbar-divider"></span>
+                    <div class="tb-item" id="brush-type-item">
+                        <span class="tb-label">Тип</span>
+                        <div class="line-style-trigger" id="brush-type-trigger" title="Выбрать тип кисти">
+                            <span class="bto-trigger-icon" id="brush-type-trigger-icon"></span>
+                            <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
                         </div>
                     </div>
                     <span class="toolbar-divider"></span>
@@ -923,6 +944,30 @@
                 <button class="line-style-option" data-style="dashdot"><svg viewBox="0 0 60 16"><path d="M4 8h52" stroke="#fff" stroke-width="2" stroke-dasharray="10 4 2 4"/></svg></button>
             </div>
 
+            <!-- Меню выбора типа кисти (только инструмент «Кисть») -->
+            <div class="brush-type-popover" id="brush-type-popover" hidden role="menu">
+                <button class="brush-type-option active" data-brush="paint" type="button" role="menuitemradio" aria-checked="true">
+                    <span class="bto-preview"></span>
+                    <span class="bto-names"><span class="bto-name">Мазок кистью</span><span class="bto-sub">Щільний, широкий</span></span>
+                    <svg class="bto-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+                </button>
+                <button class="brush-type-option" data-brush="pencil" type="button" role="menuitemradio" aria-checked="false">
+                    <span class="bto-preview"></span>
+                    <span class="bto-names"><span class="bto-name">Карандаш</span><span class="bto-sub">Тонкий, зернистий</span></span>
+                    <svg class="bto-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+                </button>
+                <button class="brush-type-option" data-brush="marker" type="button" role="menuitemradio" aria-checked="false">
+                    <span class="bto-preview"></span>
+                    <span class="bto-names"><span class="bto-name">Маркер</span><span class="bto-sub">Широкий, рівний</span></span>
+                    <svg class="bto-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+                </button>
+                <button class="brush-type-option" data-brush="soft" type="button" role="menuitemradio" aria-checked="false">
+                    <span class="bto-preview"></span>
+                    <span class="bto-names"><span class="bto-name">Мягкая кисть</span><span class="bto-sub">М'який, розмитий</span></span>
+                    <svg class="bto-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+                </button>
+            </div>
+
             <!-- Меню наконечников соединителя -->
             <div class="connector-cap-popover" id="connector-cap-popover" hidden>
                 <button class="connector-cap-option active" data-cap="none" type="button"><span class="connector-cap-icon">—</span><span>Немає</span></button>
@@ -1308,6 +1353,10 @@
             <div class="canvas-stage" id="canvas-container">
                 <canvas id="canvas" aria-label="Полотно дошки"></canvas>
                 <canvas id="laser-canvas" class="laser-canvas" aria-hidden="true"></canvas>
+                <div class="color-loupe" id="color-loupe" hidden aria-hidden="true">
+                    <canvas class="color-loupe-view" id="color-loupe-view" width="448" height="448"></canvas>
+                    <span class="color-loupe-hex" id="color-loupe-hex"></span>
+                </div>
                 <div class="uc-hover-tip" id="uc-hover-tip" hidden aria-hidden="true"></div>
                 <div class="graph-expression-overlays" id="graph-expression-overlays" aria-hidden="true" data-i18n-skip></div>
                 <div class="inline-video-layer" id="inline-video-layer" hidden></div>
@@ -1464,8 +1513,8 @@
     <script src="board-surface.js?v=20261202-surface"></script>
     <script src="unit-circle-layout.js?v=20261203-circle"></script>
     <script src="rail-tooltip.js?v=20261216-tooltip"></script>
-    <script src="canvas-cursor.js?v=20261201-cursor"></script>
-    <script src="app.js?v=20261212-emoji1"></script>
+    <script src="canvas-cursor.js?v=20261229-brushtype2"></script>
+    <script src="app.js?v=20261229-brushp1"></script>
     <script src="local-backup-core.js"></script>
     <!-- Кастомная рамка окна: меню ⋮, управление окном, название, перетаскивание -->
     <script src="chrome.js"></script>

@@ -758,8 +758,8 @@ test('app.js: updatePanels — режим selection, пропуск selection-ui
     assert(updatePanelsBody.includes('group.dataset.selectionUi'), 'цикл активации пропускает сервисные группы');
     assert(updatePanelsBody.includes('updateSelectionCommonToolbar()'), 'синхронизация общей группы вызывается');
     assert(updatePanelsBody.includes('syncSelectionAngleField()'), 'синхронизация поля угла на месте');
-    assert(/if \(!selectionMode\) syncPenAssistControls\(\);/.test(updatePanelsBody),
-        'одиночные синхронизации помощников только вне мультивыделения');
+    assert(/if \(!selectionMode\) \{[^}]*syncPenAssistControls\(\);[^}]*syncBrushTypeControls\(\);[^}]*\}/.test(updatePanelsBody),
+        'одиночные синхронизации (помощники и «Тип») только вне мультивыделения');
 });
 
 test('app.js: неприменимые контролы скрываются через style.display, а не hidden', () => {

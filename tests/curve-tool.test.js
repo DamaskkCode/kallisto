@@ -474,6 +474,129 @@ test('objectBounds учитывает выгиб Безье за пределы 
         'по x границы охватывают узлы: ' + JSON.stringify(bounds));
 });
 
+test('замкнутая кривая: старое дублирование последней точки не даёт лишнего сегмента', () => {
+    const ctx = loadGeometry();
+    const unique = [{ x: 0, y: 0 }, { x: 50, y: 20 }, { x: 10, y: 60 }];
+    const withDuplicate = unique.concat([{ x: 0, y: 0 }]);
+    const first = ctx.nodeCurveBezierSegments(unique, true);
+    const second = ctx.nodeCurveBezierSegments(withDuplicate, true);
+    assert(first.length === 3 && second.length === 3,
+        'ожидалось 3 сегмента у замкнутой кривой, получено ' + first.length + '/' + second.length);
+});
+
+// ---------- H. Завершение, стили и зеркало ----------
+
+console.log('\nЗавершение полилинии, стили кривой и зеркало:');
+
+test('finishPolyline убирает дублирующий последний узел замкнутой кривой', () => {
+    const state = {
+        polyline: {
+            id: 'c-close', type: 'curve', closed: false,
+            points: [{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 60 }, { x: 2, y: 1 }]
+        },
+        polylineUndoDepth: 0,
+        selected: null,
+        selectedIds: new Set(),
+        camera: { zoom: 1 }
+    };
+    const { context, objects } = loadFinish(state);
+    context.finishPolyline();
+    assert(objects.length === 1, 'объект не добавлен');
+    assert(objects[0].closed === true, 'контур не замкнут');
+    assert(objects[0].points.length === 3, 'дублирующий узел не удалён: ' + objects[0].points.length);
+    assert(pointNear(objects[0].points[2], { x: 60, y: 60 }),
+        'последним должен остаться третий узел: ' + JSON.stringify(objects[0].points));
+});
+
+test('drawNodeCurve рисует wavy/calligraphy как полилиния и заливает замкнутый контур', () => {
+    const draws = [];
+    const fills = [];
+    const ctx = {
+        beginPath() { draws.push('begin'); },
+        moveTo() { draws.push('move'); },
+        lineTo() { draws.push('line'); },
+        bezierCurveTo() { draws.push('bezier'); },
+        closePath() { draws.push('close'); },
+        fill() { fills.push('fill'); },
+        stroke() { draws.push('stroke'); }
+    };
+    const sandbox = Object.assign({}, GLOBALS, {
+        ctx,
+        state: { lineStyle: 'solid', width: 3, stroke: '#000000', fill: '#ffffff' },
+        applyLineStyle: (style) => draws.push('style:' + style),
+        drawTaperedStroke: (c, pts, width, color, closed) => draws.push('wavy:' + pts.length + ':' + closed),
+        drawCalligraphyStroke: (c, pts, width, color, closed) => draws.push('calligraphy:' + pts.length + ':' + closed)
+    });
+    const context = vm.createContext(sandbox);
+    for (const name of ['nodeCurveBezierSegments', 'nodeCurveSamplePoints', 'drawNodeCurve', 'tracePolylinePath']) {
+        vm.runInContext(extractFunction(name), context);
+    }
+    const curve = {
+        id: 'curve-style', type: 'curve', closed: true, fill: true,
+        points: [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 40, y: 70 }]
+    };
+    context.drawNodeCurve({ ...curve, style: 'wavy' });
+    assert(fills.length === 1, 'замкнута wavy-кривая має заливатися');
+    const wavy = draws.find(item => item.startsWith('wavy:'));
+    assert(wavy && wavy.endsWith(':true'), 'wavy має отримати замкнений контур: ' + JSON.stringify(draws));
+    draws.length = 0;
+    fills.length = 0;
+    context.drawNodeCurve({ ...curve, style: 'calligraphy' });
+    assert(fills.length === 1, 'замкнута каліграфічна крива має заливатися');
+    const calligraphy = draws.find(item => item.startsWith('calligraphy:'));
+    assert(calligraphy && calligraphy.endsWith(':true'),
+        'calligraphy має отримати замкнений контур: ' + JSON.stringify(draws));
+    draws.length = 0;
+    fills.length = 0;
+    context.drawNodeCurve({ ...curve, style: 'dashed' });
+    assert(draws.includes('style:dashed') && draws.includes('stroke') && draws.includes('bezier'),
+        'пунктирна крива має малюватися Безьє зі стилем: ' + JSON.stringify(draws));
+});
+
+test('крива по вузлах дзеркалиться, а старий штрих-крива з brush — ні', () => {
+    const sandbox = Object.assign({}, GLOBALS, {
+        objectBounds: object => {
+            const points = object.points || [];
+            const xs = points.map(point => point.x);
+            const ys = points.map(point => point.y);
+            const left = Math.min(...xs), top = Math.min(...ys);
+            return { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+        },
+        normalizeAngleRad: angle => angle
+    });
+    const context = vm.createContext(sandbox);
+    for (const name of ['isNodeCurve', 'isFlippableObject', 'mirrorObjectGeometry']) {
+        vm.runInContext(extractFunction(name), context);
+    }
+    const curve = { type: 'curve', points: [{ x: 10, y: 20 }, { x: 110, y: 60 }] };
+    assert(context.isFlippableObject(curve) === true, 'крива по вузлах має дзеркалитися');
+    assert(context.mirrorObjectGeometry(curve, 'x') === true, 'mirror повернув false');
+    assert(pointNear(curve.points[0], { x: 110, y: 20 }) && pointNear(curve.points[1], { x: 10, y: 60 }),
+        'точки не віддзеркалилися: ' + JSON.stringify(curve.points));
+    const oldStrokeCurve = { type: 'curve', brush: 'paint', points: [{ x: 0, y: 0 }] };
+    assert(context.isFlippableObject(oldStrokeCurve) === false, 'штрих-крива з brush не має дзеркалитися');
+});
+
+test('setTool дороблює незавершену полілінію/криву при зміні інструмента', () => {
+    const start = appSource.indexOf('function setTool(');
+    const end = appSource.indexOf('\nfunction ', start + 10);
+    assert(start >= 0 && end > start, 'не знайдено setTool');
+    const body = appSource.slice(start, end);
+    assert(body.includes('if (state.polyline && tool !== state.tool) finishPolyline();'),
+        'setTool має завершувати активну полілінію/криву перед зміною інструмента');
+});
+
+test('коміт «Линии» відкидає клік без протяжки й прибирає запис історії', () => {
+    const start = appSource.indexOf('function pointerUp(event)');
+    const end = appSource.indexOf('if (state.dragMode?.kind === \'connector\'', start);
+    const commit = appSource.slice(start, end);
+    assert(commit.includes('const degenerateLine ='), 'немає перевірки нульової лінії в pointerUp');
+    assert(commit.includes('if (degenerateLine)') && commit.includes('undoStack.pop()'),
+        'нульова лінія має прибирати власний запис історії');
+    assert(commit.includes('} else {') && commit.includes('layer.objects.push(finishedStroke)'),
+        'нульова лінія не має додаватися на шар');
+});
+
 // ---------- Итог ----------
 
 console.log('\n' + passed + ' пройдено, ' + failed + ' не удалось');

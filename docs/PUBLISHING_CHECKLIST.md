@@ -122,6 +122,27 @@ Status of each item before the first public push.
       (`tools/upload-release-asset.js`). Verified by a real helper run from an
       installed copy: download from GitHub → `.sha256` → silent install →
       restart (`downloading → verifying → installing → restarting → done`).
+- [x] Release `v1.2.5` published on 30.12.2026: brush type selection for the
+      Brush tool and for multi-selection (dense/broad, thin/grainy, wide/even,
+      soft/blurry presets; tinted grain texture, layered soft rendering,
+      time-based smoothing, width taper, nib-angle grain; per-board storage),
+      commit-time post-correction (Gaussian smoothing + pressure-aware RDP +
+      exit flick with tipMin), six line styles (solid, wavy, calligraphy,
+      dotted, dashed, dash-dot) with `Shift+X` cycling and per-board storage,
+      split Line/Graph tool buttons, canvas-cursor refresh (SVG cursors per
+      brush type/style/colour, eraser and eyedropper cursors, colour sampling
+      loupe with HEX), stroke-fidelity fixes (thick/soft strokes no longer
+      clipped in previews/export/cache; dirty bounds cover width and
+      softness; polyline closes near its start) and rendering fixes (stale
+      zoom-preview flash after a move removed; drag residuals and partially
+      painted selections removed via the per-gesture dirty-union cache flush).
+      `Kallisto-Setup-1.2.5.exe` is 129 461 608 bytes, SHA-256
+      `a66c65648d8351ff2dfd3ded786de5624787a5442acbf1842c1320d366bfaea6`
+      (`dist/latest.yml` matches); the release carries the
+      `<!-- kallisto-version:1.2.5 -->` / `<!-- kallisto-build:1 -->` markers
+      and all three assets were attached through the GitHub upload endpoint
+      (`tools/upload-release-asset.js`); the tag `v1.2.5` was created on the
+      public mirror commit `1f9f3ea`.
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no

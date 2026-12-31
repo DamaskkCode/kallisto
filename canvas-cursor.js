@@ -238,17 +238,20 @@
      * почти чёрного), а «белые» детали — корпус маркера, металл обжима и
      * блики — приглушены до светло-серых: на белом листе они больше не
      * сливаются с фоном и не выглядят белой обводкой вокруг инструмента.
-     * На тёмном холсте — прежний светлый контур и яркие блики.
+     * На тёмном холсте контур тоже тонкий (0.8) и холодный светло-сланцевый
+     * #cbd5e1, а корпус маркера, обжим и наконечник — стальные (#94a3b8, а не
+     * почти белые): белый цвет карандаша остаётся самым светлым акцентом и
+     * инструмент не превращается в белое пятно на тёмном листе.
      */
     function brushArt(type, color, dark, lineStyle, tfOverride) {
-        const o = dark ? '#e2e8f0' : '#334155';
-        const sw = dark ? 1.15 : 0.8;
+        const o = dark ? '#cbd5e1' : '#334155';
+        const sw = 0.8;
         const highlight = dark ? '#ffffff' : '#e2e8f0';
-        const metal = dark ? '#cbd5e1' : '#94a3b8';
-        const metalShade = dark ? '#64748b' : '#475569';
-        const markerBody = dark ? '#f1f5f9' : '#cbd5e1';
-        const highlightOpacity = dark ? '.95' : '.8';
-        const nibMid = dark ? '#f8fafc' : '#dbe3ee';
+        const metal = '#94a3b8';
+        const metalShade = '#475569';
+        const markerBody = dark ? '#94a3b8' : '#cbd5e1';
+        const highlightOpacity = dark ? '.5' : '.8';
+        const nibMid = dark ? '#cbd5e1' : '#dbe3ee';
         const tf = tfOverride || 'translate(6 27) rotate(45)';
         const style = LINE_STYLES.includes(lineStyle) ? lineStyle : 'solid';
         let defs = '';

@@ -143,6 +143,22 @@ Status of each item before the first public push.
       and all three assets were attached through the GitHub upload endpoint
       (`tools/upload-release-asset.js`); the tag `v1.2.5` was created on the
       public mirror commit `1f9f3ea`.
+- [x] Release `v1.2.5` **rebuilt (build 2) on 31.12.2026**: post-release fixes —
+      readable Brush cursor on light and dark boards (thin 0.8 outline, steel
+      instead of near-white parts; dark-grid sheet added), redo preserved after
+      empty gestures (zero-length line, connector without drag, cancelled
+      arc/polyline), `brushType` no longer applies to geometric node curves, and
+      the Graph menu caret toggles the menu / clicks inside no longer dismiss
+      it. `package.json` carries `"kallistoBuild": 2`; `Kallisto-Setup-1.2.5.exe`
+      is 129 462 339 bytes, SHA-256
+      `d3a48e26ca7ba9a85e3b7fc57d8dc495065afe5b8141e520d0f631084651b870`
+      (`dist/latest.yml` matches). The `v1.2.5` release description and all
+      three assets were replaced through the GitHub API, markers are
+      `<!-- kallisto-version:1.2.5 -->` / `<!-- kallisto-build:2 -->`, and the
+      `v1.2.5` tag was moved to the public mirror build-2 commit `0b3241f`.
+      Verified from the public API: `releases/latest` returns build 2,
+      `isUpdateAvailable('1.2.5','1.2.5',2,1)` is true, and the packaged build
+      reports `currentBuild: 2` with `available: false`.
 - [x] Repository switched Private → Public (12.12.2026) via the GitHub
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no

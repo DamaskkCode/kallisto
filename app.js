@@ -4638,6 +4638,7 @@ const state = {
     polyline: null,
     polylineClickAt: 0,
     polylineUndoDepth: 0,
+    draftUndoDepth: 0,
     panning: false,
     panOrigin: null,
     dragMode: null,
@@ -5084,6 +5085,9 @@ let connectorLabelEdit = null;
 // История действий и кэш
 const undoStack = [];
 const redoStack = [];
+// Снимок redo-стека на момент последнего remember(): нужен, чтобы отменить
+// запись истории у жеста, который завершился без правки, и вернуть redo.
+let rememberRedoBackup = null;
 // 150 шагов для обычной доски. Бюджет памяти не даёт большим доскам
 // накопить сотни полных копий и вытеснить вкладку в swap.
 const UNDO_STEP_LIMIT = 150;
@@ -5769,10 +5773,37 @@ function remember() {
 
     wbPerfTime('remember.push', () => {
         pushHistory(undoStack, wbPerfTime('remember.snapshot', snapshot));
+        // Запоминаем redo-стек: если жест закончится ничем (линия нулевой
+        // длины, коннектор без протяжки, отменённые дуга/ломаная),
+        // rollbackGestureHistory() вернёт «Повтор» на место.
+        rememberRedoBackup = redoStack.length
+            ? { undoDepth: undoStack.length, redo: redoStack.slice() }
+            : null;
         redoStack.length = 0;
     });
     updateHistoryButtons();
     scheduleBoardSave();
+}
+
+/**
+ * Откатывает запись истории, добавленную remember() в начале жеста, который
+ * так и не изменил доску (линия нулевой длины, коннектор без протяжки,
+ * отменённые дуга/ломаная): убирает лишний шаг Undo и возвращает redo-стек,
+ * который remember() очистил. Без этого пустой клик уничтожал «Повтор».
+ * expectedUndoDepth — глубина стека сразу после remember(); если за время
+ * жеста случилась другая правка или undo, запись не трогается.
+ */
+function rollbackGestureHistory(expectedUndoDepth) {
+    if (!expectedUndoDepth || undoStack.length !== expectedUndoDepth) return false;
+    const poppedDepth = undoStack.length;
+    undoStack.pop();
+    if (rememberRedoBackup && rememberRedoBackup.undoDepth === poppedDepth) {
+        redoStack.length = 0;
+        for (const entry of rememberRedoBackup.redo) redoStack.push(entry);
+    }
+    rememberRedoBackup = null;
+    updateHistoryButtons();
+    return true;
 }
 
 let boardSaveTimer = null;
@@ -6693,6 +6724,7 @@ function attachVersionRestoreHandlers() {
 /** Отмена последнего действия */
 function undo() {
     if (!undoStack.length) return;
+    rememberRedoBackup = null;
     pushHistory(redoStack, wbPerfTime('undo.snapshot', snapshot));
     restoreSnapshot(undoStack.pop());
     updateHistoryButtons();
@@ -6701,6 +6733,7 @@ function undo() {
 /** Повтор отмененного действия */
 function redo() {
     if (!redoStack.length) return;
+    rememberRedoBackup = null;
     pushHistory(undoStack, wbPerfTime('redo.snapshot', snapshot));
     restoreSnapshot(redoStack.pop());
     updateHistoryButtons();
@@ -15400,10 +15433,10 @@ if ($('#toggle-inspector')) {
 
 document.addEventListener('pointerdown', event => {
     const isPopoverClick = event.target.closest(
-        '#color-palette-popover, #line-style-popover, #brush-type-popover, #connector-cap-popover, #thickness-popover, #line-menu, #shape-menu, #emoji-menu, #emoji-text-popover, #page-menu, .tool-flyout'
+        '#color-palette-popover, #line-style-popover, #brush-type-popover, #connector-cap-popover, #thickness-popover, #line-menu, #shape-menu, #emoji-menu, #graph-menu, #emoji-text-popover, #page-menu, .tool-flyout'
     );
     const isTriggerClick = event.target.closest(
-        '#line-menu-toggle, #line-menu-caret, #shape-menu-toggle, #emoji-menu-toggle, #text-emoji-button, #page-indicator, .brush-glyph, #pen-color-btn, #stroke-color-btn, #fill-color-btn, #text-color-btn, #object-text-color, [data-color-target], .color-dropdown-trigger, [id*="color-btn"], [id*="line-style-trigger"], [id*="thickness-trigger"], #brush-type-trigger, #selection-brush-type-trigger, #connector-start-cap, #connector-end-cap'
+        '#line-menu-toggle, #line-menu-caret, #shape-menu-toggle, #emoji-menu-toggle, #graph-menu-caret, #text-emoji-button, #page-indicator, .brush-glyph, #pen-color-btn, #stroke-color-btn, #fill-color-btn, #text-color-btn, #object-text-color, [data-color-target], .color-dropdown-trigger, [id*="color-btn"], [id*="line-style-trigger"], [id*="thickness-trigger"], #brush-type-trigger, #selection-brush-type-trigger, #connector-start-cap, #connector-end-cap'
     );
 
     if (!isPopoverClick && !isTriggerClick) {
@@ -21842,6 +21875,7 @@ function pointerDown(event) {
     if (state.tool === 'arc') {
         if (!state.draft) {
             remember();
+            state.draftUndoDepth = undoStack.length;
             state.draft = { id: makeId(), type: 'shape', shape: 'arc', points: [world, world], arcAngle: 0, arcPhase: 'radius', rotation: 0, ...styleOptions() };
             if ($('#canvas-hint')) $('#canvas-hint').textContent = 'Радиус: наведите курсор и нажмите левую кнопку';
         } else if (state.draft.arcPhase === 'radius') {
@@ -21964,6 +21998,7 @@ function pointerDown(event) {
             }
         }
         remember();
+        state.draftUndoDepth = undoStack.length;
         state.selected = null;
         state.selectedIds.clear();
         const target = connectorSnapTarget(world);
@@ -22279,6 +22314,7 @@ function pointerDown(event) {
         if (state.tool === 'circle') state.draft.showCenter = Boolean(state.showShapeCenter);
     }
     if (state.draft) {
+        state.draftUndoDepth = undoStack.length;
         state.dragMode = { kind: 'draw' };
         // Стилус/тач иногда приходит без активного pointer (драйвер уже отпустил
         // контакт) — без try/catch исключение оставило бы штрих «залипшим».
@@ -22743,10 +22779,7 @@ function pointerUp(event) {
             (linePoints[1]?.y || 0) - (linePoints[0]?.y || 0)
         ) * Math.max(.05, Number(state.camera.zoom) || 1) < 2;
         if (degenerateLine) {
-            if (undoStack.length) {
-                undoStack.pop();
-                updateHistoryButtons();
-            }
+            rollbackGestureHistory(state.draftUndoDepth);
         } else {
             // Новый штрих уже сглажен на входе и не должен меняться после рисования:
             // помечаем его, чтобы idle-прореживание никогда не трогало его точки.
@@ -22759,6 +22792,7 @@ function pointerUp(event) {
             shouldSave = true;
         }
         state.draft = null;
+        state.draftUndoDepth = 0;
         state.lastBrushSample = null;
         state.brushStabilizer = null;
         updatePanels();
@@ -22779,11 +22813,11 @@ function pointerUp(event) {
             state.selected = connector.id;
             state.selectedIds = new Set([connector.id]);
             shouldSave = true;
-        } else if (undoStack.length) {
-            undoStack.pop();
-            updateHistoryButtons();
+        } else {
+            rollbackGestureHistory(state.draftUndoDepth);
         }
         state.draft = null;
+        state.draftUndoDepth = 0;
         state.connectorHover = null;
         state.connectorHoverKey = '';
         updatePanels();
@@ -23426,8 +23460,11 @@ function finishArc() {
         state.selected = null;
         state.selectedIds.clear();
         scheduleBoardSave();
-    } else if (undoStack.length) undoStack.pop();
+    } else {
+        rollbackGestureHistory(state.draftUndoDepth);
+    }
     state.draft = null;
+    state.draftUndoDepth = 0;
     state.dragMode = null;
     if ($('#canvas-hint')) {
         $('#canvas-hint').textContent = state.tool === 'arc'
@@ -25509,11 +25546,10 @@ function finishPolyline() {
         state.selected = null;
         state.selectedIds.clear();
         scheduleBoardSave();
-    } else if (state.polylineUndoDepth && undoStack.length === state.polylineUndoDepth) {
-        // Жодної точки не поставили — прибираємо власний запис історії,
-        // не чіпаючи чужі (якщо за час малювання сталася інша правка).
-        undoStack.pop();
-        updateHistoryButtons();
+    } else {
+        // Жодної точки не поставили — прибираємо власний запис історії
+        // й повертаємо redo-стек (якщо за час малювання не було інших правок).
+        rollbackGestureHistory(state.polylineUndoDepth);
     }
     state.polyline = null;
     state.polylineUndoDepth = 0;
@@ -26855,7 +26891,11 @@ const SELECTION_COMMON_PARAMETERS = [
     {
         id: 'brushType',
         control: 'brushType',
-        supportsObject: object => Boolean(object) && (object.type === 'stroke' || object.type === 'curve'),
+        // Узловая кривая (curve без brush) — геометрический объект, а не штрих
+        // кисти: общий пресет не должен писать ей brush и превращать в штрих.
+        supportsObject: object => Boolean(object) && (
+            object.type === 'stroke' || (object.type === 'curve' && Boolean(object.brush))
+        ),
         readValues: object => [object.brush || 'paint'],
         equal: selectionStringEqual,
         write: (object, value) => { object.brush = value; }
@@ -28618,8 +28658,8 @@ window.addEventListener('keydown', event => {
         if (state.draft?.shape === 'arc') {
             state.draft = null;
             state.dragMode = null;
-            if (undoStack.length) undoStack.pop();
-            updateHistoryButtons();
+            rollbackGestureHistory(state.draftUndoDepth);
+            state.draftUndoDepth = 0;
             if ($('#canvas-hint')) $('#canvas-hint').textContent = 'Колесо: масштаб · Средняя кнопка: перемещение · Выбор: обведите объекты лассо';
             redraw();
         } else if (state.draft?.type === 'connector') {
@@ -28627,17 +28667,14 @@ window.addEventListener('keydown', event => {
             state.dragMode = null;
             state.connectorHover = null;
             state.connectorHoverKey = '';
-            if (undoStack.length) undoStack.pop();
-            updateHistoryButtons();
+            rollbackGestureHistory(state.draftUndoDepth);
+            state.draftUndoDepth = 0;
             redraw();
         }
         if (state.polyline) {
             // Скасування недомамальованої кривої/полілінії прибирає і власний
             // запис історії — інакше Ctrl+Z після Esc нічого б не робив.
-            if (state.polylineUndoDepth && undoStack.length === state.polylineUndoDepth) {
-                undoStack.pop();
-                updateHistoryButtons();
-            }
+            rollbackGestureHistory(state.polylineUndoDepth);
             state.polyline = null;
             state.polylineUndoDepth = 0;
             redraw();

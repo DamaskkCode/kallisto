@@ -626,6 +626,33 @@ test('эмодзи: глиф и размер с клампом 16–400', () => 
     assert(emoji.width === 16 && emoji.height === 16, 'кламп 16');
 });
 
+test('brushType: узловая кривая без brush не получает пресет и не превращается в штрих', () => {
+    const ctx = loadCommon();
+    const descriptor = ctx.findSelectionCommonDescriptor('brushType');
+    const nodeCurve = makeLine('nc', { type: 'curve' });
+    const stroke = makeLine('st', { type: 'stroke', brush: 'paint' });
+    const brushCurve = makeLine('bc', { type: 'curve', brush: 'paint' });
+    assert(descriptor.supportsObject(stroke) === true, 'stroke поддерживает brushType');
+    assert(descriptor.supportsObject(brushCurve) === true, 'штрих-кривая с brush поддерживает brushType');
+    assert(descriptor.supportsObject(nodeCurve) === false, 'узловая кривая без brush не поддерживает brushType');
+    assert(descriptor.supportsObject(makeLine('ln', { type: 'line' })) === false, 'line не поддерживает brushType');
+
+    const pointsBefore = JSON.stringify(nodeCurve.points);
+    assert(ctx.selectionCommonParameters([stroke, nodeCurve]).includes('brushType') === false,
+        'в смешанном выделении stroke + узловая кривая brushType скрыт');
+    assert(ctx.selectionCommonParameters([stroke, brushCurve]).includes('brushType') === true,
+        'stroke + штрих-кривая показывают brushType');
+
+    assert(ctx.applyCommonParameter('brushType', 'marker', [nodeCurve]) === false, 'одиночная узловая кривая не меняется');
+    assert(ctx.__calls.remember === 0, 'remember не вызван для узловой кривой');
+    assert(ctx.applyCommonParameter('brushType', 'marker', [nodeCurve, stroke]) === true, 'stroke изменяется');
+    assert(stroke.brush === 'marker', 'штрих получил новый пресет');
+    assert(!('brush' in nodeCurve), 'узловой кривой brush не записан');
+    assert(nodeCurve.type === 'curve' && JSON.stringify(nodeCurve.points) === pointsBefore,
+        'тип и точки узловой кривой не тронуты');
+    assert(ctx.__calls.remember === 1, 'remember один раз');
+});
+
 test('коннектор: наконечники, маршрут, подпись, анимация, цвет маркера', () => {
     const ctx = loadCommon();
     const cn = makeConnector('c');

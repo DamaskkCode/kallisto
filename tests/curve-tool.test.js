@@ -155,11 +155,15 @@ function loadGeometry() {
 }
 
 /** Песочница для finishPolyline: слой, сохранение, панели, перерисовка. */
-function loadFinish(state) {
+function loadFinish(state, history) {
     const objects = [];
     const calls = [];
+    const undoStack = (history && history.undoStack) || [];
+    const redoStack = (history && history.redoStack) || [];
     const sandbox = Object.assign({}, GLOBALS, {
-        undoStack: [],
+        undoStack,
+        redoStack,
+        rememberRedoBackup: (history && history.rememberRedoBackup) || null,
         activeLayer: () => ({ objects }),
         scheduleBoardSave: () => calls.push('save'),
         updatePanels: () => calls.push('panels'),
@@ -169,7 +173,8 @@ function loadFinish(state) {
     });
     const context = vm.createContext(sandbox);
     vm.runInContext(extractFunction('finishPolyline'), context);
-    return { context, objects, calls };
+    vm.runInContext(extractFunction('rollbackGestureHistory'), context);
+    return { context, objects, calls, undoStack, redoStack, sandbox };
 }
 
 // ---------- Фикстуры ----------
@@ -386,20 +391,66 @@ test('сохраняет объект с type "curve", чистит выделе
         'updatePanels и redraw должны быть вызваны: ' + JSON.stringify(calls));
 });
 
-test('одна точка: объект не сохраняется, состояние чистится', () => {
+test('одна точка: объект не сохраняется, состояние чистится, redo-стек возвращается', () => {
     const state = {
         polyline: { id: 'c2', type: 'curve', points: [{ x: 0, y: 0 }], closed: false },
-        polylineUndoDepth: 0,
+        polylineUndoDepth: 2,
         selected: 'x',
         selectedIds: new Set(['x']),
         camera: { zoom: 1 }
     };
-    const { context, objects, calls } = loadFinish(state);
+    const redoEntry = { layers: [{ id: 'past', objects: [] }] };
+    const { context, objects, calls, undoStack, redoStack, sandbox } = loadFinish(state, {
+        undoStack: ['before-gesture', 'gesture-snapshot'],
+        redoStack: [],
+        rememberRedoBackup: { undoDepth: 2, redo: [redoEntry] }
+    });
     context.finishPolyline();
     assert(objects.length === 0, 'одна точка не должна попадать на слой: ' + JSON.stringify(objects));
     assert(state.polyline === null, 'state.polyline должен стать null');
     assert(calls.includes('panels') && calls.includes('redraw'),
         'панели и перерисовка должны вызываться: ' + JSON.stringify(calls));
+    assert(undoStack.length === 1 && undoStack[0] === 'before-gesture',
+        'лишний шаг Undo у пустой полилинии убирается: ' + JSON.stringify(undoStack));
+    assert(redoStack.length === 1, 'redo-стек жеста должен восстановиться');
+    assert(redoStack[0] === redoEntry, 'возвращается тот же снимок redo');
+    assert(sandbox.rememberRedoBackup === null, 'резервная копия redo очищается');
+});
+
+test('одна точка при изменившейся глубине истории не трогает чужие записи', () => {
+    const state = {
+        polyline: { id: 'c2b', type: 'curve', points: [{ x: 0, y: 0 }], closed: false },
+        polylineUndoDepth: 1,
+        selected: null,
+        selectedIds: new Set(),
+        camera: { zoom: 1 }
+    };
+    const { context, undoStack, redoStack } = loadFinish(state, {
+        undoStack: ['before-gesture', 'foreign-change', 'another'],
+        redoStack: ['keep-me']
+    });
+    context.finishPolyline();
+    assert(JSON.stringify(undoStack) === JSON.stringify(['before-gesture', 'foreign-change', 'another']),
+        'чужие записи Undo не удаляются: ' + JSON.stringify(undoStack));
+    assert(JSON.stringify(redoStack) === JSON.stringify(['keep-me']),
+        'чужой redo не затирается: ' + JSON.stringify(redoStack));
+});
+
+test('история жеста: rollbackGestureHistory чистит свой шаг и возвращает redo только при совпадении глубины', () => {
+    const state = { polyline: null, polylineUndoDepth: 0, selected: null, selectedIds: new Set(), camera: { zoom: 1 } };
+    const { context, undoStack, redoStack, sandbox } = loadFinish(state, {
+        undoStack: ['a', 'b'],
+        redoStack: [],
+        rememberRedoBackup: { undoDepth: 2, redo: ['r1', 'r2'] }
+    });
+    assert(context.rollbackGestureHistory(1) === false, 'несовпадение глубины — отказ');
+    assert(JSON.stringify(undoStack) === JSON.stringify(['a', 'b']), 'стек Undo не тронут');
+    assert(redoStack.length === 0, 'redo не тронут при отказе');
+    assert(context.rollbackGestureHistory(2) === true, 'совпадение глубины — откат');
+    assert(JSON.stringify(undoStack) === JSON.stringify(['a']), 'удалён только шаг жеста');
+    assert(JSON.stringify(redoStack) === JSON.stringify(['r1', 'r2']), 'redo восстановлен');
+    assert(sandbox.rememberRedoBackup === null, 'резерв сброшен');
+    assert(context.rollbackGestureHistory(0) === false, 'без ожидаемой глубины откат не выполняется');
 });
 
 test('близкие первый/последний точки замыкают контур (closed = true)', () => {
@@ -591,10 +642,36 @@ test('коміт «Линии» відкидає клік без протяжк�
     const end = appSource.indexOf('if (state.dragMode?.kind === \'connector\'', start);
     const commit = appSource.slice(start, end);
     assert(commit.includes('const degenerateLine ='), 'немає перевірки нульової лінії в pointerUp');
-    assert(commit.includes('if (degenerateLine)') && commit.includes('undoStack.pop()'),
-        'нульова лінія має прибирати власний запис історії');
+    assert(commit.includes('if (degenerateLine)') && commit.includes('rollbackGestureHistory(state.draftUndoDepth)'),
+        'нульова лінія має прибирати власний запис історії й повертати redo');
     assert(commit.includes('} else {') && commit.includes('layer.objects.push(finishedStroke)'),
         'нульова лінія не має додаватися на шар');
+});
+
+test('скасовані жести (конектор, дуга, полілінія, Esc) відкочують історію через rollbackGestureHistory', () => {
+    const pointerUp = extractFunction('pointerUp');
+    assert(/rollbackGestureHistory\(state\.draftUndoDepth\)/.test(pointerUp),
+        'конектор без протяжки повертає redo');
+    const finishArc = extractFunction('finishArc');
+    assert(/rollbackGestureHistory\(state\.draftUndoDepth\)/.test(finishArc),
+        'дуга без кута повертає redo');
+    const finishPolyline = extractFunction('finishPolyline');
+    assert(/rollbackGestureHistory\(state\.polylineUndoDepth\)/.test(finishPolyline),
+        'порожня полілінія повертає redo');
+    // В обробнику Escape це остання гілка `state.draft?.shape === 'arc'`
+    // (раніше в коді є перевірки для відмальовки/оновлення прев'ю дуги).
+    const escStart = appSource.lastIndexOf('if (state.draft?.shape === \'arc\')');
+    assert(escStart > 0, 'найдено обробник Escape для незавершених жестів');
+    const escBlock = appSource.slice(escStart - 400, escStart + 2200);
+    assert(/state\.draft\?\.shape === 'arc'[\s\S]{0,220}rollbackGestureHistory\(state\.draftUndoDepth\)/.test(escBlock),
+        'Esc на дузі повертає redo');
+    assert(/state\.draft\?\.type === 'connector'[\s\S]{0,260}rollbackGestureHistory\(state\.draftUndoDepth\)/.test(escBlock),
+        'Esc на конекторі повертає redo');
+    assert(/if \(state\.polyline\)[\s\S]{0,360}rollbackGestureHistory\(state\.polylineUndoDepth\)/.test(escBlock),
+        'Esc на полілінії/кривій повертає redo');
+    for (const marker of ['state.draftUndoDepth = undoStack.length', 'state.polylineUndoDepth = undoStack.length']) {
+        assert(appSource.includes(marker), 'глубина истории жеста запоминается: ' + marker);
+    }
 });
 
 // ---------- Итог ----------

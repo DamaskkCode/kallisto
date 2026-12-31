@@ -196,12 +196,27 @@ test('кисть — SVG 32×32, точка опоры 6 27, четыре раз
     }
     assert.strictEqual(new Set(Object.values(urls)).size, 4, 'у каждого штриха свой рисунок');
     assert.ok(urls.paint.includes('#c98a4b'), 'мазок кистью: деревянная ручка');
-    assert.ok(urls.paint.includes('#cbd5e1'), 'мазок кистью: металлический обжим');
+    assert.ok(urls.paint.includes('#94a3b8'), 'мазок кистью: стальной обжим на светлом холсте');
     assert.ok(urls.pencil.includes('#fda4af'), 'карандаш: ластик');
     assert.ok(urls.pencil.includes('#e8c08a'), 'карандаш: деревянный конус');
-    assert.ok(urls.marker.includes('#f1f5f9'), 'маркер: корпус');
+    assert.ok(urls.marker.includes('#cbd5e1'), 'маркер: серый корпус на светлом холсте');
     assert.ok(urls.marker.includes('L-.4 .4'), 'маркер: скошенный наконечник');
     assert.ok(urls.soft.includes('radialGradient'), 'мягкая кисть: мягкое пятно');
+});
+
+test('светлый холст: тонкий сланцевый контур и никаких белых деталей, сливающихся с фоном', () => {
+    for (const type of WBCursor.brushTypes) {
+        for (const style of WBCursor.lineStyles) {
+            const light = decodeSvg(WBCursor.previewUrl({ tool: 'pen', brushType: type, lineStyle: style, color: '#ef4444', surface: '#ffffff' }));
+            assert.ok(light.includes('stroke="#334155" stroke-width="0.8"'),
+                `${type}/${style}: на светлом холсте контур #334155 толщиной 0.8`);
+            assert.ok(!/#(?:fff(?:fff)?|f1f5f9)\b/i.test(light),
+                `${type}/${style}: на светлом холсте не должно быть белых/почти белых заливок и бликов`);
+            const dark = decodeSvg(WBCursor.previewUrl({ tool: 'pen', brushType: type, lineStyle: style, color: '#ef4444', surface: '#101317' }));
+            assert.ok(dark.includes('stroke="#e2e8f0" stroke-width="1.15"'),
+                `${type}/${style}: на тёмном холсте прежний светлый контур 1.15`);
+        }
+    }
 });
 
 test('кисть окрашена в выбранный цвет и адаптируется к теме холста', () => {
@@ -209,7 +224,8 @@ test('кисть окрашена в выбранный цвет и адапти
     const green = decodeSvg(WBCursor.previewUrl({ tool: 'pen', brushType: 'paint', color: '#22c55e', surface: '#ffffff' }));
     assert.ok(red.includes('fill="rgb(239, 68, 68)"'), 'щетина в цвете карандаша (красный)');
     assert.ok(green.includes('fill="rgb(34, 197, 94)"'), 'щетина в цвете карандаша (зелёный)');
-    assert.ok(red.includes('stroke="#0f172a"'), 'на светлом холсте тёмный контур');
+    assert.ok(red.includes('stroke="#334155"'), 'на светлом холсте тёмный сланцевый контур');
+    assert.ok(red.includes('stroke-width="0.8"'), 'на светлом холсте контур тоньше');
     const dark = decodeSvg(WBCursor.previewUrl({ tool: 'pen', brushType: 'paint', color: '#ef4444', surface: '#101317' }));
     assert.ok(dark.includes('stroke="#e2e8f0"'), 'на тёмном холсте светлый контур');
     const transparent = decodeSvg(WBCursor.previewUrl({ tool: 'pen', brushType: 'pencil', color: 'transparent', surface: '#ffffff' }));
@@ -297,7 +313,7 @@ test('WBCursor brushMenuPreview/brushMenuIcon: статичні, різні дл
         assert.ok(icon.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="34" height="30"'), type + ': іконка тригера');
         assert.ok(!icon.includes('<animate'), type + ': іконка без анімації');
         assert.ok(icon.includes('#e2e8f0'), type + ': світлий контур на темному полотні');
-        assert.ok(WBCursor.brushMenuIcon(type, '#ef4444', false).includes('#0f172a'), type + ': темний контур на світлому');
+        assert.ok(WBCursor.brushMenuIcon(type, '#ef4444', false).includes('#334155'), type + ': темний контур на світлому');
     }
     const distinct = new Set(WBCursor.brushTypes.map(type => WBCursor.brushMenuPreview(type, '#ef4444', false)));
     assert.strictEqual(distinct.size, 4, 'чотири різні прев\'ю');

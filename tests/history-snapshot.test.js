@@ -88,6 +88,7 @@ function loadSandbox() {
     sandbox.window = sandbox;
     sandbox.undoStack = [];
     sandbox.redoStack = [];
+    sandbox.rememberRedoBackup = null;
     sandbox.snapshotBytes = new WeakMap();
     sandbox.simplifiedStrokeObjects = new WeakSet();
     sandbox.isStaticCacheValid = false;

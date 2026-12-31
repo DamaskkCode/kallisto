@@ -172,7 +172,7 @@
      * кончик — в (0, 0), ручка уходит вверх к отрицательным Y) и окрашено
      * в цвет карандаша. `start` — где заканчивается верхняя часть инструмента.
      */
-    function brushStyleTip(style, color, o, sw, start) {
+    function brushStyleTip(style, color, o, sw, start, highlight = '#ffffff') {
         const top = start - 0.1;
         const bottom = 0.8;
         const length = bottom - top;
@@ -181,7 +181,7 @@
             const holeY = top + length * 0.24;
             return `
             <path d="M0 ${bottom} L-3.3 ${wideY} L0 ${top} L3.3 ${wideY} Z" fill="url(#wb-nib-grad)" stroke="${o}" stroke-width="${sw}"/>
-            <path d="M-1.5 ${wideY - 0.8} L-0.25 ${top + 1.8}" stroke="#ffffff" stroke-width=".65" opacity=".75"/>
+            <path d="M-1.5 ${wideY - 0.8} L-0.25 ${top + 1.8}" stroke="${highlight}" stroke-width=".65" opacity=".75"/>
             <path d="M0 ${holeY} V${bottom - 1.2}" stroke="${o}" stroke-width=".65"/>
             <circle cx="0" cy="${holeY}" r=".85" fill="${o}"/>
             <path d="M0 ${bottom} L-1.35 ${bottom - 2.4} L1.35 ${bottom - 2.4} Z" fill="${color}" stroke="${o}" stroke-width=".55"/>`;
@@ -233,10 +233,22 @@
      * (`lineStyle`): для `solid` это родной кончик пресета, для остальных
      * стилей — свой рисунок в цвете карандаша. Все развёрнуты по диагонали,
      * кончик — в точке (6, 27).
+     *
+     * На светлом холсте контур тоньше и мягче (сланцевый #334155 вместо
+     * почти чёрного), а «белые» детали — корпус маркера, металл обжима и
+     * блики — приглушены до светло-серых: на белом листе они больше не
+     * сливаются с фоном и не выглядят белой обводкой вокруг инструмента.
+     * На тёмном холсте — прежний светлый контур и яркие блики.
      */
     function brushArt(type, color, dark, lineStyle, tfOverride) {
-        const o = dark ? '#e2e8f0' : '#0f172a';
-        const sw = 1.15;
+        const o = dark ? '#e2e8f0' : '#334155';
+        const sw = dark ? 1.15 : 0.8;
+        const highlight = dark ? '#ffffff' : '#e2e8f0';
+        const metal = dark ? '#cbd5e1' : '#94a3b8';
+        const metalShade = dark ? '#64748b' : '#475569';
+        const markerBody = dark ? '#f1f5f9' : '#cbd5e1';
+        const highlightOpacity = dark ? '.95' : '.8';
+        const nibMid = dark ? '#f8fafc' : '#dbe3ee';
         const tf = tfOverride || 'translate(6 27) rotate(45)';
         const style = LINE_STYLES.includes(lineStyle) ? lineStyle : 'solid';
         let defs = '';
@@ -247,76 +259,76 @@
                 tipStart = -8;
                 g = `
                 <rect x="-2.5" y="-28.8" width="5" height="3.6" rx="1.4" fill="#fda4af" stroke="${o}" stroke-width="${sw}"/>
-                <rect x="-2.8" y="-25.2" width="5.6" height="2.6" fill="#cbd5e1" stroke="${o}" stroke-width="${sw}"/>
-                <path d="M-1.4 -25.2 V-22.6 M0 -25.2 V-22.6 M1.4 -25.2 V-22.6" stroke="#64748b" stroke-width=".55"/>
+                <rect x="-2.8" y="-25.2" width="5.6" height="2.6" fill="${metal}" stroke="${o}" stroke-width="${sw}"/>
+                <path d="M-1.4 -25.2 V-22.6 M0 -25.2 V-22.6 M1.4 -25.2 V-22.6" stroke="${metalShade}" stroke-width=".55"/>
                 <rect x="-2.8" y="-22.6" width="5.6" height="14.6" fill="${color}" stroke="${o}" stroke-width="${sw}"/>
-                <rect x="-2.65" y="-22.45" width="1.75" height="14.3" fill="#fff" opacity=".34"/>
+                <rect x="-2.65" y="-22.45" width="1.75" height="14.3" fill="${highlight}" opacity=".34"/>
                 <rect x="1" y="-22.45" width="1.65" height="14.3" fill="#000" opacity=".24"/>
-                <path d="M-2.3 -21.8 V-9.2" stroke="#fff" stroke-width=".5" opacity=".5"/>`;
+                <path d="M-2.3 -21.8 V-9.2" stroke="${highlight}" stroke-width=".5" opacity=".5"/>`;
             } else if (type === 'marker') {
                 tipStart = -11.4;
                 g = `
                 <rect x="-3.1" y="-28.4" width="6.2" height="2.8" rx="1.2" fill="#475569" stroke="${o}" stroke-width="${sw}"/>
-                <rect x="-3.7" y="-26" width="7.4" height="12.2" rx="1.6" fill="#f1f5f9" stroke="${o}" stroke-width="${sw}"/>
+                <rect x="-3.7" y="-26" width="7.4" height="12.2" rx="1.6" fill="${markerBody}" stroke="${o}" stroke-width="${sw}"/>
                 <rect x="1.35" y="-25.6" width="1.85" height="11.4" rx=".8" fill="#000" opacity=".14"/>
-                <rect x="-2.75" y="-25" width="1.35" height="10.6" rx=".6" fill="#fff" opacity=".95"/>
+                <rect x="-2.75" y="-25" width="1.35" height="10.6" rx=".6" fill="${highlight}" opacity="${highlightOpacity}"/>
                 <rect x="-3.7" y="-23.4" width="7.4" height="3.6" fill="${color}" stroke="${o}" stroke-width=".8"/>
-                <path d="M-2.7 -22.8 H2.7" stroke="#fff" stroke-width=".55" opacity=".45"/>
+                <path d="M-2.7 -22.8 H2.7" stroke="${highlight}" stroke-width=".55" opacity=".45"/>
                 <rect x="-4.1" y="-14.2" width="8.2" height="2.8" rx=".9" fill="#64748b" stroke="${o}" stroke-width="${sw}"/>`;
             } else if (type === 'soft') {
                 tipStart = -7.6;
                 g = `
                 <rect x="-2.6" y="-28.4" width="5.2" height="15.2" rx="2.4" fill="#475569" stroke="${o}" stroke-width="${sw}"/>
-                <rect x="-1.8" y="-27.2" width="1.3" height="12" rx=".65" fill="#cbd5e1" opacity=".7"/>
+                <rect x="-1.8" y="-27.2" width="1.3" height="12" rx=".65" fill="${metal}" opacity=".7"/>
                 <rect x="-2.8" y="-25.2" width="5.6" height="3" rx="1" fill="${color}" stroke="${o}" stroke-width=".9"/>
-                <path d="M-2.6 -13.2 H2.6 L1.5 -7.6 H-1.5 Z" fill="#cbd5e1" stroke="${o}" stroke-width="${sw}"/>
-                <path d="M-1.5 -13 V-8.4" stroke="#fff" stroke-width=".8" opacity=".7"/>`;
+                <path d="M-2.6 -13.2 H2.6 L1.5 -7.6 H-1.5 Z" fill="${metal}" stroke="${o}" stroke-width="${sw}"/>
+                <path d="M-1.5 -13 V-8.4" stroke="${highlight}" stroke-width=".8" opacity=".7"/>`;
             } else {
                 g = `
                 <rect x="-2.9" y="-28.2" width="5.8" height="14.4" rx="2" fill="#c98a4b" stroke="${o}" stroke-width="${sw}"/>
                 <rect x="-2.1" y="-26.8" width="1.5" height="11.6" rx=".7" fill="#f0c58c" opacity=".85"/>
                 <rect x="1" y="-26.8" width="1.1" height="11.6" rx=".5" fill="#7c4f25" opacity=".55"/>
-                <path d="M-3.4 -14.2 H3.4 L3.9 -8.6 H-3.9 Z" fill="#cbd5e1" stroke="${o}" stroke-width="${sw}"/>
-                <path d="M-3.1 -12.6 H3.2" stroke="#64748b" stroke-width=".8"/>
-                <path d="M-1.7 -13.5 V-9.3" stroke="#ffffff" stroke-width=".9" opacity=".85"/>`;
+                <path d="M-3.4 -14.2 H3.4 L3.9 -8.6 H-3.9 Z" fill="${metal}" stroke="${o}" stroke-width="${sw}"/>
+                <path d="M-3.1 -12.6 H3.2" stroke="${metalShade}" stroke-width=".8"/>
+                <path d="M-1.7 -13.5 V-9.3" stroke="${highlight}" stroke-width=".9" opacity=".85"/>`;
             }
             if (style === 'calligraphy') {
-                defs = '<defs><linearGradient id="wb-nib-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#64748b"/><stop offset=".45" stop-color="#f8fafc"/><stop offset="1" stop-color="#94a3b8"/></linearGradient></defs>';
+                defs = `<defs><linearGradient id="wb-nib-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#64748b"/><stop offset=".45" stop-color="${nibMid}"/><stop offset="1" stop-color="#94a3b8"/></linearGradient></defs>`;
             }
-            return defs + `<g transform="${tf}" stroke-linejoin="round" stroke-linecap="round">${g}${brushStyleTip(style, color, o, sw, tipStart)}</g>`;
+            return defs + `<g transform="${tf}" stroke-linejoin="round" stroke-linecap="round">${g}${brushStyleTip(style, color, o, sw, tipStart, highlight)}</g>`;
         }
         if (type === 'pencil') {
             g = `
             <rect x="-2.5" y="-28.8" width="5" height="3.6" rx="1.4" fill="#fda4af" stroke="${o}" stroke-width="${sw}"/>
-            <rect x="-2.8" y="-25.2" width="5.6" height="2.6" fill="#cbd5e1" stroke="${o}" stroke-width="${sw}"/>
-            <path d="M-1.4 -25.2 V-22.6 M0 -25.2 V-22.6 M1.4 -25.2 V-22.6" stroke="#64748b" stroke-width=".55"/>
+            <rect x="-2.8" y="-25.2" width="5.6" height="2.6" fill="${metal}" stroke="${o}" stroke-width="${sw}"/>
+            <path d="M-1.4 -25.2 V-22.6 M0 -25.2 V-22.6 M1.4 -25.2 V-22.6" stroke="${metalShade}" stroke-width=".55"/>
             <rect x="-2.8" y="-22.6" width="5.6" height="14.6" fill="${color}" stroke="${o}" stroke-width="${sw}"/>
-            <rect x="-2.65" y="-22.45" width="1.75" height="14.3" fill="#fff" opacity=".34"/>
+            <rect x="-2.65" y="-22.45" width="1.75" height="14.3" fill="${highlight}" opacity=".34"/>
             <rect x="1" y="-22.45" width="1.65" height="14.3" fill="#000" opacity=".24"/>
             <path d="M-2.8 -8 H2.8 L1.15 -1.8 H-1.15 Z" fill="#e8c08a" stroke="${o}" stroke-width="${sw}"/>
             <path d="M-2.5 -7.5 Q-1.3 -6.6 0 -7.5 Q1.3 -6.6 2.5 -7.5" fill="none" stroke="#b07f4a" stroke-width=".65"/>
             <path d="M-1.15 -1.8 L0 .6 L1.15 -1.8 Z" fill="${color}" stroke="${o}" stroke-width=".95"/>
-            <path d="M-2.3 -21.8 V-9.2" stroke="#fff" stroke-width=".5" opacity=".5"/>`;
+            <path d="M-2.3 -21.8 V-9.2" stroke="${highlight}" stroke-width=".5" opacity=".5"/>`;
         } else if (type === 'marker') {
             g = `
             <rect x="-3.1" y="-28.4" width="6.2" height="2.8" rx="1.2" fill="#475569" stroke="${o}" stroke-width="${sw}"/>
-            <rect x="-3.7" y="-26" width="7.4" height="12.2" rx="1.6" fill="#f1f5f9" stroke="${o}" stroke-width="${sw}"/>
+            <rect x="-3.7" y="-26" width="7.4" height="12.2" rx="1.6" fill="${markerBody}" stroke="${o}" stroke-width="${sw}"/>
             <rect x="1.35" y="-25.6" width="1.85" height="11.4" rx=".8" fill="#000" opacity=".14"/>
-            <rect x="-2.75" y="-25" width="1.35" height="10.6" rx=".6" fill="#fff" opacity=".95"/>
+            <rect x="-2.75" y="-25" width="1.35" height="10.6" rx=".6" fill="${highlight}" opacity="${highlightOpacity}"/>
             <rect x="-3.7" y="-23.4" width="7.4" height="3.6" fill="${color}" stroke="${o}" stroke-width=".8"/>
-            <path d="M-2.7 -22.8 H2.7" stroke="#fff" stroke-width=".55" opacity=".45"/>
+            <path d="M-2.7 -22.8 H2.7" stroke="${highlight}" stroke-width=".55" opacity=".45"/>
             <rect x="-4.1" y="-14.2" width="8.2" height="2.8" rx=".9" fill="#64748b" stroke="${o}" stroke-width="${sw}"/>
             <path d="M-2.7 -11.4 H2.7 L2.7 -4.1 L-.4 .4 L-2.7 -2.1 Z" fill="${color}" stroke="${o}" stroke-width="${sw}"/>
-            <path d="M-1.8 -10.5 H1.8 L1.8 -4.4 L-.1 -1.3 Z" fill="#fff" opacity=".2"/>
+            <path d="M-1.8 -10.5 H1.8 L1.8 -4.4 L-.1 -1.3 Z" fill="${highlight}" opacity=".2"/>
             <path d="M-1.4 -9.6 V-3.2 M.5 -9.6 V-3.6" stroke="#000" stroke-width=".55" opacity=".22"/>`;
         } else if (type === 'soft') {
             defs = `<defs><radialGradient id="wb-soft-grad" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${color}" stop-opacity=".98"/><stop offset=".55" stop-color="${color}" stop-opacity=".7"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient></defs>`;
             g = `
             <rect x="-2.6" y="-28.4" width="5.2" height="15.2" rx="2.4" fill="#475569" stroke="${o}" stroke-width="${sw}"/>
-            <rect x="-1.8" y="-27.2" width="1.3" height="12" rx=".65" fill="#cbd5e1" opacity=".7"/>
+            <rect x="-1.8" y="-27.2" width="1.3" height="12" rx=".65" fill="${metal}" opacity=".7"/>
             <rect x="-2.8" y="-25.2" width="5.6" height="3" rx="1" fill="${color}" stroke="${o}" stroke-width=".9"/>
-            <path d="M-2.6 -13.2 H2.6 L1.5 -7.6 H-1.5 Z" fill="#cbd5e1" stroke="${o}" stroke-width="${sw}"/>
-            <path d="M-1.5 -13 V-8.4" stroke="#fff" stroke-width=".8" opacity=".7"/>
+            <path d="M-2.6 -13.2 H2.6 L1.5 -7.6 H-1.5 Z" fill="${metal}" stroke="${o}" stroke-width="${sw}"/>
+            <path d="M-1.5 -13 V-8.4" stroke="${highlight}" stroke-width=".8" opacity=".7"/>
             <circle cx="0" cy="-3.6" r="5.4" fill="url(#wb-soft-grad)"/>
             <circle cx="0" cy="-3.6" r="4.3" fill="none" stroke="${o}" stroke-width=".65" stroke-dasharray="1 1.9" opacity=".6"/>
             <circle cx="-3.6" cy="-6.8" r=".65" fill="${color}" stroke="${o}" stroke-width=".45" opacity=".85"/>
@@ -328,9 +340,9 @@
             <rect x="-2.9" y="-28.2" width="5.8" height="14.4" rx="2" fill="#c98a4b" stroke="${o}" stroke-width="${sw}"/>
             <rect x="-2.1" y="-26.8" width="1.5" height="11.6" rx=".7" fill="#f0c58c" opacity=".85"/>
             <rect x="1" y="-26.8" width="1.1" height="11.6" rx=".5" fill="#7c4f25" opacity=".55"/>
-            <path d="M-3.4 -14.2 H3.4 L3.9 -8.6 H-3.9 Z" fill="#cbd5e1" stroke="${o}" stroke-width="${sw}"/>
-            <path d="M-3.1 -12.6 H3.2" stroke="#64748b" stroke-width=".8"/>
-            <path d="M-1.7 -13.5 V-9.3" stroke="#ffffff" stroke-width=".9" opacity=".85"/>
+            <path d="M-3.4 -14.2 H3.4 L3.9 -8.6 H-3.9 Z" fill="${metal}" stroke="${o}" stroke-width="${sw}"/>
+            <path d="M-3.1 -12.6 H3.2" stroke="${metalShade}" stroke-width=".8"/>
+            <path d="M-1.7 -13.5 V-9.3" stroke="${highlight}" stroke-width=".9" opacity=".85"/>
             <path d="M-3.9 -8.6 H3.9 C4.4 -5.4 3.6 -2.3 1.9 -.8 C1 -.15 .4 0 0 0 C-.4 0 -1 -.15 -1.9 -.8 C-3.6 -2.3 -4.4 -5.4 -3.9 -8.6 Z" fill="${color}" stroke="${o}" stroke-width="${sw}"/>
             <path d="M-2.4 -8.2 C-2.3 -5.8 -1.9 -3.8 -1.1 -2.1 M-1 -8.2 C-.9 -5.6 -.7 -3.4 -.3 -1.6 M.6 -8.2 C.6 -5.7 .5 -3.5 .2 -1.6 M2 -8.2 C1.9 -5.9 1.5 -3.7 .9 -2" fill="none" stroke="#000" stroke-width=".65" opacity=".3"/>`;
         }

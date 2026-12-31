@@ -473,5 +473,19 @@ test('светлая тема: меню линий, каталог, направ
         'рамка одиночного выделения должна совпадать с групповой');
 });
 
+test('pointerdown не закрывает меню графика перед кликом по треугольнику', () => {
+    const start = appSource.indexOf("document.addEventListener('pointerdown', event => {");
+    assert.ok(start > 0, 'не найден обработчик pointerdown для закрытия поповеров');
+    const end = appSource.indexOf('});', start);
+    const block = appSource.slice(start, end);
+    const popoverMatch = block.match(/const isPopoverClick = event\.target\.closest\(([\s\S]*?)\);/);
+    const triggerMatch = block.match(/const isTriggerClick = event\.target\.closest\(([\s\S]*?)\);/);
+    assert.ok(popoverMatch && triggerMatch, 'не найдены проверки isPopoverClick/isTriggerClick');
+    assert.ok(/#graph-menu(?![-\w])/.test(popoverMatch[1]),
+        '#graph-menu должен входить в isPopoverClick, иначе клик внутри меню закрывает его');
+    assert.ok(/#graph-menu-caret(?![-\w])/.test(triggerMatch[1]),
+        '#graph-menu-caret должен входить в isTriggerClick, иначе pointerdown закрывает меню до click');
+});
+
 console.log(`\n  группа линий: ${passed} успешно, ${failed} провалено`);
 if (failed) process.exit(1);

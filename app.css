@@ -35,9 +35,9 @@
     --plain-canvas: #FFFFFF; /* Поверхность доски (её задаёт тема полотна из JS) */
     /* Экранный документ: лист повторяет поверхность доски, а поля вокруг него
        остаются отдельной поверхностью темы полотна. */
-    --document-backdrop: #EFE8DA;
-    --document-border: #DCD3C4;
-    --document-shadow: rgba(29, 27, 24, 0.10);
+    --document-backdrop: #ECECEA;
+    --document-border: #858581;
+    --document-shadow: rgba(0, 0, 0, 0.10);
     /* Цвета графиков («Координатная плоскость», «Единичный круг») задаёт
        board-surface.js — по фону самого графика, а не по теме интерфейса:
        иначе на тёмном полотне сетка слепила бы, а на светлом пропадала бы. */
@@ -58,11 +58,14 @@
     /* Сетка холста: голубые линии тетради с чуть приглушённой прозрачностью.
        Цвета задаёт тема полотна доски (светлая — синие линии, тёмная — белые),
        а не тема интерфейса: JS перезаписывает их на <html>. */
-    --grid-line: rgba(74, 144, 217, 0.55); /* Обычные линии сетки / линейки */
-    --grid-line-oblique: rgba(74, 144, 217, 0.5); /* Косые линии режима «Коса» */
-    --grid-line-strong: rgba(58, 120, 191, 0.8); /* Оси координат (чуть темнее) */
-    --grid-line-soft: rgba(74, 144, 217, 0.22); /* Миниатюры сетки в настройках */
+    --grid-line: rgba(0, 0, 0, 0.20); /* Обычные линии сетки / линейки */
+    --grid-line-oblique: rgba(0, 0, 0, 0.18); /* Косые линии режима «Коса» */
+    --grid-line-strong: rgba(0, 0, 0, 0.40); /* Оси координат (чуть темнее) */
+    --grid-line-soft: rgba(0, 0, 0, 0.10); /* Миниатюры сетки в настройках */
     --line-strong: #554E42;
+    /* Кромка панели у холста (панель инструментов, строка состояния,
+       панель настроек, правая рейка): ≥3:1 и к панели, и к холсту. */
+    --canvas-edge: #706A5F;
     --shadow-strong: rgba(0, 0, 0, 0.5);
     --shadow-soft: rgba(0, 0, 0, 0.3);
     --ui-border-soft: rgba(244, 239, 230, 0.14);
@@ -418,7 +421,7 @@ button, input, select, textarea {
     scrollbar-width: none; 
     padding: 12px 6px 10px; 
     background: var(--panel); 
-    border-right: 1px solid var(--line); 
+    border-right: 1px solid var(--canvas-edge); 
 }
 .tool-rail::-webkit-scrollbar { width: 0; height: 0; }
 
@@ -689,7 +692,7 @@ button, input, select, textarea {
     scrollbar-width: none;
     -ms-overflow-style: none;
     background: var(--panel); 
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--canvas-edge);
 }
 .context-toolbar::-webkit-scrollbar { display: none; }
 
@@ -715,7 +718,7 @@ button, input, select, textarea {
 .tb-group[data-tools="text"] .color-dropdown-trigger { width: 38px; height: 30px; }
 
 .tb-item { display: flex; flex-direction: column; justify-content: center; gap: 3px; font-size: 12px; color: #C9C0B2; }
-.tb-label { font-weight: 500; font-size: 11px; color: #8A8275; }
+.tb-label { font-weight: 500; font-size: 12px; color: #8A8275; }
 
 /* Поле «Угол» выделения (ТЗ §3.6): подпись сверху, под ней строка
    «поле ввода + суффикс °». Grid переопределяет flex .tb-item — так суффикс
@@ -858,7 +861,7 @@ button, input, select, textarea {
     transition: color var(--dur-state, 160ms) var(--ease-out, ease), background-color var(--dur-state, 160ms) var(--ease-out, ease), border-color var(--dur-state, 160ms) var(--ease-out, ease);
 }
 .select-mode-btn:hover { color: #ffffff; background: rgba(255, 255, 255, 0.05) !important; }
-.select-mode-btn.active { color: #B55A1B !important; border-color: #B55A1B !important; background: rgba(181, 90, 27, 0.12) !important; }
+.select-mode-btn.active { color: #954612 !important; border-color: #954612 !important; background: rgba(181, 90, 27, 0.12) !important; }
 
 /* Кнопка вызова меню стиля линии (пунктир, сплошная) */
 .line-style-trigger {
@@ -1165,7 +1168,7 @@ button, input, select, textarea {
     align-items: center; 
     gap: 12px; 
     padding: 0 14px; 
-    border-top: 1px solid var(--line); 
+    border-top: 1px solid var(--canvas-edge); 
     color: #F4EFE6; 
     background: var(--panel); 
     font-size: 12px; 
@@ -1259,7 +1262,7 @@ button, input, select, textarea {
     gap: 8px; 
     padding-top: 12px; 
     background: var(--panel); 
-    border-left: 1px solid var(--line); 
+    border-left: 1px solid var(--canvas-edge); 
 }
 .utility-button { 
     width: 30px; 
@@ -1687,7 +1690,7 @@ button, input, select, textarea {
 .thickness-option.active .thickness-pill { background: var(--accent); }
 
 /* Вертикальный ползунок (Slider) кастомной толщины.
-   Дорожка — «чернильная» шкала: тонкий конец спокойный, толстый — акцентный. */
+   Дорожка — плоская шкала толщины без градиента. */
 .thickness-slider-wrap {
     width: 22px;
     position: relative;
@@ -1706,7 +1709,7 @@ button, input, select, textarea {
     left: 50%;
     transform: translateX(-50%);
     border-radius: 999px;
-    background: linear-gradient(to bottom, var(--line-strong) 0%, var(--line-strong) 45%, var(--accent) 100%);
+    background: var(--line-strong);
     opacity: .9;
     transition: opacity .15s ease;
 }
@@ -2018,7 +2021,7 @@ button, input, select, textarea {
 
 /* --- Группа линий: Линия / Полилиния / Кривая --- */
 .line-flyout { width: 224px; gap: 4px; }
-.line-flyout .flyout-title { padding: 2px 4px 4px; text-transform: uppercase; }
+.line-flyout .flyout-title { padding: 2px 4px 4px; }
 .line-choice { justify-content: flex-start; }
 .line-choice-icon { display: inline-flex; width: 20px; height: 20px; flex: none; }
 .line-choice-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
@@ -2067,12 +2070,10 @@ button, input, select, textarea {
 }
 .shape-category-header {
     grid-column: 1 / -1;
-    font-size: 10px;
-    font-weight: 400;
+    font-size: 12px;
+    font-weight: 500;
     font-family: var(--font-ui);
     color: var(--dim);
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
     margin: 10px 0 4px 2px;
     padding-bottom: 2px;
     border-bottom: 1px solid var(--line);
@@ -2208,12 +2209,10 @@ button, input, select, textarea {
 }
 .emoji-category-header {
     grid-column: 1 / -1;
-    font-size: 10px;
-    font-weight: 400;
+    font-size: 12px;
+    font-weight: 500;
     font-family: var(--font-ui);
     color: var(--dim);
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
     margin: 8px 0 2px 2px;
     padding-bottom: 2px;
     border-bottom: 1px solid var(--line);
@@ -2429,7 +2428,7 @@ button, input, select, textarea {
         transition: none;
     }
 }
-.modal-kicker { font: 10px/1.4 var(--font-code); font-weight: 800; color: var(--dim); letter-spacing: 0.8px; margin-bottom: 4px; }
+.modal-kicker { font: 12px/1.4 var(--font-code); font-weight: 800; color: var(--dim); margin-bottom: 4px; }
 .modal-field { display: flex; flex-direction: column; gap: 6px; margin: 16px 0; font-size: 13px; font-weight: 600; }
 .modal-field input { padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: #fff; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
@@ -2637,7 +2636,7 @@ button, input, select, textarea {
     padding-bottom: 5px;
     border-bottom: 1px solid var(--line);
     color: var(--dim);
-    font: 10px/1.4 var(--font-code);
+    font: 12px/1.4 var(--font-code);
     font-weight: 800;
 }
 
@@ -2814,9 +2813,7 @@ button, input, select, textarea {
     grid-area: lock;
     flex: 0 0 auto;
     color: var(--dim);
-    font: 9px var(--font-code);
-    letter-spacing: .3px;
-    text-transform: uppercase;
+    font: 500 12px var(--font-ui, inherit);
 }
 
 .shortcut-dialog-actions {
@@ -4600,7 +4597,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     height: 42px;
     display: block;
     border-radius: 4px;
-    border: 1px solid var(--document-border, var(--local-line, rgba(74, 144, 217, .35)));
+    border: 1px solid var(--document-border, var(--local-line, rgba(0, 0, 0, .30)));
     background-color: var(--plain-canvas);
     background-image:
         linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
@@ -4672,7 +4669,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
 .theme-choice-copy small { color: var(--dim); font-size: 10px; }
 .theme-swatch {
     --swatch-canvas: #FFFFFF;
-    --swatch-grid: rgba(74, 144, 217, .25);
+    --swatch-grid: rgba(0, 0, 0, .16);
     position: relative;
     flex: 0 0 42px;
     width: 42px;
@@ -4716,7 +4713,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
 }
 .theme-swatch-light {
     --swatch-canvas: #FFFFFF;
-    --swatch-grid: rgba(74, 144, 217, .25);
+    --swatch-grid: rgba(0, 0, 0, .16);
     background: #F6F1E7;
 }
 .theme-swatch-light::before { background: #EAE2D4; border-right: 1px solid #B5AD9F; }
@@ -4740,10 +4737,8 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
 .surface-group { display: flex; flex-direction: column; gap: 8px; }
 .surface-group-label {
     color: var(--dim);
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: .06em;
-    text-transform: uppercase;
+    font-size: 12px;
+    font-weight: 600;
 }
 .surface-plain {
     display: flex;
@@ -4927,8 +4922,10 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     --panel-hover: #EAE2D4;
     --line: #DCD3C4;
     --line-strong: #C4B8A5;
-    --accent: #B55A1B;
-    --accent-hover: #954612;
+    /* Кромка панели у холста: ≥3:1 и к панели, и к холсту (в обеих темах). */
+    --canvas-edge: #8A8378;
+    --accent: #954612;
+    --accent-hover: #7A3A0E;
     --accent-soft: #F4E3D2;
     --accent-ring: color-mix(in srgb, var(--accent) 26%, transparent);
     --on-accent: #FFFDF8;
@@ -4950,7 +4947,7 @@ html[data-theme="light"] .draft-banner {
 }
 html[data-theme="light"] .draft-banner-icon {
     background: rgba(201, 138, 58, 0.16);
-    color: #B55A1B;
+    color: #954612;
 }
 html[data-theme="light"] .draft-banner-save {
     border-color: rgba(181, 90, 27, 0.45);
@@ -4962,7 +4959,7 @@ html[data-theme="light"] .draft-banner-save:focus-visible {
     background: rgba(201, 138, 58, 0.20);
     border-color: rgba(181, 90, 27, 0.7);
 }
-html[data-theme="light"] .draft-banner-save:focus-visible { outline-color: #B55A1B; }
+html[data-theme="light"] .draft-banner-save:focus-visible { outline-color: #954612; }
 
 /* Индикатор сохранения: янтарный текст на белом фоне требует более тёмного тона. */
 html[data-theme="light"] .save-state[data-state="dirty"],
@@ -5113,7 +5110,7 @@ html[data-theme="light"] .line-style-popover .line-style-option svg path { strok
 html[data-theme="light"] .thickness-option:hover { background: var(--ui-hover-soft); }
 html[data-theme="light"] .thickness-option.active { background: var(--accent-soft); }
 html[data-theme="light"] .thickness-slider-wrap::before {
-    background: linear-gradient(to bottom, var(--line-strong) 0%, var(--line-strong) 45%, var(--accent) 100%);
+    background: var(--line-strong);
 }
 html[data-theme="light"] .custom-slider-thumb { background: var(--panel-raised); }
 html[data-theme="light"] .transparent-swatch {
@@ -5337,7 +5334,7 @@ html[data-theme="light"] .presentation-toast {
     --scrollbar-thumb-to: #B5A895;
     --scrollbar-thumb-hover-from: #A0937E;
     --scrollbar-thumb-hover-to: #8A7E6B;
-    --scrollbar-thumb-active: #B55A1B;
+    --scrollbar-thumb-active: #954612;
     --scrollbar-thumb-glow: transparent;
 }
 
@@ -5358,11 +5355,11 @@ html[data-theme="light"] .presentation-toast {
     min-height: 40px;
     border: var(--scrollbar-inset) solid transparent;
     border-radius: 999px;
-    background: linear-gradient(180deg, var(--scrollbar-thumb-from), var(--scrollbar-thumb-to)) padding-box;
+    background: var(--scrollbar-thumb-to) padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: linear-gradient(180deg, var(--scrollbar-thumb-hover-from), var(--scrollbar-thumb-hover-to)) padding-box;
+    background: var(--scrollbar-thumb-hover-to) padding-box;
 }
 
 ::-webkit-scrollbar-thumb:active {

@@ -42,10 +42,10 @@
         { id: 'violet', color: '#E4DDF0' }
     ];
 
-    /** Обычный фон по теме полотна. */
+    /** Обычный фон по теме полотна: белое и чёрное — инверсная пара, без оттенка. */
     const PLAIN_BACKGROUNDS = {
         light: '#FFFFFF',
-        dark: '#0E1116'
+        dark: '#0B0B0B'
     };
 
     /** Полярность штрихов по теме полотна: чёрный и белый — нейтральная пара. */
@@ -54,13 +54,13 @@
         dark: '#ffffff'
     };
 
-    /** Цвета сетки по теме полотна (не по теме интерфейса). */
+    /** Цвета сетки по теме полотна: чёрная на белом ↔ белая на чёрном. */
     const GRID_PALETTE = {
         light: {
-            line: 'rgba(74, 144, 217, 0.55)',
-            oblique: 'rgba(74, 144, 217, 0.5)',
-            strong: 'rgba(58, 120, 191, 0.8)',
-            soft: 'rgba(74, 144, 217, 0.22)'
+            line: 'rgba(0, 0, 0, 0.20)',
+            oblique: 'rgba(0, 0, 0, 0.18)',
+            strong: 'rgba(0, 0, 0, 0.40)',
+            soft: 'rgba(0, 0, 0, 0.10)'
         },
         dark: {
             line: 'rgba(255, 255, 255, 0.13)',
@@ -79,46 +79,46 @@
      */
     const GRAPH_PALETTE = {
         light: {
-            graphGridLine: 'rgba(15, 23, 42, 0.10)',
-            graphGridMajor: 'rgba(15, 23, 42, 0.22)',
-            graphAxis: '#58615E',
-            graphLabel: '#66706C',
-            graphLegendBackground: 'rgba(255, 255, 255, 0.88)',
+            graphGridLine: 'rgba(0, 0, 0, 0.10)',
+            graphGridMajor: 'rgba(0, 0, 0, 0.22)',
+            graphAxis: '#4A4A4A',
+            graphLabel: '#666666',
+            graphLegendBackground: 'rgba(255, 255, 255, 0.90)',
             graphUcSin: '#2563EB',
             graphUcCos: '#DC2626',
-            graphUcTangent: '#7C3AED',
-            graphUcCotangent: '#0D9488',
-            graphUcPoint: '#E11D48',
-            graphUcGrid: 'rgba(15, 23, 42, 0.13)',
-            graphUcGridMajor: 'rgba(15, 23, 42, 0.28)'
+            graphUcTangent: '#B45309',
+            graphUcCotangent: '#0F766E',
+            graphUcPoint: '#BE123C',
+            graphUcGrid: 'rgba(0, 0, 0, 0.13)',
+            graphUcGridMajor: 'rgba(0, 0, 0, 0.28)'
         },
         dark: {
             graphGridLine: 'rgba(255, 255, 255, 0.13)',
             graphGridMajor: 'rgba(255, 255, 255, 0.24)',
-            graphAxis: '#D8DEE9',
-            graphLabel: '#CBD5E1',
-            graphLegendBackground: 'rgba(9, 11, 14, 0.90)',
-            graphUcSin: '#60A5FA',
-            graphUcCos: '#F87171',
-            graphUcTangent: '#A78BFA',
-            graphUcCotangent: '#2DD4BF',
-            graphUcPoint: '#FB7185',
+            graphAxis: '#E6E6E6',
+            graphLabel: '#CCCCCC',
+            graphLegendBackground: 'rgba(10, 10, 10, 0.92)',
+            graphUcSin: '#7FB2E5',
+            graphUcCos: '#F08A80',
+            graphUcTangent: '#E7B36A',
+            graphUcCotangent: '#8CC7B5',
+            graphUcPoint: '#F4A3A3',
             graphUcGrid: 'rgba(255, 255, 255, 0.15)',
             graphUcGridMajor: 'rgba(255, 255, 255, 0.32)'
         }
     };
 
-    /** Фон вокруг листа документа и рамка — тоже по теме полотна. */
+    /** Фон вокруг листа документа и рамка — нейтральные, без тонировки полотна. */
     const DOCUMENT_CHROME = {
         light: {
-            backdrop: '#E7E9EE',
-            border: '#D3D9E2',
-            shadow: 'rgba(15, 23, 42, 0.10)'
+            backdrop: '#ECECEA',
+            border: '#858581',
+            shadow: 'rgba(0, 0, 0, 0.10)'
         },
         dark: {
-            backdrop: '#090B0E',
-            border: '#3A424E',
-            shadow: 'rgba(0, 0, 0, 0.42)'
+            backdrop: '#070707',
+            border: '#5E5E5E',
+            shadow: 'rgba(0, 0, 0, 0.50)'
         }
     };
 

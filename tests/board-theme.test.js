@@ -112,7 +112,7 @@ test('светлая тема: белый фон и чёрные штрихи', 
     assert(WBSurface.defaultInk('light') === '#000000', 'не чёрный штрих');
 });
 test('тёмная тема: тёмный фон и белые штрихи', () => {
-    assert(WBSurface.baseColor({ type: 'plain' }, 'dark') === '#0E1116', 'не тёмный фон');
+    assert(WBSurface.baseColor({ type: 'plain' }, 'dark') === '#0B0B0B', 'не тёмный фон');
     assert(WBSurface.defaultInk('dark') === '#ffffff', 'не белый штрих');
 });
 test('цвета сетки зависят от темы полотна, а не интерфейса', () => {
@@ -120,30 +120,50 @@ test('цвета сетки зависят от темы полотна, а не
     const dark = WBSurface.gridPalette('dark');
     assert(light.line !== dark.line, 'цвета сетки совпали');
     assert(/255, 255, 255/.test(dark.line), 'на тёмном полотне линии должны быть белыми');
-    assert(/74, 144, 217/.test(light.line), 'на светлом полотне линии должны быть синими');
+    assert(/0, 0, 0/.test(light.line), 'на светлом полотне линии должны быть чёрными');
 });
 test('фон вокруг листа зависит от темы полотна', () => {
-    assert(WBSurface.documentChrome('light').backdrop === '#E7E9EE', 'светлая тема — серый фон');
-    assert(WBSurface.documentChrome('dark').backdrop === '#090B0E', 'тёмная тема — чёрный фон');
+    assert(WBSurface.documentChrome('light').backdrop === '#ECECEA', 'светлая тема — нейтральный серый фон');
+    assert(WBSurface.documentChrome('dark').backdrop === '#070707', 'тёмная тема — почти чёрный фон');
+});
+test('граница листа видна и на подложке, и на листе (≥3:1, WCAG 1.4.11)', () => {
+    // Нетекстовый контраст: граница элемента должна отличаться от соседних
+    // поверхностей (подложка вокруг листа и сам лист) не менее чем на 3:1.
+    const contrast = (a, b) => {
+        const la = WBSurface.relativeLuminance(a);
+        const lb = WBSurface.relativeLuminance(b);
+        const [hi, lo] = la > lb ? [la, lb] : [lb, la];
+        return (hi + 0.05) / (lo + 0.05);
+    };
+    const light = WBSurface.documentChrome('light').border;
+    const dark = WBSurface.documentChrome('dark').border;
+    assert(contrast(light, '#ECECEA') >= 3,
+        'светлая граница сливается с подложкой: ' + contrast(light, '#ECECEA').toFixed(2) + ':1');
+    assert(contrast(light, '#FFFFFF') >= 3,
+        'светлая граница сливается с листом: ' + contrast(light, '#FFFFFF').toFixed(2) + ':1');
+    assert(contrast(dark, '#070707') >= 3,
+        'тёмная граница сливается с подложкой: ' + contrast(dark, '#070707').toFixed(2) + ':1');
+    assert(contrast(dark, '#0B0B0B') >= 3,
+        'тёмная граница сливается с листом: ' + contrast(dark, '#0B0B0B').toFixed(2) + ':1');
 });
 test('цвета графика подбираются под его собственный фон', () => {
     const light = WBSurface.graphPaletteFor('#FFFFFF');
-    const dark = WBSurface.graphPaletteFor('#0E1116');
-    assert(/15, 23, 42/.test(light.graphGridLine), 'на светлом фоне линии должны быть тёмными');
-    assert(/255, 255, 255/.test(dark.graphGridLine), 'на тёмном фоне линии должны быть белыми');
+    const dark = WBSurface.graphPaletteFor('#0B0B0B');
+    assert(/0, 0, 0/.test(light.graphGridLine), 'на светлом фоне линии должны быть тёмными');
+    assert(/255, 255, 255/.test(dark.graphGridLine), 'на тёмном фоне линии должны быть светлыми');
     assert(light.graphAxis !== dark.graphAxis, 'оси совпали');
     assert(light.graphLegendBackground !== dark.graphLegendBackground, 'легенда совпала');
 });
 test('своя светлая заливка графика переключает палитру на тёмные линии', () => {
     const palette = WBSurface.graphPaletteFor('#F6DCE4');
-    assert(/15, 23, 42/.test(palette.graphGridLine),
+    assert(/0, 0, 0/.test(palette.graphGridLine),
         'на светлой заливке линии должны быть тёмными, иначе сетка пропадёт');
 });
 test('разметка единичного круга видна и на тёмном фоне', () => {
-    const dark = WBSurface.graphPaletteFor('#0E1116');
+    const dark = WBSurface.graphPaletteFor('#0B0B0B');
     const light = WBSurface.graphPaletteFor('#FFFFFF');
     assert(/255, 255, 255/.test(dark.graphUcGrid), 'на тёмном фоне клетки должны быть светлыми');
-    assert(/15, 23, 42/.test(light.graphUcGrid), 'на светлом фоне клетки должны быть тёмными');
+    assert(/0, 0, 0/.test(light.graphUcGrid), 'на светлом фоне клетки должны быть тёмными');
 });
 test('яркость цвета считается и для hex, и для rgb()', () => {
     assert(WBSurface.relativeLuminance('#fff') > 0.9, 'белый #rgb');
@@ -151,7 +171,7 @@ test('яркость цвета считается и для hex, и для rgb(
     assert(WBSurface.relativeLuminance('rgb(255, 255, 255)') > 0.9, 'белый rgb()');
     assert(WBSurface.relativeLuminance('rgba(255, 255, 255, 0.5)') > 0.9, 'белый rgba()');
     assert(WBSurface.relativeLuminance('#000000') < 0.01, 'чёрный hex');
-    assert(WBSurface.relativeLuminance('#0E1116') < 0.1, 'почти чёрный hex');
+    assert(WBSurface.relativeLuminance('#0B0B0B') < 0.1, 'почти чёрный hex');
 });
 test('тёмнота поверхности определяется по цвету и по текстуре', () => {
     assert(WBSurface.isDark({ type: 'plain' }, 'dark') === true, 'тёмный обычный фон');

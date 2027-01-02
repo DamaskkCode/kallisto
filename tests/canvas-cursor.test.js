@@ -196,29 +196,29 @@ test('кисть — SVG 32×32, точка опоры 6 27, четыре раз
     }
     assert.strictEqual(new Set(Object.values(urls)).size, 4, 'у каждого штриха свой рисунок');
     assert.ok(urls.paint.includes('#c98a4b'), 'мазок кистью: деревянная ручка');
-    assert.ok(urls.paint.includes('#94a3b8'), 'мазок кистью: стальной обжим на светлом холсте');
+    assert.ok(urls.paint.includes('#A79E90'), 'мазок кистью: тёплый графитовый обжим на светлом холсте');
     assert.ok(urls.pencil.includes('#fda4af'), 'карандаш: ластик');
     assert.ok(urls.pencil.includes('#e8c08a'), 'карандаш: деревянный конус');
-    assert.ok(urls.marker.includes('#cbd5e1'), 'маркер: серый корпус на светлом холсте');
+    assert.ok(urls.marker.includes('#D9D2C5'), 'маркер: светло-графитовый корпус на светлом холсте');
     assert.ok(urls.marker.includes('L-.4 .4'), 'маркер: скошенный наконечник');
     assert.ok(urls.soft.includes('radialGradient'), 'мягкая кисть: мягкое пятно');
 });
 
-test('светлый холст: тонкий сланцевый контур и никаких белых деталей; тёмный: тонкий контур и стальные детали', () => {
+test('светлый холст: тонкий графитовый контур и никаких белых деталей; тёмный: тонкий контур и приглушённые детали', () => {
     for (const type of WBCursor.brushTypes) {
         for (const style of WBCursor.lineStyles) {
             const light = decodeSvg(WBCursor.previewUrl({ tool: 'pen', brushType: type, lineStyle: style, color: '#ef4444', surface: '#ffffff' }));
-            assert.ok(light.includes('stroke="#334155" stroke-width="0.8"'),
-                `${type}/${style}: на светлом холсте контур #334155 толщиной 0.8`);
+            assert.ok(light.includes('stroke="#3A342C" stroke-width="0.8"'),
+                `${type}/${style}: на светлом холсте контур #3A342C толщиной 0.8`);
             assert.ok(!/#(?:fff(?:fff)?|f1f5f9)\b/i.test(light),
                 `${type}/${style}: на светлом холсте не должно быть белых/почти белых заливок и бликов`);
             const dark = decodeSvg(WBCursor.previewUrl({ tool: 'pen', brushType: type, lineStyle: style, color: '#ef4444', surface: '#101317' }));
-            assert.ok(dark.includes('stroke="#cbd5e1" stroke-width="0.8"'),
-                `${type}/${style}: на тёмном холсте тонкий светло-сланцевый контур #cbd5e1 толщиной 0.8`);
-            assert.ok(dark.includes('#94a3b8'),
-                `${type}/${style}: на тёмном холсте металл/корпус — стальной #94a3b8, а не почти белый`);
-            assert.ok(!/#(?:f1f5f9|f8fafc|e2e8f0)\b/i.test(dark),
-                `${type}/${style}: на тёмном холсте не должно оставаться почти белых заливок (#f1f5f9/#f8fafc/#e2e8f0)`);
+            assert.ok(dark.includes('stroke="#D9D2C5" stroke-width="0.8"'),
+                `${type}/${style}: на тёмном холсте тонкий светло-графитовый контур #D9D2C5 толщиной 0.8`);
+            assert.ok(dark.includes('#A79E90'),
+                `${type}/${style}: на тёмном холсте металл/корпус — приглушённо-тёплый #A79E90, а не почти белый`);
+            assert.ok(!/#(?:f1f5f9|FBF7EF|EFE9DD)\b/i.test(dark),
+                `${type}/${style}: на тёмном холсте не должно оставаться почти белых заливок (#f1f5f9/#FBF7EF/#EFE9DD)`);
         }
     }
 });
@@ -228,10 +228,10 @@ test('кисть окрашена в выбранный цвет и адапти
     const green = decodeSvg(WBCursor.previewUrl({ tool: 'pen', brushType: 'paint', color: '#22c55e', surface: '#ffffff' }));
     assert.ok(red.includes('fill="rgb(239, 68, 68)"'), 'щетина в цвете карандаша (красный)');
     assert.ok(green.includes('fill="rgb(34, 197, 94)"'), 'щетина в цвете карандаша (зелёный)');
-    assert.ok(red.includes('stroke="#334155"'), 'на светлом холсте тёмный сланцевый контур');
+    assert.ok(red.includes('stroke="#3A342C"'), 'на светлом холсте тёмный графитовый контур');
     assert.ok(red.includes('stroke-width="0.8"'), 'на светлом холсте контур тоньше');
     const dark = decodeSvg(WBCursor.previewUrl({ tool: 'pen', brushType: 'paint', color: '#ef4444', surface: '#101317' }));
-    assert.ok(dark.includes('stroke="#cbd5e1"'), 'на тёмном холсте светлый сланцевый контур');
+    assert.ok(dark.includes('stroke="#D9D2C5"'), 'на тёмном холсте светло-графитовый контур');
     assert.ok(dark.includes('stroke-width="0.8"'), 'на тёмном холсте контур тоже тонкий');
     const transparent = decodeSvg(WBCursor.previewUrl({ tool: 'pen', brushType: 'pencil', color: 'transparent', surface: '#ffffff' }));
     assert.ok(transparent.includes('fill="rgb(26, 30, 40)"'), 'прозрачный цвет заменяется контрастным');
@@ -317,8 +317,8 @@ test('WBCursor brushMenuPreview/brushMenuIcon: статичні, різні дл
         const icon = WBCursor.brushMenuIcon(type, '#ef4444', true);
         assert.ok(icon.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="34" height="30"'), type + ': іконка тригера');
         assert.ok(!icon.includes('<animate'), type + ': іконка без анімації');
-        assert.ok(icon.includes('#cbd5e1'), type + ': світлий контур на темному полотні');
-        assert.ok(WBCursor.brushMenuIcon(type, '#ef4444', false).includes('#334155'), type + ': темний контур на світлому');
+        assert.ok(icon.includes('#D9D2C5'), type + ': світлий контур на темному полотні');
+        assert.ok(WBCursor.brushMenuIcon(type, '#ef4444', false).includes('#3A342C'), type + ': темний контур на світлому');
     }
     const distinct = new Set(WBCursor.brushTypes.map(type => WBCursor.brushMenuPreview(type, '#ef4444', false)));
     assert.strictEqual(distinct.size, 4, 'чотири різні прев\'ю');
@@ -334,12 +334,18 @@ test('пипетка — SVG, не зависит от цвета, на тёмн
     const dark = decodeSvg(WBCursor.previewUrl({ tool: 'eyedropper', surface: '#101317' }));
     assert.strictEqual(WBCursor.previewUrl({ tool: 'eyedropper', color: '#ef4444', surface: '#ffffff' }), lightOther,
         'цвет карандаша не влияет на курсор пипетки');
-    assert.ok(light.includes('fill="#e2e8f0"'), 'на светлом холсте светлое стекло');
-    assert.ok(light.includes('fill="#6366f1"'), 'индиго-груша на светлом');
-    assert.ok(light.includes('stroke="#0f172a"'), 'тёмный контур на светлом');
-    assert.ok(dark.includes('fill="#334155"'), 'на тёмном холсте тёмное стекло');
-    assert.ok(dark.includes('fill="#818cf8"'), 'на тёмном холсте акцентная груша');
-    assert.ok(dark.includes('stroke="#e2e8f0"'), 'светлый контур на тёмном');
+    assert.ok(light.includes('fill="#EFE9DD"'), 'на светлом холсте светлое стекло');
+    assert.ok(light.includes('fill="#B55A1B"'), 'на светлом холсте груша охры бренда');
+    assert.ok(light.includes('stroke="#3A342C"'), 'тёмный графитовый контур на светлом');
+    assert.ok(dark.includes('fill="#3A342C"'), 'на тёмном холсте тёмное стекло');
+    assert.ok(dark.includes('fill="#E39A52"'), 'на тёмном холсте груша охры бренда');
+    assert.ok(dark.includes('stroke="#D9D2C5"'), 'светлый графитовый контур на тёмном');
+    for (const [surface, svg] of [['светлом', light], ['тёмном', dark]]) {
+        assert.ok(!svg.includes('stroke-width="1.15"'),
+            `на ${surface} холсте у пипетки нет толстого контура 1.15`);
+        assert.ok(svg.includes('stroke-width="0.8"'),
+            `на ${surface} холсте контур пипетки 0.8, как у кисти`);
+    }
     const css = WBCursor.cursorFor({ tool: 'eyedropper', surface: '#ffffff' });
     assert.ok(css.startsWith('url("data:image/svg+xml,'), 'курсор пипетки — SVG');
     assert.ok(css.endsWith('") 6 27, auto'), 'точка опоры — носик');
@@ -355,9 +361,15 @@ test('ластик — SVG-курсор с контрастной темой, т
     const dark = decodeSvg(WBCursor.previewUrl({ tool: 'eraser', surface: '#101317' }));
     assert.ok(light.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">'), 'SVG 32×32');
     assert.ok(light.includes('fill="#fb7185"'), 'на светлом холсте розовая резинка');
-    assert.ok(light.includes('stroke="#0f172a"'), 'на светлом холсте тёмный контур');
+    assert.ok(light.includes('stroke="#3A342C"'), 'на светлом холсте тёмный графитовый контур');
     assert.ok(dark.includes('fill="#fda4af"'), 'на тёмном холсте светлее резинка');
-    assert.ok(dark.includes('stroke="#f8fafc"'), 'на тёмном холсте светлый контур');
+    assert.ok(dark.includes('stroke="#D9D2C5"'), 'на тёмном холсте светлый графитовый контур');
+    for (const [surface, svg] of [['светлом', light], ['тёмном', dark]]) {
+        assert.ok(!svg.includes('stroke-width="1.15"'),
+            `на ${surface} холсте у ластика нет толстого контура 1.15`);
+        assert.ok(svg.includes('stroke-width="0.8"'),
+            `на ${surface} холсте контур ластика 0.8, как у кисти`);
+    }
     assert.ok(light.includes('transform="translate(6 27) rotate(45)"'), 'точка опоры совпадает с углом ластика');
     assert.notStrictEqual(light, dark, 'рисунки различаются по теме полотна');
     assert.strictEqual(

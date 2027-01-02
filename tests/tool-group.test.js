@@ -466,10 +466,10 @@ test('светлая тема: меню линий, каталог, направ
         'направляющие на светлом полотне должны использовать тёмные оттенки');
     assert.ok(guides.includes('#FF3B6B') && guides.includes('#22C55E'), 'тёмное полотно должно сохранить прежние цвета направляющих');
     const groupDraw = appSource.slice(appSource.indexOf('function drawGroupSelection('), appSource.indexOf('function drawSelection('));
-    assert.ok(groupDraw.includes('boardThemeName()') && groupDraw.includes('#4F46E5'),
-        'рамка группы на светлом полотне должна быть контрастнее');
+    assert.ok(groupDraw.includes('boardThemeName()') && groupDraw.includes('#B55A1B'),
+        'рамка группы на светлом полотне — жжёная охра');
     const singleDraw = appSource.slice(appSource.indexOf('function drawObjectSelection('), appSource.indexOf('function drawGroupSelection('));
-    assert.ok(singleDraw.includes('boardThemeName()') && singleDraw.includes('#4F46E5'),
+    assert.ok(singleDraw.includes('boardThemeName()') && singleDraw.includes('#B55A1B'),
         'рамка одиночного выделения должна совпадать с групповой');
 });
 

@@ -234,24 +234,24 @@
      * стилей — свой рисунок в цвете карандаша. Все развёрнуты по диагонали,
      * кончик — в точке (6, 27).
      *
-     * На светлом холсте контур тоньше и мягче (сланцевый #334155 вместо
+     * На светлом холсте контур тоньше и мягче (тёплый графитовый #3A342C вместо
      * почти чёрного), а «белые» детали — корпус маркера, металл обжима и
-     * блики — приглушены до светло-серых: на белом листе они больше не
+     * блики — приглушены до светло-тёплых: на белом листе они больше не
      * сливаются с фоном и не выглядят белой обводкой вокруг инструмента.
-     * На тёмном холсте контур тоже тонкий (0.8) и холодный светло-сланцевый
-     * #cbd5e1, а корпус маркера, обжим и наконечник — стальные (#94a3b8, а не
-     * почти белые): белый цвет карандаша остаётся самым светлым акцентом и
-     * инструмент не превращается в белое пятно на тёмном листе.
+     * На тёмном холсте контур тоже тонкий (0.8) и тёплый светло-графитовый
+     * #D9D2C5, а корпус маркера, обжим и наконечник — приглушённо-тёплые
+     * (#A79E90, а не почти белые): белый цвет карандаша остаётся самым
+     * светлым акцентом и инструмент не превращается в белое пятно на тёмном листе.
      */
     function brushArt(type, color, dark, lineStyle, tfOverride) {
-        const o = dark ? '#cbd5e1' : '#334155';
+        const o = dark ? '#D9D2C5' : '#3A342C';
         const sw = 0.8;
-        const highlight = dark ? '#ffffff' : '#e2e8f0';
-        const metal = '#94a3b8';
-        const metalShade = '#475569';
-        const markerBody = dark ? '#94a3b8' : '#cbd5e1';
+        const highlight = dark ? '#ffffff' : '#EFE9DD';
+        const metal = '#A79E90';
+        const metalShade = '#4A443B';
+        const markerBody = dark ? '#A79E90' : '#D9D2C5';
         const highlightOpacity = dark ? '.5' : '.8';
-        const nibMid = dark ? '#cbd5e1' : '#dbe3ee';
+        const nibMid = dark ? '#D9D2C5' : '#EFE9DD';
         const tf = tfOverride || 'translate(6 27) rotate(45)';
         const style = LINE_STYLES.includes(lineStyle) ? lineStyle : 'solid';
         let defs = '';
@@ -271,17 +271,17 @@
             } else if (type === 'marker') {
                 tipStart = -11.4;
                 g = `
-                <rect x="-3.1" y="-28.4" width="6.2" height="2.8" rx="1.2" fill="#475569" stroke="${o}" stroke-width="${sw}"/>
+                <rect x="-3.1" y="-28.4" width="6.2" height="2.8" rx="1.2" fill="#4A443B" stroke="${o}" stroke-width="${sw}"/>
                 <rect x="-3.7" y="-26" width="7.4" height="12.2" rx="1.6" fill="${markerBody}" stroke="${o}" stroke-width="${sw}"/>
                 <rect x="1.35" y="-25.6" width="1.85" height="11.4" rx=".8" fill="#000" opacity=".14"/>
                 <rect x="-2.75" y="-25" width="1.35" height="10.6" rx=".6" fill="${highlight}" opacity="${highlightOpacity}"/>
                 <rect x="-3.7" y="-23.4" width="7.4" height="3.6" fill="${color}" stroke="${o}" stroke-width=".8"/>
                 <path d="M-2.7 -22.8 H2.7" stroke="${highlight}" stroke-width=".55" opacity=".45"/>
-                <rect x="-4.1" y="-14.2" width="8.2" height="2.8" rx=".9" fill="#64748b" stroke="${o}" stroke-width="${sw}"/>`;
+                <rect x="-4.1" y="-14.2" width="8.2" height="2.8" rx=".9" fill="#6B6458" stroke="${o}" stroke-width="${sw}"/>`;
             } else if (type === 'soft') {
                 tipStart = -7.6;
                 g = `
-                <rect x="-2.6" y="-28.4" width="5.2" height="15.2" rx="2.4" fill="#475569" stroke="${o}" stroke-width="${sw}"/>
+                <rect x="-2.6" y="-28.4" width="5.2" height="15.2" rx="2.4" fill="#4A443B" stroke="${o}" stroke-width="${sw}"/>
                 <rect x="-1.8" y="-27.2" width="1.3" height="12" rx=".65" fill="${metal}" opacity=".7"/>
                 <rect x="-2.8" y="-25.2" width="5.6" height="3" rx="1" fill="${color}" stroke="${o}" stroke-width=".9"/>
                 <path d="M-2.6 -13.2 H2.6 L1.5 -7.6 H-1.5 Z" fill="${metal}" stroke="${o}" stroke-width="${sw}"/>
@@ -296,7 +296,7 @@
                 <path d="M-1.7 -13.5 V-9.3" stroke="${highlight}" stroke-width=".9" opacity=".85"/>`;
             }
             if (style === 'calligraphy') {
-                defs = `<defs><linearGradient id="wb-nib-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#64748b"/><stop offset=".45" stop-color="${nibMid}"/><stop offset="1" stop-color="#94a3b8"/></linearGradient></defs>`;
+                defs = `<defs><linearGradient id="wb-nib-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6B6458"/><stop offset=".45" stop-color="${nibMid}"/><stop offset="1" stop-color="#A79E90"/></linearGradient></defs>`;
             }
             return defs + `<g transform="${tf}" stroke-linejoin="round" stroke-linecap="round">${g}${brushStyleTip(style, color, o, sw, tipStart, highlight)}</g>`;
         }
@@ -314,20 +314,20 @@
             <path d="M-2.3 -21.8 V-9.2" stroke="${highlight}" stroke-width=".5" opacity=".5"/>`;
         } else if (type === 'marker') {
             g = `
-            <rect x="-3.1" y="-28.4" width="6.2" height="2.8" rx="1.2" fill="#475569" stroke="${o}" stroke-width="${sw}"/>
+            <rect x="-3.1" y="-28.4" width="6.2" height="2.8" rx="1.2" fill="#4A443B" stroke="${o}" stroke-width="${sw}"/>
             <rect x="-3.7" y="-26" width="7.4" height="12.2" rx="1.6" fill="${markerBody}" stroke="${o}" stroke-width="${sw}"/>
             <rect x="1.35" y="-25.6" width="1.85" height="11.4" rx=".8" fill="#000" opacity=".14"/>
             <rect x="-2.75" y="-25" width="1.35" height="10.6" rx=".6" fill="${highlight}" opacity="${highlightOpacity}"/>
             <rect x="-3.7" y="-23.4" width="7.4" height="3.6" fill="${color}" stroke="${o}" stroke-width=".8"/>
             <path d="M-2.7 -22.8 H2.7" stroke="${highlight}" stroke-width=".55" opacity=".45"/>
-            <rect x="-4.1" y="-14.2" width="8.2" height="2.8" rx=".9" fill="#64748b" stroke="${o}" stroke-width="${sw}"/>
+            <rect x="-4.1" y="-14.2" width="8.2" height="2.8" rx=".9" fill="#6B6458" stroke="${o}" stroke-width="${sw}"/>
             <path d="M-2.7 -11.4 H2.7 L2.7 -4.1 L-.4 .4 L-2.7 -2.1 Z" fill="${color}" stroke="${o}" stroke-width="${sw}"/>
             <path d="M-1.8 -10.5 H1.8 L1.8 -4.4 L-.1 -1.3 Z" fill="${highlight}" opacity=".2"/>
             <path d="M-1.4 -9.6 V-3.2 M.5 -9.6 V-3.6" stroke="#000" stroke-width=".55" opacity=".22"/>`;
         } else if (type === 'soft') {
             defs = `<defs><radialGradient id="wb-soft-grad" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="${color}" stop-opacity=".98"/><stop offset=".55" stop-color="${color}" stop-opacity=".7"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient></defs>`;
             g = `
-            <rect x="-2.6" y="-28.4" width="5.2" height="15.2" rx="2.4" fill="#475569" stroke="${o}" stroke-width="${sw}"/>
+            <rect x="-2.6" y="-28.4" width="5.2" height="15.2" rx="2.4" fill="#4A443B" stroke="${o}" stroke-width="${sw}"/>
             <rect x="-1.8" y="-27.2" width="1.3" height="12" rx=".65" fill="${metal}" opacity=".7"/>
             <rect x="-2.8" y="-25.2" width="5.6" height="3" rx="1" fill="${color}" stroke="${o}" stroke-width=".9"/>
             <path d="M-2.6 -13.2 H2.6 L1.5 -7.6 H-1.5 Z" fill="${metal}" stroke="${o}" stroke-width="${sw}"/>
@@ -438,52 +438,54 @@
     }
 
     /**
-     * Пипетка: та же форма, но цвета разведены по теме холста. На тёмном
-     * холсте стекло тёмно-сланцевое со светлым контуром, а груша — акцентная
-     * (индиго), поэтому курсор не сливается с белыми штрихами и текстом; на
-     * светлом — светлое стекло с тёмным контуром и индиго-груша.
+     * Пипетка: та же форма, но цвета разведены по теме холста. Контур — тот же
+     * тёплый графитовый, что у кисти (толщина 0.8: #D9D2C5 на тёмном, #3A342C
+     * на светлом); стекло на тёмном холсте тёплое тёмно-графитовое, груша —
+     * акцентная (охра бренда), поэтому курсор не сливается с белыми штрихами
+     * и текстом; на светлом — светлое стекло и охра-груша.
      */
     function eyedropperSvg(dark) {
-        const outline = dark ? '#e2e8f0' : '#0f172a';
-        const glass = dark ? '#334155' : '#e2e8f0';
-        const nose = dark ? '#475569' : '#f8fafc';
-        const collar = '#94a3b8';
-        const bulb = dark ? '#818cf8' : '#6366f1';
-        const shine = dark ? '#cbd5e1' : '#ffffff';
-        return svgWrap(`<defs><linearGradient id="wb-drop-metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#64748b"/><stop offset=".5" stop-color="#e2e8f0"/><stop offset="1" stop-color="#64748b"/></linearGradient></defs>
+        const outline = dark ? '#D9D2C5' : '#3A342C';
+        const glass = dark ? '#3A342C' : '#EFE9DD';
+        const nose = dark ? '#4A443B' : '#FBF7EF';
+        const collar = '#A79E90';
+        const bulb = dark ? '#E39A52' : '#B55A1B';
+        const shine = dark ? '#D9D2C5' : '#ffffff';
+        return svgWrap(`<defs><linearGradient id="wb-drop-metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6B6458"/><stop offset=".5" stop-color="#EFE9DD"/><stop offset="1" stop-color="#6B6458"/></linearGradient></defs>
         <g transform="translate(6 27) rotate(45)" stroke-linejoin="round" stroke-linecap="round">
-            <path d="M-1.7 -1.2 L0 .8 L1.7 -1.2 L1.7 -6.2 H-1.7 Z" fill="${nose}" stroke="${outline}" stroke-width="1.15"/>
-            <rect x="-2.8" y="-17.4" width="5.6" height="11.4" rx="1.5" fill="${glass}" stroke="${outline}" stroke-width="1.15"/>
+            <path d="M-1.7 -1.2 L0 .8 L1.7 -1.2 L1.7 -6.2 H-1.7 Z" fill="${nose}" stroke="${outline}" stroke-width="0.8"/>
+            <rect x="-2.8" y="-17.4" width="5.6" height="11.4" rx="1.5" fill="${glass}" stroke="${outline}" stroke-width="0.8"/>
             <path d="M-1.1 -15.8 V-9.2" stroke="${shine}" stroke-width=".8" opacity=".75"/>
-            <rect x="-3.7" y="-19.8" width="7.4" height="3" rx="1.2" fill="url(#wb-drop-metal)" stroke="${outline}" stroke-width="1.15"/>
-            <rect x="-3.8" y="-28.2" width="7.6" height="8.8" rx="3.7" fill="${bulb}" stroke="${outline}" stroke-width="1.15"/>
+            <rect x="-3.7" y="-19.8" width="7.4" height="3" rx="1.2" fill="url(#wb-drop-metal)" stroke="${outline}" stroke-width="0.8"/>
+            <rect x="-3.8" y="-28.2" width="7.6" height="8.8" rx="3.7" fill="${bulb}" stroke="${outline}" stroke-width="0.8"/>
             <rect x="-2.1" y="-26.9" width="1.3" height="3.6" rx=".65" fill="#ffffff" opacity=".32"/>
-            <path d="M1.4 -26.6 C2.5 -25.6 2.6 -23.4 1.6 -22.2" fill="none" stroke="#1e1b4b" stroke-width=".7" opacity=".3"/>
+            <path d="M1.4 -26.6 C2.5 -25.6 2.6 -23.4 1.6 -22.2" fill="none" stroke="#1D1B18" stroke-width=".7" opacity=".3"/>
         </g>`);
     }
 
     /**
      * Ластик: наклонённый блок с бумажной манжетой и цветной резинкой.
-     * Контур и оттенки подстроены под тему холста, чтобы курсор читался и на
-     * белом, и на тёмном полотне; рабочий уголок — в точке (6, 27).
+     * Контур — тот же тёплый графитовый, что у кисти (толщина 0.8: #D9D2C5 на
+     * тёмном, #3A342C на светлом), чтобы курсор читался и на белом, и на
+     * тёмном полотне; рабочий уголок — в точке (6, 27).
      */
     function eraserSvg(dark) {
-        const outline = dark ? '#f8fafc' : '#0f172a';
-        const sleeve = dark ? '#475569' : '#e2e8f0';
-        const sleeveHi = dark ? '#cbd5e1' : '#ffffff';
-        const sleeveShade = dark ? '#1e293b' : '#94a3b8';
-        const band = dark ? '#818cf8' : '#6366f1';
+        const outline = dark ? '#D9D2C5' : '#3A342C';
+        const sleeve = dark ? '#4A443B' : '#EFE9DD';
+        const sleeveHi = dark ? '#D9D2C5' : '#ffffff';
+        const sleeveShade = dark ? '#1F1D19' : '#A79E90';
+        const band = dark ? '#E39A52' : '#B55A1B';
         const rubber = dark ? '#fda4af' : '#fb7185';
         const rubberHi = dark ? '#ffe4e6' : '#fecdd3';
         const rubberShade = dark ? '#e11d48' : '#be123c';
         return svgWrap(`<g transform="translate(6 27) rotate(45)" stroke-linejoin="round" stroke-linecap="round">
-            <rect x="-5.6" y="-18.8" width="11.2" height="18.8" rx="2.8" fill="${rubber}" stroke="${outline}" stroke-width="1.15"/>
-            <path d="M-5.6 -16 Q-5.6 -18.8 -2.8 -18.8 H2.8 Q5.6 -18.8 5.6 -16 V-10.2 H-5.6 Z" fill="${sleeve}" stroke="${outline}" stroke-width="1.15"/>
+            <rect x="-5.6" y="-18.8" width="11.2" height="18.8" rx="2.8" fill="${rubber}" stroke="${outline}" stroke-width="0.8"/>
+            <path d="M-5.6 -16 Q-5.6 -18.8 -2.8 -18.8 H2.8 Q5.6 -18.8 5.6 -16 V-10.2 H-5.6 Z" fill="${sleeve}" stroke="${outline}" stroke-width="0.8"/>
             <rect x="-5.25" y="-14.5" width="10.5" height="2.5" fill="${band}" opacity=".9"/>
-            <path d="M-3.8 -16.8 V-10.8" stroke="${sleeveHi}" stroke-width="1.25" opacity=".75"/>
+            <path d="M-3.8 -16.8 V-10.8" stroke="${sleeveHi}" stroke-width="0.9" opacity=".75"/>
             <path d="M1.8 -17.2 H3.6" stroke="${sleeveShade}" stroke-width=".8" opacity=".8"/>
-            <path d="M-3.9 -8.4 V-2.8 Q-3.9 -1.8 -2.9 -1.8" fill="none" stroke="${rubberHi}" stroke-width="1.25" opacity=".85"/>
-            <path d="M-4.6 -1.9 H4.6" stroke="${rubberShade}" stroke-width="1.35" opacity=".75"/>
+            <path d="M-3.9 -8.4 V-2.8 Q-3.9 -1.8 -2.9 -1.8" fill="none" stroke="${rubberHi}" stroke-width="0.9" opacity=".85"/>
+            <path d="M-4.6 -1.9 H4.6" stroke="${rubberShade}" stroke-width="0.9" opacity=".75"/>
             <path d="M0 -18.8 V-10.2" stroke="${outline}" stroke-width=".55" opacity=".28"/>
         </g>`);
     }

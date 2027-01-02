@@ -9,8 +9,8 @@
  *    только при уменьшении окна.
  * 2. Цвета берутся из переменных темы: у тёмной и светлой темы свой трек,
  *    свой ползунок и акцент при перетаскивании.
- * 3. Стрелок нет, трек тонкий, ползунок округлый с градиентом — дизайн, а не
- *    системная полоса Windows.
+ * 3. Стрелок нет, трек тонкий, ползунок округлый плоского цвета из токенов
+ *    темы — дизайн, а не системная полоса Windows.
  * 4. Узкие списки переопределяют только размер (--scrollbar-size), а не
  *    перекрашивают полосу в обход темы.
  * 5. Старые точечные правила, которые перебивали общий стиль, удалены.
@@ -55,10 +55,10 @@ test('app.css: полосы прокрутки описаны глобально
         'высота горизонтальной полосы тоже задаётся переменной');
     assert.ok(/::-webkit-scrollbar-track[^{]*\{[^}]*background:\s*var\(--scrollbar-track\)/.test(appCss),
         'трек берёт цвет из темы');
-    assert.ok(/::-webkit-scrollbar-thumb\s*\{[^}]*linear-gradient\([^)]*--scrollbar-thumb-from/.test(appCss),
-        'ползунок — градиент из цветов темы');
-    assert.ok(/::-webkit-scrollbar-thumb:hover\s*\{[^}]*--scrollbar-thumb-hover-from/.test(appCss),
-        'при наведении ползунок светлеет');
+    assert.ok(/::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*var\(--scrollbar-thumb-to\)\s*padding-box/.test(appCss),
+        'ползунок — плоский цвет из токенов темы');
+    assert.ok(/::-webkit-scrollbar-thumb:hover\s*\{[^}]*--scrollbar-thumb-hover-to/.test(appCss),
+        'при наведении ползунок меняет цвет на hover-токен');
     assert.ok(/::-webkit-scrollbar-thumb:active\s*\{[^}]*--scrollbar-thumb-active/.test(appCss),
         'при перетаскивании ползунок становится акцентным');
 });
@@ -83,7 +83,7 @@ test('app.css: обе темы задают свои цвета полосы', (
     assert.ok(lightMatch, 'найден блок светлой темы');
     const light = appCss.slice(lightMatch.index, lightMatch.index + 500);
     assert.ok(/--scrollbar-thumb-from:\s*#C4B8A5/i.test(light), 'светлая тема перекрашивает ползунок в бумажный тон');
-    assert.ok(/--scrollbar-thumb-active:\s*#B55A1B/i.test(light), 'акцент светлой темы — жжёная охра');
+    assert.ok(/--scrollbar-thumb-active:\s*#954612/i.test(light), 'акцент светлой темы — жжёная охра');
 });
 
 test('app.css: стандартные свойства скроллбара не перебивают кастомный стиль', () => {
@@ -130,8 +130,8 @@ test('app.css: намеренно скрытые полосы остались �
 test('manager.css: те же правила и те же переменные темы', () => {
     assert.ok(/::-webkit-scrollbar\s*\{[^}]*width:\s*var\(--scrollbar-size\)/.test(managerCss),
         'глобальная ширина полосы');
-    assert.ok(/::-webkit-scrollbar-thumb\s*\{[^}]*linear-gradient\([^)]*--scrollbar-thumb-from/.test(managerCss),
-        'ползунок-градиент');
+    assert.ok(/::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*var\(--scrollbar-thumb-to\)\s*padding-box/.test(managerCss),
+        'ползунок плоского цвета');
     assert.ok(/:root\[data-theme="light"\] \{\s*--scrollbar-track/.test(managerCss),
         'светлая тема менеджера перекрашивает полосу');
     assert.ok(/@supports not selector\(::-webkit-scrollbar\)/.test(managerCss), 'есть fallback');

@@ -4477,7 +4477,7 @@ function adaptNeutralColorForBackground(value, background, themeInk) {
 function boardBackgroundForTheme(theme) {
     const surface = normalizeSurface(state.surface);
     if (window.WBSurface) return WBSurface.baseColor(surface, theme);
-    return theme === 'dark' ? '#0E1116' : '#ffffff';
+    return theme === 'dark' ? '#0B0B0B' : '#ffffff';
 }
 
 /**
@@ -9948,7 +9948,7 @@ function connectorLabelLayout(connector, options = {}) {
         text,
         width: Math.max(size * 1.6, textWidth + paddingX * 2),
         height: size + paddingY * 2,
-        color: connector.labelColor || '#1E2030',
+        color: connector.labelColor || '#1D1B18',
         background: connector.labelBackground || '#FFFFFF',
         border: connector.labelBorder !== false
     };
@@ -9982,7 +9982,7 @@ function drawConnectorLabel(connector) {
         ctx.fill();
     }
     if (layout.border) {
-        ctx.strokeStyle = connector.color || state.stroke || '#6366F1';
+        ctx.strokeStyle = connector.color || state.stroke || '#B55A1B';
         ctx.globalAlpha = 0.4;
         ctx.lineWidth = 1 / state.camera.zoom;
         ctx.beginPath();
@@ -10019,7 +10019,7 @@ function updateConnectorLabelEditor() {
     editor.style.width = `${Math.max(120, layout.width * zoom)}px`;
     editor.style.height = `${Math.max(28, layout.height * zoom)}px`;
     editor.style.fontSize = `${Math.max(9, layout.size * zoom)}px`;
-    editor.style.color = connector.labelColor || '#1E2030';
+    editor.style.color = connector.labelColor || '#1D1B18';
     editor.style.background = connector.labelBackground || '#FFFFFF';
     editor.style.transform = `translate(-50%, -50%) rotate(${layout.angle}rad)`;
     editor.style.transformOrigin = 'center center';
@@ -10300,12 +10300,12 @@ function drawConnectorSelection(object) {
         ctx.arc(item.point.x, item.point.y, radius, 0, Math.PI * 2);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
-        ctx.strokeStyle = '#6366F1';
+        ctx.strokeStyle = '#B55A1B';
         ctx.stroke();
         if (item.bound) {
             ctx.beginPath();
             ctx.arc(item.point.x, item.point.y, 2.2 / zoom, 0, Math.PI * 2);
-            ctx.fillStyle = '#6366F1';
+            ctx.fillStyle = '#B55A1B';
             ctx.fill();
         }
     }
@@ -10315,7 +10315,7 @@ function drawConnectorSelection(object) {
         ctx.rect(point.x - size, point.y - size, size * 2, size * 2);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
-        ctx.strokeStyle = '#6366F1';
+        ctx.strokeStyle = '#B55A1B';
         ctx.stroke();
     }
     ctx.restore();
@@ -10559,9 +10559,9 @@ function drawConnectorHover() {
     ctx.setLineDash([]);
     ctx.beginPath();
     ctx.arc(target.point.x, target.point.y, 8 / zoom, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(99, 102, 241, 0.16)';
+    ctx.fillStyle = 'rgba(181, 90, 27, 0.16)';
     ctx.fill();
-    ctx.strokeStyle = '#6366F1';
+    ctx.strokeStyle = '#B55A1B';
     ctx.lineWidth = 2 / zoom;
     ctx.stroke();
     ctx.restore();
@@ -11544,13 +11544,13 @@ const PAGE_GAP = 48;
 const PAGE_MIN_COUNT = 1;
 const PAGE_MAX_COUNT = 60;
 const PAGE_COLORS = {
-    backdrop: '#E7E9EE',
+    backdrop: '#ECECEA',
     paper: '#FFFFFF',
-    border: '#D3D9E2',
-    active: '#3B82F6',
+    border: '#858581',
+    active: '#B55A1B',
     margin: 'rgba(220, 38, 38, 0.58)',
     marginSoft: 'rgba(220, 38, 38, 0.26)',
-    pageNumber: '#8A94A6'
+    pageNumber: '#777777'
 };
 
 function clampPageValue(value, min, max) {
@@ -11665,9 +11665,9 @@ function lineGridGap() {
 function getGridColors() {
     if (!window.WBSurface) {
         return {
-            line: 'rgba(74, 144, 217, 0.55)',
-            oblique: 'rgba(74, 144, 217, 0.5)',
-            strong: 'rgba(58, 120, 191, 0.8)'
+            line: 'rgba(0, 0, 0, 0.20)',
+            oblique: 'rgba(0, 0, 0, 0.18)',
+            strong: 'rgba(0, 0, 0, 0.40)'
         };
     }
     return WBSurface.gridPalette(boardThemeName());
@@ -11681,7 +11681,7 @@ function getBoardBackground() {
 
 /** Цвет именно обычного полотна (белое/чёрное) — без своего цвета и текстуры. */
 function plainBoardBackground() {
-    if (!window.WBSurface) return boardThemeName() === 'dark' ? '#0E1116' : '#ffffff';
+    if (!window.WBSurface) return boardThemeName() === 'dark' ? '#0B0B0B' : '#ffffff';
     return WBSurface.baseColor({ type: 'plain' }, boardThemeName());
 }
 
@@ -15276,7 +15276,7 @@ function triggerFormulaChange() {
         evaluateAst(ast, 1);
 
         if (!graph.functions[currentGraphFnIndex]) {
-            graph.functions[currentGraphFnIndex] = { expression: expr, ast, color: '#6366F1' };
+            graph.functions[currentGraphFnIndex] = { expression: expr, ast, color: '#B55A1B' };
         } else {
             graph.functions[currentGraphFnIndex].expression = expr;
             graph.functions[currentGraphFnIndex].ast = ast;
@@ -17928,7 +17928,7 @@ if ($('#add-graph-function')) {
         const graph = selectedGraph();
         if (!graph) return;
         beginGraphEdit();
-        graph.functions.push({ expression: '', ast: null, color: '#6366F1' });
+        graph.functions.push({ expression: '', ast: null, color: '#B55A1B' });
         updatePanels();
         const inputs = $$('#graph-functions input[type="text"]');
         inputs.at(-1)?.focus();
@@ -17989,7 +17989,7 @@ function renderGraphFunctionRows(graph) {
         const escaped = (fn.expression || '').replace(/[&<>]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[character]);
         preview.innerHTML = `y = ${escaped.replace(/\^\(([^()]*)\)/g, '<sup>$1</sup>').replace(/\^([a-zA-Z0-9]+)/g, '<sup>$1</sup>')}`;
         const color = document.createElement('input');
-        color.type = 'color'; color.value = fn.color || '#6366F1'; color.dataset.functionColorIndex = String(index); color.setAttribute('aria-label', t('Цвет функции {index}', { index: index + 1 }));
+        color.type = 'color'; color.value = fn.color || '#B55A1B'; color.dataset.functionColorIndex = String(index); color.setAttribute('aria-label', t('Цвет функции {index}', { index: index + 1 }));
         const remove = document.createElement('button');
         remove.type = 'button'; remove.innerHTML = UI_ICONS.close; remove.title = t('Удалить функцию'); remove.dataset.removeFunction = String(index);
         row.append(expression, preview, color, remove);
@@ -18921,11 +18921,7 @@ function drawVideoObject(object) {
     traceRoundRect(x, y, width, height, radius);
     ctx.clip();
 
-    const background = ctx.createLinearGradient(x, y, x + width, y + height);
-    background.addColorStop(0, '#0b1220');
-    background.addColorStop(0.55, '#131e33');
-    background.addColorStop(1, '#1f2b44');
-    ctx.fillStyle = background;
+    ctx.fillStyle = '#1F1D19';
     ctx.fillRect(x, y, width, height);
 
     const poster = videoPosterCache.get(object.id);
@@ -18935,13 +18931,6 @@ function drawVideoObject(object) {
         ctx.fillRect(x, y, width, height);
     } else if (object.poster) {
         loadVideoPoster(object);
-    } else {
-        // Мягкий блик, чтобы пустая обложка не выглядела «дырой»
-        const glow = ctx.createRadialGradient(x + width * 0.82, y + height * 0.18, 0, x + width * 0.82, y + height * 0.18, Math.max(width, height) * 0.7);
-        glow.addColorStop(0, 'rgba(99, 102, 241, 0.32)');
-        glow.addColorStop(1, 'rgba(99, 102, 241, 0)');
-        ctx.fillStyle = glow;
-        ctx.fillRect(x, y, width, height);
     }
 
     const barHeight = Math.min(Math.max(30, height * 0.18), 58);
@@ -20536,8 +20525,8 @@ function drawObjectSelection(object) {
     ctx.save();
     const lightCanvas = boardThemeName() === 'light';
     ctx.setLineDash([4 / state.camera.zoom, 4 / state.camera.zoom]);
-    ctx.strokeStyle = lightCanvas ? '#4F46E5' : '#6366F1';
-    ctx.fillStyle = lightCanvas ? '#FFFFFF' : '#1E2030';
+    ctx.strokeStyle = lightCanvas ? '#B55A1B' : '#E39A52';
+    ctx.fillStyle = lightCanvas ? '#FFFFFF' : '#1D1B18';
     ctx.lineWidth = (lightCanvas ? 1.6 : 1.3) / state.camera.zoom;
     const bounds = objectBounds(object);
     if (bounds) {
@@ -20611,8 +20600,8 @@ function drawGroupSelection() {
     ctx.save();
     const lightCanvas = boardThemeName() === 'light';
     ctx.setLineDash([4 / zoom, 4 / zoom]);
-    ctx.strokeStyle = lightCanvas ? '#4F46E5' : '#6366F1';
-    ctx.fillStyle = lightCanvas ? '#FFFFFF' : '#1E2030';
+    ctx.strokeStyle = lightCanvas ? '#B55A1B' : '#E39A52';
+    ctx.fillStyle = lightCanvas ? '#FFFFFF' : '#1D1B18';
     ctx.lineWidth = (lightCanvas ? 1.6 : 1.3) / zoom;
     const pad = 10 / zoom;
     const corners = frameCorners({
@@ -20676,8 +20665,8 @@ function drawSelection() {
     if (state.boxSelect) {
         ctx.save();
         const lightCanvas = boardThemeName() === 'light';
-        ctx.strokeStyle = lightCanvas ? '#4F46E5' : '#6366F1';
-        ctx.fillStyle = lightCanvas ? 'rgba(67, 81, 199, 0.10)' : 'rgba(99, 102, 241, 0.12)';
+        ctx.strokeStyle = lightCanvas ? '#B55A1B' : '#E39A52';
+        ctx.fillStyle = lightCanvas ? 'rgba(181, 90, 27, 0.10)' : 'rgba(227, 154, 82, 0.14)';
         ctx.lineWidth = (lightCanvas ? 1.4 : 1) / state.camera.zoom;
         ctx.setLineDash([5 / state.camera.zoom, 4 / state.camera.zoom]);
 
@@ -20693,8 +20682,8 @@ function drawSelection() {
     if (state.lasso?.points.length > 1) {
         ctx.save();
         const lightCanvas = boardThemeName() === 'light';
-        ctx.strokeStyle = lightCanvas ? '#4F46E5' : '#6366F1';
-        ctx.fillStyle = lightCanvas ? 'rgba(67, 81, 199, 0.12)' : 'rgba(99, 102, 241, 0.15)';
+        ctx.strokeStyle = lightCanvas ? '#B55A1B' : '#E39A52';
+        ctx.fillStyle = lightCanvas ? 'rgba(181, 90, 27, 0.12)' : 'rgba(227, 154, 82, 0.16)';
         ctx.lineWidth = (lightCanvas ? 1.4 : 1) / state.camera.zoom;
         ctx.setLineDash([5 / state.camera.zoom, 4 / state.camera.zoom]);
         ctx.beginPath();
@@ -20717,12 +20706,12 @@ function drawArcGuide() {
     const radius = Math.hypot(arc.points[1].x - center.x, arc.points[1].y - center.y);
     if (!radius) return;
     ctx.save();
-    ctx.strokeStyle = '#6366F1';
+    ctx.strokeStyle = '#B55A1B';
     ctx.lineWidth = 1 / state.camera.zoom;
     ctx.setLineDash([4 / state.camera.zoom, 5 / state.camera.zoom]);
     ctx.beginPath(); ctx.arc(center.x, center.y, radius, 0, Math.PI * 2); ctx.stroke();
     if (arc.arcPhase === 'sweep') {
-        ctx.fillStyle = '#1E2030';
+        ctx.fillStyle = '#1D1B18';
         ctx.font = `${13 / state.camera.zoom}px ${monoFontStack}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -22036,7 +22025,7 @@ function pointerDown(event) {
             labelEnabled: Boolean(state.connectorLabelEnabled),
             label: '',
             labelSize: 14,
-            labelColor: '#1E2030',
+            labelColor: '#1D1B18',
             labelBackground: '#FFFFFF',
             labelBorder: true,
             animated: Boolean(state.connectorAnimated),
@@ -24645,7 +24634,7 @@ function drawAnchorHandles(object, handles, subtle = false) {
     ctx.lineJoin = 'round';
     ctx.globalAlpha = subtle ? 0.5 : 1;
     const lightCanvas = boardThemeName() === 'light';
-    ctx.strokeStyle = lightCanvas ? '#4F46E5' : '#6366F1';
+    ctx.strokeStyle = lightCanvas ? '#B55A1B' : '#E39A52';
     // Вершини — темні, проміжні точки — світлі. Малюємо однорідні точки
     // одним шляхом: на великій дошці це в рази менше викликів canvas.
     if (vertices.length) {
@@ -24654,7 +24643,7 @@ function drawAnchorHandles(object, handles, subtle = false) {
             ctx.moveTo(point.x + vertexRadius, point.y);
             ctx.arc(point.x, point.y, vertexRadius, 0, Math.PI * 2);
         }
-        ctx.fillStyle = '#1E2030';
+        ctx.fillStyle = '#1D1B18';
         ctx.fill();
         ctx.lineWidth = (subtle ? 1.2 : 1.8) / zoom;
         ctx.stroke();
@@ -27976,7 +27965,7 @@ const SHORTCUT_PEN_ERASER = 'PenEraser';
 let activeShortcutTab = 'tools';
 
 const shortcutSystemGroups = [
-    ['ВЫДЕЛЕНИЕ И РЕДАКТИРОВАНИЕ', [
+    ['Выделение и редактирование', [
         { keys: ['Ctrl', 'A'], label: 'Выбрать все объекты' },
         { keys: ['Ctrl', 'C'], label: 'Копировать выделенное' },
         { keys: ['Ctrl', 'X'], label: 'Вырезать выделенное' },
@@ -27997,7 +27986,7 @@ const shortcutSystemGroups = [
             label: 'Удалить выделенное'
         }
     ]],
-    ['ПОЛОТНО И НАВИГАЦИЯ', [
+    ['Полотно и навигация', [
         { id: 'canvas-zoom', variants: [{ keys: ['Колесо мыши'] }], label: 'Изменить масштаб холста' },
         {
             id: 'canvas-pan',
@@ -28143,10 +28132,10 @@ function renderShortcutBindings() {
         return;
     }
     const sections = activeShortcutTab === 'tools'
-        ? [['ИНСТРУМЕНТЫ', shortcutToolActions]]
+        ? [['Инструменты', shortcutToolActions]]
         : activeShortcutTab === 'shapes'
-            ? [['ФИГУРЫ', shortcutShapeActions]]
-            : [['БЫСТРЫЕ НАСТРОЙКИ', shortcutSettingActions]];
+            ? [['Фигуры', shortcutShapeActions]]
+            : [['Быстрые настройки', shortcutSettingActions]];
 
     for (const [title, actions] of sections) {
         const heading = document.createElement('h3');
@@ -31868,7 +31857,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const graph = selectedGraph();
         if (!graph) return;
         remember();
-        const colors = ['#6366F1', '#EC4899', '#10B981', '#F59E0B', '#3B82F6'];
+        const colors = ['#B55A1B', '#2F6B4F', '#2C5F8A', '#B23A2E', '#6B6458'];
         const color = colors[graph.functions.length % colors.length];
         graph.functions.push({ expression: '', ast: null, color });
         currentGraphFnIndex = graph.functions.length - 1;

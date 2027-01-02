@@ -165,15 +165,16 @@ Status of each item before the first public push.
       token for end users.
 - [x] README shows a plain version/license line instead of shields.io badges
       (design audit, 02.01.2027).
-- [ ] Release `v2.0.0` (Mirvella rebrand): `Mirvella-Setup-2.0.0.exe` is
-      129 234 658 bytes, SHA-256
-      `120cec0823ee4f91724c095aa0f561189904931e4b822c195c6a0260de02b65e`
-      (`dist/latest.yml` matches); `.sha256` sidecar written. Verified before
-      publishing: silent install/uninstall and shortcuts, `win-unpacked` smoke,
-      update 1.2.5 → 2.0.0 over the same folder, profile migration
+- [ ] Release `v2.0.0` build 2 (Mirvella rebrand): `Mirvella-Setup-2.0.0.exe`
+      is 129 026 275 bytes, SHA-256
+      `bf7458107b346bab5741ba8871a5d12c517ee3a6e4cca12df83df8b02c868625`
+      (`dist/latest.yml` matches, packed `package.json` reports build 2);
+      `.sha256` sidecar updated. Verified before publishing: silent
+      install/uninstall and shortcuts, `win-unpacked` smoke, update 1.2.5 →
+      2.0.0 build 2 over the same folder, profile migration
       `%APPDATA%\Kallisto` → `%APPDATA%\Mirvella` (marker and settings kept),
       `MirvellaHost.info().version = 2.0.0`, local browser server
-      `/api/version` → `{version:"2.0.0", build:1, installed:false}`.
+      `/api/version` → `{version:"2.0.0", build:2, installed:false}`.
       GitHub repository renamed to `DamaskkCode/mirvella`; tag `v2.0.0`,
       release assets and update API checked after publishing.
 
@@ -186,10 +187,12 @@ Status of each item before the first public push.
 - [x] **Brand vs folder name** — `package.json` is now `mirvella`
       (`productName: Mirvella`); `appId: app.kallisto.board` and the origin
       `app://kallisto` are kept on purpose for auto-update and IndexedDB
-      compatibility with 1.2.5 (see `docs/REBRAND_EXECUTION_PLAN.md`).
-- [ ] **Internal documents** (`docs/KALLISTO_TZ.md`, `docs/AUDIT_*.md`,
-      `docs/KALLISTO_HELP_TZ.md`) — keep public or move to a private repository?
-      They are written in Russian.
+      compatibility with 1.2.5 (decision recorded in the local design archive).
+- [x] **Internal documents** — resolved (03.01.2027): internal specs and audits
+      (`KALLISTO_*.md`, `AUDIT_*.md`, design audits and plans) moved out of the
+      public repository into the local gitignored `.opencode/notes/archive/`;
+      `docs/` keeps only release notes, the publishing checklist, the code map
+      and interface screenshots.
 
 ## Optional
 

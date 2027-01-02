@@ -1,6 +1,8 @@
 /* Снимает проверочные кадры Mirvella 2.0.0 в Electron:
  * менеджер (пустое состояние), меню окна, «О программе», пустая доска —
- * в тёмной и светлой темах. Запуск: node tools/verify-mirvella-ui.js
+ * в тёмной и светлой темах; затем кадровый цикл по языкам uk/en/ru
+ * (менеджер и «О программе» в обеих темах).
+ * Запуск: node tools/verify-mirvella-ui.js
  */
 'use strict';
 
@@ -97,6 +99,69 @@ function cleanup(page) {
     await cleanup(page);
     await page.screenshot({ path: path.join(OUT, `board-empty-${theme}.png`) });
     console.log('captured board-empty', theme);
+  }
+
+  // 5. Все четыре сочетания темы интерфейса и темы полотна.
+  for (const ui of ['dark', 'light']) {
+    for (const board of ['dark', 'light']) {
+      await page.evaluate(({ uiTheme, boardTheme }) => {
+        window.WBTheme.set(uiTheme);
+        setBoardTheme(boardTheme);
+      }, { uiTheme: ui, boardTheme: board });
+      await page.waitForTimeout(450);
+      await cleanup(page);
+      await page.screenshot({ path: path.join(OUT, `board-combo-${ui}-${board}.png`) });
+      console.log('captured combo', ui, board);
+    }
+  }
+
+  // 6. Языковые кадры: uk/en/ru — менеджер (пустое состояние) и «О программе»
+  // в обеих темах. Доску из шага 4 удаляем, чтобы менеджер снова показал
+  // welcome-панель; после setLang менеджер перерисовывается не всегда — reload.
+  await page.evaluate(() => {
+    const pm = window.ProjectManager;
+    pm.projects.projects.forEach((folder) => {
+      folder.boards.slice().forEach((board) => pm.deleteBoard(folder.id, board.id));
+    });
+    pm.saveToStorage();
+  });
+  await page.evaluate(() => { window.location.href = 'manager.html'; });
+  await page.waitForLoadState('domcontentloaded');
+  await page.waitForTimeout(1200);
+
+  for (const lang of ['uk', 'en', 'ru']) {
+    await page.evaluate((next) => { window.WBI18N.setLang(next); }, lang);
+    await page.reload();
+    await page.waitForLoadState('domcontentloaded');
+    await page.waitForTimeout(1200);
+    await cleanup(page);
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((next) => { window.WBTheme.set(next); }, theme);
+      await page.waitForTimeout(400);
+      await cleanup(page);
+      await page.screenshot({ path: path.join(OUT, `manager-empty-${theme}-${lang}.png`) });
+      console.log('captured manager-empty', theme, lang);
+    }
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate(async (next) => {
+        window.WBTheme.set(next);
+        if (!window.WBAbout) {
+          await new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = 'about.js';
+            s.onload = resolve;
+            s.onerror = reject;
+            document.body.appendChild(s);
+          });
+        }
+        window.WBAbout.open();
+      }, theme);
+      await page.waitForTimeout(900);
+      await page.screenshot({ path: path.join(OUT, `about-${theme}-${lang}.png`) });
+      console.log('captured about', theme, lang);
+      await page.evaluate(() => { window.WBAbout.close(); });
+      await page.waitForTimeout(300);
+    }
   }
 
   await app.close();

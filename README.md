@@ -157,7 +157,7 @@ that need Electron.
 | `build/`, `electron-builder.yml` | Mirvella icon, installer art and configuration |
 | `tools/` | screenshot and asset capture scripts |
 | `tests/` | Node test suites |
-| `docs/` | technical docs, audits, code map |
+| `docs/` | release notes, publishing checklist, code map |
 
 ## License
 

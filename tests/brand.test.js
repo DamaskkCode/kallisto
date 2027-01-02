@@ -41,11 +41,11 @@ function test(name, fn) {
 
 // ==================== Имя и версия ====================
 
-test('package.json: Mirvella 2.0.0, build 1, Apache-2.0, репозиторий mirvella', () => {
+test('package.json: Mirvella 2.0.0, build 2, Apache-2.0, репозиторий mirvella', () => {
     assert.strictEqual(pkg.name, 'mirvella');
     assert.strictEqual(pkg.productName, 'Mirvella');
     assert.strictEqual(pkg.version, '2.0.0');
-    assert.strictEqual(pkg.mirvellaBuild, 1);
+    assert.strictEqual(pkg.mirvellaBuild, 2);
     assert.strictEqual(pkg.license, 'Apache-2.0');
     assert.ok(/DamaskkCode\/mirvella/.test(pkg.repository.url));
     assert.ok(/DamaskkCode\/mirvella/.test(pkg.homepage));
@@ -104,6 +104,15 @@ test('CSS: нет Tailwind indigo и фиолетовых дефолтов', () 
         assert.ok(!/#4f46e5\b/i.test(css), name + ': нет #4F46E5');
         assert.ok(!/#8b5cf6\b/i.test(css), name + ': нет #8B5CF6');
         assert.ok(!/rgba\(99,\s*102,\s*241/.test(css), name + ': нет rgba indigo-500');
+    }
+});
+
+test('JS/HTML: нет индиго в canvas-cursor/app/yt-player/about/chrome', () => {
+    for (const name of ['canvas-cursor.js', 'app.js', 'yt-player.html', 'about.js', 'chrome.js']) {
+        const src = read(name);
+        assert.ok(!/#6366f1\b/i.test(src), name + ': нет #6366F1');
+        assert.ok(!/#818cf8\b/i.test(src), name + ': нет #818CF8');
+        assert.ok(!/#4f46e5\b/i.test(src), name + ': нет #4F46E5');
     }
 });
 

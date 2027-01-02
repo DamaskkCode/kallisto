@@ -1,8 +1,8 @@
 {
   "name": "mirvella",
   "productName": "Mirvella",
-  "version": "2.0.0",
-  "mirvellaBuild": 2,
+  "version": "2.0.1",
+  "mirvellaBuild": 1,
   "description": "Mirvella — локальная интерактивная доска для Windows: холст, тетрадь и рабочий стол без сервера",
   "author": {
     "name": "DamaskkCode",

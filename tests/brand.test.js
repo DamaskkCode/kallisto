@@ -41,11 +41,11 @@ function test(name, fn) {
 
 // ==================== Имя и версия ====================
 
-test('package.json: Mirvella 2.0.0, build 2, Apache-2.0, репозиторий mirvella', () => {
+test('package.json: Mirvella 2.0.1, build 1, Apache-2.0, репозиторий mirvella', () => {
     assert.strictEqual(pkg.name, 'mirvella');
     assert.strictEqual(pkg.productName, 'Mirvella');
-    assert.strictEqual(pkg.version, '2.0.0');
-    assert.strictEqual(pkg.mirvellaBuild, 2);
+    assert.strictEqual(pkg.version, '2.0.1');
+    assert.strictEqual(pkg.mirvellaBuild, 1);
     assert.strictEqual(pkg.license, 'Apache-2.0');
     assert.ok(/DamaskkCode\/mirvella/.test(pkg.repository.url));
     assert.ok(/DamaskkCode\/mirvella/.test(pkg.homepage));

@@ -5,7 +5,7 @@
 Mirvella is a local whiteboard for Windows with a notebook-like board manager,
 handwriting, math tools and version history. No account and no cloud.
 
-**Version 2.0.0** · Apache-2.0 · Windows
+**Version 2.0.1** · Apache-2.0 · Windows
 
 ![Mirvella board, dark theme](docs/screenshots/shot_board_dark.png)
 

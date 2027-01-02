@@ -176,7 +176,9 @@ vm.runInContext([
     extractFunction('selectedGraph'),
     extractFunction('graphFunctionPanelOwner'),
     extractFunction('createGraphFunctionRow'),
-    extractFunction('updateGraphCardOverlay')
+    extractFunction('updateGraphCardOverlay'),
+    'var graphExpressionOverlayMap = new Map();',
+    extractFunction('updateGraphExpressionOverlayPositions')
 ].join('\n\n'), context);
 
 /* --- Помощники --------------------------------------------------------- */
@@ -352,6 +354,50 @@ test('ввод формулы идёт в график-владелец пане
 test('панель принадлежит ровно одному графу', () => {
     assert(appSource.includes('function graphFunctionPanelOwner() {'),
         'нет функции-владельца панели');
+});
+
+console.log('\n4) Легенда графіка: позиція, поворот і масштаб:');
+test('легенда обертається навколо центра графіка й лишає відступ 5 px за будь-якого зуму', () => {
+    const graph = { id: 'graph-legend', type: 'graph', x: 100, y: 200, width: 300, height: 200, rotation: Math.PI / 4 };
+    const overlay = { isConnected: true, style: {} };
+    context.graphExpressionOverlayMap.set(graph.id, { graph, overlay });
+    try {
+        state.camera = { zoom: 2, x: 30, y: -40 };
+        context.updateGraphExpressionOverlayPositions();
+        // Розмір у світових px: (300 − 10/2) × (200 − 10/2) = 295 × 195.
+        assertEqual(overlay.style.width, '295px');
+        assertEqual(overlay.style.height, '195px');
+        // Центр графіка (250,300) → екран (250·2+30, 300·2−40) = (530,560).
+        assertEqual(overlay.style.left, `${530 - 295 / 2}px`);
+        assertEqual(overlay.style.top, `${560 - 195 / 2}px`);
+        assertEqual(overlay.style.transform, `rotate(${Math.PI / 4}rad) scale(2)`);
+        assert(overlay.style.transformOrigin === undefined,
+            'inline transform-origin не має перебивати center із CSS');
+    } finally {
+        context.graphExpressionOverlayMap.clear();
+        state.camera = { zoom: 1, x: 0, y: 0 };
+    }
+});
+test('source guard: легенда не фіксує transform-origin top left', () => {
+    assert(!appSource.includes("overlay.style.transformOrigin = 'top left'"),
+        'top left ламав обертання легенди навколо центра графіка');
+    assert(appSource.includes('const width = Math.max(0, graphWidth - 10 / zoom);'),
+        'розмір легенди має враховувати зум');
+});
+
+test('введення формули одразу скидає кеш графіка і перемальовує полотно', () => {
+    const body = extractFunction('initFunctionPanelEvents');
+    const inputStart = body.indexOf("panel.addEventListener('input'");
+    const contextStart = body.indexOf("panel.addEventListener('contextmenu'");
+    assert(inputStart >= 0 && contextStart > inputStart, 'не знайдено обробник введення формули');
+    const inputHandler = body.slice(inputStart, contextStart);
+    const invalidate = inputHandler.indexOf('invalidateGraphRenderCache(activeGraph)');
+    const redraw = inputHandler.indexOf('redraw()');
+    assert(invalidate >= 0, 'обробник введення не скидає кеш графіка');
+    assert(redraw >= 0 && invalidate < redraw, 'кеш має скидатися до redraw()');
+    const helper = extractFunction('invalidateGraphRenderCache');
+    assert(helper.includes('queueStaticCacheDirty(getStaticCacheObjectBounds(graph))'),
+        'invalidateGraphRenderCache має ставити графік у dirty-чергу статичного кеша');
 });
 
 console.log('\n' + passed + ' пройдено, ' + failed + ' не удалось');

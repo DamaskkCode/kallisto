@@ -109,7 +109,7 @@ sandbox.nodeCurveSamplePoints = object => (object && object.points) || [];
 
 const EXPORTED = [
     'hitTestBoundsReach', 'cachedObjectBounds', 'getStaticCacheObjectBounds',
-    'getExportObjectBounds', 'textVisualBounds', 'textContentBounds', 'textFillPadding',
+    'getExportObjectBounds', 'textVisualBounds', 'textContentBounds', 'textFrameBounds', 'textFillPadding',
     'objectBounds', 'objectCenter', 'rotatePoint', 'toObjectSpace', 'unionWorldRects',
     'arcBounds', 'arcStartAngle', 'arcSweepRadians',
     'findObjectAt', 'objectHit', 'distanceToSegment', 'pointInPolygon',

@@ -635,7 +635,11 @@ test('brushType: узловая кривая без brush не получает 
     assert(descriptor.supportsObject(stroke) === true, 'stroke поддерживает brushType');
     assert(descriptor.supportsObject(brushCurve) === true, 'штрих-кривая с brush поддерживает brushType');
     assert(descriptor.supportsObject(nodeCurve) === false, 'узловая кривая без brush не поддерживает brushType');
-    assert(descriptor.supportsObject(makeLine('ln', { type: 'line' })) === false, 'line не поддерживает brushType');
+    assert(descriptor.supportsObject(makeLine('ln', { type: 'line' })) === false, 'line без brush не поддерживает brushType');
+    assert(descriptor.supportsObject(makeLine('bl', { type: 'line', brush: 'pencil' })) === true,
+        'лінія помічника з brush підтримує brushType');
+    assert(descriptor.supportsObject(makeLine('bs', { type: 'shape', brush: 'marker' })) === true,
+        'фігура помічника з brush підтримує brushType');
 
     const pointsBefore = JSON.stringify(nodeCurve.points);
     assert(ctx.selectionCommonParameters([stroke, nodeCurve]).includes('brushType') === false,

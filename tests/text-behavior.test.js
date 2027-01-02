@@ -110,6 +110,7 @@ const EXPORTED = [
     'textAutoWidth', 'textWidthAnchor', 'setTextObjectWidth', 'fitTextObjectToContent',
     'naturalTextWidth', 'textMinimumWidth', 'wrapTextLines', 'resizeTextObject',
     'fitTextObjectWidth', 'clampTextObjectWidth',
+    'textContentBounds', 'textFrameBounds',
     'objectBounds', 'objectCenter', 'objectLocalBounds', 'rotatePoint', 'toObjectSpace'
 ];
 const script = EXPORTED.map(extractFunction).join('\n\n');
@@ -242,6 +243,58 @@ test('resizeTextObject: в фиксированном режиме угол ма
     assert.strictEqual(object.size, 64);
     assert.strictEqual(object.x, 100);
     assert.ok(object.width > 380 && object.width <= 420, 'ширина должна вырасти вдвое: ' + object.width);
+});
+
+test('objectBounds тексту облягає видимі чорнила, а не розкладковий блок', () => {
+    const previousLayout = sandbox.textLayout;
+    const inkLayout = {
+        key: 'ink', lines: ['mno'], lineWidths: [88],
+        lineInkBoxes: [{ width: 88, minX: -5, maxX: 80.87, inkWidth: 85.87 }],
+        lineEmoji: [false], lineInk: [{ ascent: 19, descent: 0 }], cell: { side: 16 },
+        lineHeight: 82.9, topPad: 26, baselineOffset: 16.64,
+        contentHeight: 42.64, inkOverhang: 0
+    };
+    const emptyLayout = {
+        ...inkLayout, key: 'empty', lines: [''], lineWidths: [0],
+        lineInkBoxes: [{ width: 0, minX: 0, maxX: 0, inkWidth: 0 }],
+        lineInk: [{ ascent: 0, descent: 0 }], contentHeight: 108.9
+    };
+    sandbox.textLayout = object => (object.text ? inkLayout : emptyLayout);
+    try {
+        const object = makeText({ text: 'mno', x: 100, y: 50, width: 88, height: 0, size: 26 });
+        const bounds = api.objectBounds(object);
+        assert(Math.abs(bounds.x - 100) < 1e-6, 'x по чорнилах: ' + bounds.x);
+        assert(Math.abs(bounds.y - (50 + 26 + 16.64 - 19)) < 1e-6, 'y по чорнилах: ' + bounds.y);
+        assert(Math.abs(bounds.width - 85.87) < 1e-6, 'width по чорнилах: ' + bounds.width);
+        assert(Math.abs(bounds.height - 19) < 1e-6, 'height по чорнилах: ' + bounds.height);
+        const center = api.objectCenter(object);
+        assert(Math.abs(center.x - (bounds.x + bounds.width / 2)) < 1e-6
+            && Math.abs(center.y - (bounds.y + bounds.height / 2)) < 1e-6,
+            'центр обертання збігається з центром чорнил');
+        const empty = makeText({ text: '', x: 100, y: 50, width: 88, height: 0, size: 26 });
+        const fallback = api.objectBounds(empty);
+        assert(fallback && fallback.x === 100 && fallback.y === 50
+            && Math.abs(fallback.height - 108.9) < 1e-6,
+            'порожній текст має запасну розкладкову рамку: ' + JSON.stringify(fallback));
+    } finally {
+        sandbox.textLayout = previousLayout;
+    }
+});
+
+test('редактор: базова лінія міряється валідним стеком шрифтів, каретка в межах рамки', () => {
+    const baseline = extractFunction('cssFirstBaselineOffset');
+    assert(baseline.includes('cssFontFamily(fontFamily)'),
+        'cssFirstBaselineOffset повинен використовувати cssFontFamily для стеків із лапками');
+    const editor = extractFunction('updateInlineTextEditor');
+    assert(editor.includes('const editorLineHeight'), 'редактор має окремий рядковий крок');
+    assert(editor.includes('Math.min(step, fontSize)'),
+        'однорядковий редактор стискає line-height до кегля');
+    assert(editor.includes('objectCenter(object)'), 'редактор обертається навколо центра чорнил');
+    const family = extractFunction('textEditorFontFamily');
+    assert(family.includes('"Propysy Edit"') && family.includes('"Marck Script Edit"'),
+        'рукописний редактор використовує шрифт із нормальними метриками каретки');
+    assert(/@font-face\s*\{[^}]*font-family:\s*"Propysy Edit"[^}]*ascent-override:\s*80%/.test(appCss),
+        'в app.css є @font-face "Propysy Edit" з ascent-override');
 });
 
 test('ink-метрики: рамка, перенос і мінімальна ширина рахуються по видимому чорнилу', () => {

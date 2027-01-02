@@ -7366,6 +7366,8 @@ if (document.fonts && document.fonts.load) {
     wbPerfTime('font.loadPropysy.initial', () => Promise.all([
         document.fonts.load('40px "Propysy"'),
         document.fonts.load('40px "Marck Script"'),
+        document.fonts.load('40px "Propysy Edit"'),
+        document.fonts.load('40px "Marck Script Edit"'),
         ensureOffscreenHeadPropysyShadow()
     ])).then(() => {
         // Метрики рукописного шрифту змінилися: перераховуємо розкладку тексту
@@ -15268,6 +15270,7 @@ function triggerFormulaChange() {
                 graph.functions[currentGraphFnIndex].ast = null;
             }
             if (errEl) errEl.textContent = '';
+            invalidateGraphRenderCache(graph);
             redraw();
             return;
         }
@@ -15283,6 +15286,7 @@ function triggerFormulaChange() {
         }
 
         if (errEl) errEl.textContent = '';
+        invalidateGraphRenderCache(graph);
         redraw();
     } catch (err) {
         if (errEl) errEl.textContent = err.message || t('Ошибка в формуле');
@@ -16526,6 +16530,7 @@ function initFunctionPanelEvents() {
                 errorHost.textContent = '';
                 errorHost.hidden = true;
             }
+            invalidateGraphRenderCache(activeGraph);
             redraw();
             scheduleBoardSave();
         } catch (err) {
@@ -16572,6 +16577,7 @@ function initFunctionPanelEvents() {
         graphCardOverlayOwnerId = null;
 
         syncGraphContextToolbar(activeGraph);
+        invalidateGraphRenderCache(activeGraph);
         redraw();
     });
 
@@ -17858,6 +17864,16 @@ function beginGraphEdit() {
     return graph;
 }
 
+/**
+ * Скидає закешований прямокутник графіка: зміна формули/кольору/масштабу
+ * має з'являтися на полотні одразу, а не після наступного кліку по графіку
+ * чи іншої інвалідації кеша.
+ */
+function invalidateGraphRenderCache(graph) {
+    if (!graph) return;
+    queueStaticCacheDirty(getStaticCacheObjectBounds(graph));
+}
+
 if ($('#selected-graph-expression')) {
     $('#selected-graph-expression').addEventListener('input', event => {
         const graph = beginGraphEdit();
@@ -17868,6 +17884,7 @@ if ($('#selected-graph-expression')) {
             if (!expression) {
                 if (graph.functions[0]) graph.functions[0] = { ...graph.functions[0], expression: '', ast: null };
                 if ($('#selected-graph-error')) $('#selected-graph-error').textContent = '';
+                invalidateGraphRenderCache(graph);
                 redraw();
                 return;
             }
@@ -17883,6 +17900,7 @@ if ($('#selected-graph-expression')) {
             graph.ast = ast;
             if ($('#selected-graph-error')) $('#selected-graph-error').textContent = '';
             if ($('#selection-info')) $('#selection-info').textContent = `${t('Координатная плоскость')} · ${plural('functions.count', graph.functions.filter(fn => fn.ast).length)}`;
+            invalidateGraphRenderCache(graph);
             redraw();
         } catch (error) { if ($('#selected-graph-error')) $('#selected-graph-error').textContent = error.message; }
     });
@@ -17894,6 +17912,7 @@ if ($('#selected-graph-color')) {
         if (graph) {
             graph.color = event.target.value;
             if (graph.functions[0]) graph.functions[0].color = event.target.value;
+            invalidateGraphRenderCache(graph);
             redraw();
         }
     });
@@ -17902,7 +17921,11 @@ if ($('#selected-graph-color')) {
 if ($('#selected-graph-unit')) {
     $('#selected-graph-unit').addEventListener('input', event => {
         const graph = beginGraphEdit();
-        if (graph) { graph.unit = Math.max(4, Math.min(200, Number(event.target.value) || 32)); redraw(); }
+        if (graph) {
+            graph.unit = Math.max(4, Math.min(200, Number(event.target.value) || 32));
+            invalidateGraphRenderCache(graph);
+            redraw();
+        }
     });
 }
 
@@ -17911,6 +17934,7 @@ if ($('#graph-show-expression')) {
         const graph = beginGraphEdit();
         if (graph) {
             graph.showExpression = event.target.checked;
+            invalidateGraphRenderCache(graph);
             redraw();
             // Зберігаємо одразу: користувач може вийти з дошки раніше
             // за 400-мс дебаунс автозбереження.
@@ -17943,6 +17967,7 @@ if ($('#graph-functions')) {
         const colorIndex = event.target.dataset.functionColorIndex;
         if (colorIndex !== undefined) {
             graph.functions[Number(colorIndex)].color = event.target.value;
+            invalidateGraphRenderCache(graph);
             redraw();
             return;
         }
@@ -17959,6 +17984,7 @@ if ($('#graph-functions')) {
             else graph.functions[index] = { ...graph.functions[index], expression, ast: parseExpression(expression) };
             if ($('#selected-graph-error')) $('#selected-graph-error').textContent = '';
             if ($('#selection-info')) $('#selection-info').textContent = `${t('Координатная плоскость')} · ${plural('functions.count', graph.functions.filter(fn => fn.ast).length)}`;
+            invalidateGraphRenderCache(graph);
             redraw();
         } catch (error) { if ($('#selected-graph-error')) $('#selected-graph-error').textContent = error.message; }
     });
@@ -17968,6 +17994,7 @@ if ($('#graph-functions')) {
         const graph = beginGraphEdit();
         if (!graph) return;
         graph.functions.splice(Number(index), 1);
+        invalidateGraphRenderCache(graph);
         updatePanels();
         redraw();
     });
@@ -19169,6 +19196,18 @@ function textFontFamily(object) {
 }
 
 /**
+ * Шрифт для DOM-редактора: для рукописного текста — тот же файл/источник,
+ * но под именем с нормальными ascent/descent (см. @font-face "... Edit"
+ * в app.css). Иначе каретка Chromium наследует огромные метрики Propysy
+ * и вылезает далеко за рамку блока.
+ */
+function textEditorFontFamily(object) {
+    if (!object?.handwriting) return textFontFamily(object);
+    const forced = typeof window !== 'undefined' ? window.__MIRVELLA_HANDWRITING_FONT__ : null;
+    return forced === 'marck' ? '"Marck Script Edit"' : '"Propysy Edit"';
+}
+
+/**
  * CSS-список шрифтів для шортката font: рукописний список уже цитований зсередини,
  * тому обгортати його у зовнішні лапки не можна — вкладені лапки ламають увесь
  * шорткат і ctx.font залишається дефолтним 10px sans-serif.
@@ -19354,7 +19393,10 @@ function cssFirstBaselineOffset(fontFamily, fontSize, lineHeight) {
     try {
         const host = document.createElement('div');
         host.style.cssText = 'position:absolute;left:-99999px;top:0;margin:0;padding:0;border:0;white-space:pre;visibility:hidden;';
-        host.style.font = `${fontSize}px "${fontFamily}"`;
+        // cssFontFamily не обгортає лапками стек, який уже містить лапки
+        // (рукописний «Propysy, "Marck Script", cursive»): інакше font
+        // стає невалідним і ширина/базова лінія міряються чужим шрифтом.
+        host.style.font = `${fontSize}px ${cssFontFamily(fontFamily)}`;
         host.style.lineHeight = `${lineHeight}px`;
         const marker = document.createElement('span');
         marker.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline;';
@@ -20261,6 +20303,182 @@ function drawInnerText(object) {
     ctx.restore();
 }
 
+/**
+ * Контур геометричної фігури/лінії для малювання пресетом кисті.
+ * Повертає точки вздовж контуру (коло/еліпс/дуга — дискретно), замкненість
+ * і чи треба залити фігуру.
+ */
+function brushGeometryOutline(object) {
+    const points = object?.points || [];
+    if (object?.type === 'line') return { points: points.slice(0, 2), closed: false, fill: false };
+    if (object?.type === 'polyline') {
+        return { points, closed: Boolean(object.closed), fill: Boolean(object.closed && object.fill) };
+    }
+    if (object?.type !== 'shape' || points.length < 2) return null;
+    if (object.shape === 'circle' || object.shape === 'arc' || object.shape === 'ellipse') {
+        const radiusX = Math.abs(points[1].x - points[0].x);
+        const radiusY = Math.abs(points[1].y - points[0].y);
+        const extent = (object.shape === 'circle' || object.shape === 'ellipse') ? 360 : (Number(object.arcAngle) || 0);
+        const arcStart = object.shape === 'arc' ? arcStartAngle(object) : 0;
+        const cx = object.shape === 'ellipse' ? (points[0].x + points[1].x) / 2 : points[0].x;
+        const cy = object.shape === 'ellipse' ? (points[0].y + points[1].y) / 2 : points[0].y;
+        const outlineRadiusX = object.shape === 'ellipse' ? radiusX / 2 : (object.shape === 'circle' ? radiusX : Math.hypot(radiusX, radiusY));
+        const outlineRadiusY = object.shape === 'ellipse' ? radiusY / 2 : outlineRadiusX;
+        const pressure = Number.isFinite(Number(object.pressure)) ? Number(object.pressure) : 1;
+        return {
+            points: ellipseOutlinePoints(cx, cy, outlineRadiusX, outlineRadiusY, extent, arcStart)
+                .map(point => ({ ...point, p: pressure })),
+            closed: extent >= 360,
+            fill: extent >= 360 && Boolean(object.fill)
+        };
+    }
+    return { points: geometryVertices(object), closed: true, fill: Boolean(object.fill) };
+}
+
+/** Ущільнює контур геометрії для варіативного штриха, зберігаючи тиск p. */
+function densifyBrushGeometrySamples(points, closed) {
+    if (!points?.length) return [];
+    const closes = closed && points.length > 1
+        && (Math.abs(points[0].x - points[points.length - 1].x) > .01
+            || Math.abs(points[0].y - points[points.length - 1].y) > .01);
+    const source = closes ? points.concat([points[0]]) : points;
+    if (source.length === 1) return [{ x: source[0].x, y: source[0].y, p: brushPointPressure(source[0]) }];
+    const fallbackPressure = strokeAveragePressure(points);
+    const samples = [];
+    for (let index = 0; index < source.length - 1; index++) {
+        const from = source[index];
+        const to = source[index + 1];
+        const length = Math.hypot(to.x - from.x, to.y - from.y);
+        const steps = Math.max(1, Math.min(256, Math.ceil(length / 2)));
+        const fromP = Number.isFinite(Number(from.p)) ? brushPointPressure(from) : fallbackPressure;
+        const toP = Number.isFinite(Number(to.p)) ? brushPointPressure(to) : fallbackPressure;
+        for (let step = 0; step < steps; step++) {
+            const t = step / steps;
+            samples.push({
+                x: from.x + (to.x - from.x) * t,
+                y: from.y + (to.y - from.y) * t,
+                p: fromP + (toP - fromP) * t
+            });
+        }
+    }
+    const last = source[source.length - 1];
+    samples.push({
+        x: last.x,
+        y: last.y,
+        p: Number.isFinite(Number(last.p)) ? brushPointPressure(last) : fallbackPressure
+    });
+    return samples;
+}
+
+/** Варіативний штрих пресета вздовж готового контуру (без Catmull-Rom між сторонами). */
+function drawVariableBrushGeometry(object, points, closed, preset, lineWidth, color) {
+    if (!points?.length) return false;
+    const maxWidth = lineWidth * Math.max(.1, Number(preset.widthScale) || 1);
+    let flick = Number(object.flick);
+    if (!Number.isFinite(flick)) {
+        const zoom = (state.camera && state.camera.zoom) || 1;
+        flick = computeBrushExitFlick(points, object.pointerType || 'mouse', zoom);
+    }
+    flick = Math.max(0, Math.min(1, flick));
+    const samples = densifyBrushGeometrySamples(points, closed);
+    const drawPreset = { ...preset, flick };
+    if (closed) drawPreset.taper = 0;
+    const path = buildBrushStrokePath(samples, maxWidth, drawPreset);
+    if (!path) return false;
+    let softPath = null;
+    let midPath = null;
+    if (drawPreset.softness > 0) {
+        softPath = buildBrushStrokePath(samples, maxWidth * (1 + drawPreset.softness), {
+            ...drawPreset,
+            pressureMin: drawPreset.pressureMin * .8,
+            pressureMax: drawPreset.pressureMax
+        });
+        midPath = buildBrushStrokePath(samples, maxWidth * (1 + drawPreset.softness * .42), {
+            ...drawPreset,
+            pressureMin: drawPreset.pressureMin * .9,
+            pressureMax: drawPreset.pressureMax
+        });
+    }
+    const grainPattern = drawPreset.grain > 0 ? brushGrainPattern(color, drawPreset.grain) : null;
+    const blendMode = brushBlendMode(drawPreset);
+    ctx.save();
+    if (blendMode) ctx.globalCompositeOperation = blendMode;
+    ctx.fillStyle = grainPattern || color;
+    if (softPath) {
+        ctx.globalAlpha = drawPreset.opacity * .2;
+        ctx.fill(softPath);
+        if (midPath) {
+            ctx.globalAlpha = drawPreset.opacity * .35;
+            ctx.fill(midPath);
+        }
+        ctx.globalAlpha = drawPreset.opacity * .85;
+    } else {
+        ctx.globalAlpha = drawPreset.opacity;
+    }
+    ctx.fill(path);
+    ctx.restore();
+    return true;
+}
+
+/**
+ * Малює геометрію (пряму, полілінію, фігуру) поточним пресетом кисті й
+ * поточним стилем штриха. Без object.brush старі геометричні об'єкти
+ * малюються як раніше — ця гілка лише для результатів помічників кисті
+ * та об'єктів, яким пресет задали вручну.
+ */
+function drawBrushGeometry(object, outline, style) {
+    if (!object?.brush || !outline?.points?.length) return false;
+    const lineStyle = style || object.style || state.lineStyle || 'solid';
+    const color = object.color || state.stroke || '#000000';
+    const lineWidth = Math.max(.5, Number(object.width) || Number(state.width) || 1);
+    const preset = brushPresetSettings(object.brush);
+    if (outline.fill && outline.closed && tracePolylinePath(outline.points, true)) ctx.fill();
+    if (lineStyle === 'solid') {
+        return drawVariableBrushGeometry(object, outline.points, outline.closed, preset, lineWidth, color);
+    }
+    const opacity = Number.isFinite(Number(preset.opacity)) ? Number(preset.opacity) : 1;
+    const blendMode = brushBlendMode(preset);
+    const nibAvg = Number.isFinite(Number(preset.nibAngle)) ? .35 + .65 * (2 / Math.PI) : 1;
+    const presetWidth = Math.max(.5, lineWidth * Math.max(.1, Number(preset.widthScale) || 1) * nibAvg);
+    ctx.save();
+    if (blendMode) ctx.globalCompositeOperation = blendMode;
+    ctx.globalAlpha *= opacity;
+    if (lineStyle === 'calligraphy') {
+        drawCalligraphyStroke(ctx, outline.points, presetWidth, color, outline.closed, false);
+        ctx.restore();
+        return true;
+    }
+    if (lineStyle === 'wavy') {
+        drawTaperedStroke(ctx, outline.points, presetWidth, color, outline.closed);
+        ctx.restore();
+        return true;
+    }
+    if (!tracePolylinePath(outline.points, outline.closed)) {
+        ctx.restore();
+        return false;
+    }
+    ctx.lineWidth = presetWidth;
+    applyLineStyle(lineStyle, presetWidth);
+    const grainPattern = preset.grain > 0 ? brushGrainPattern(color, preset.grain) : null;
+    if (preset.softness > 0) {
+        const alpha = ctx.globalAlpha;
+        ctx.lineWidth = presetWidth * (1 + preset.softness);
+        ctx.globalAlpha = alpha * .2;
+        ctx.stroke();
+        ctx.lineWidth = presetWidth * (1 + preset.softness * .42);
+        ctx.globalAlpha = alpha * .35;
+        ctx.stroke();
+        ctx.lineWidth = presetWidth;
+        ctx.globalAlpha = alpha * .85;
+        ctx.stroke();
+    } else {
+        if (grainPattern) ctx.strokeStyle = grainPattern;
+        ctx.stroke();
+    }
+    ctx.restore();
+    return true;
+}
+
 function drawObjectContent(object) {
     if (object.type === 'connector') {
         drawConnector(object);
@@ -20426,7 +20644,10 @@ function drawObjectContent(object) {
         }
     } else if (object.type === 'line') {
         if (points.length > 1) {
-            if (lineStyle === 'calligraphy') {
+            if (object.brush) {
+                const outline = brushGeometryOutline(object);
+                if (outline) drawBrushGeometry(object, outline, lineStyle);
+            } else if (lineStyle === 'calligraphy') {
                 drawCalligraphyStroke(ctx, points.slice(0, 2), lineWidth, lineColor);
             } else if (lineStyle === 'wavy') {
                 drawTaperedStroke(ctx, points.slice(0, 2), lineWidth, lineColor);
@@ -20435,7 +20656,10 @@ function drawObjectContent(object) {
             }
         }
     } else if (object.type === 'polyline') {
-        if (lineStyle === 'calligraphy') {
+        if (object.brush) {
+            const outline = brushGeometryOutline(object);
+            if (outline) drawBrushGeometry(object, outline, lineStyle);
+        } else if (lineStyle === 'calligraphy') {
             if (object.closed && object.fill && tracePolylinePath(points, true)) ctx.fill();
             drawCalligraphyStroke(ctx, points, lineWidth, lineColor, Boolean(object.closed), false);
         } else if (lineStyle === 'wavy') {
@@ -20445,7 +20669,17 @@ function drawObjectContent(object) {
             drawPolyline(points, object.closed, object.closed && object.fill);
         }
     } else if (object.type === 'shape' && points.length > 1) {
-        if (object.shape === 'circle' || object.shape === 'arc' || object.shape === 'ellipse') {
+        if (object.brush) {
+            const outline = brushGeometryOutline(object);
+            if (outline) drawBrushGeometry(object, outline, lineStyle);
+            if (object.shape === 'circle' && object.showCenter) {
+                ctx.setLineDash([]);
+                ctx.fillStyle = object.color || state.stroke || '#000000';
+                ctx.beginPath();
+                ctx.arc(points[0].x, points[0].y, Math.max(1.6, (object.width || state.width || 1) * .75), 0, Math.PI * 2);
+                ctx.fill();
+            }
+        } else if (object.shape === 'circle' || object.shape === 'arc' || object.shape === 'ellipse') {
             const radiusX = Math.abs(points[1].x - points[0].x);
             const radiusY = Math.abs(points[1].y - points[0].y);
             const extent = (object.shape === 'circle' || object.shape === 'ellipse') ? 360 : (Number(object.arcAngle) || 0);
@@ -20876,15 +21110,29 @@ const graphExpressionOverlayMap = new Map();
  */
 function updateGraphExpressionOverlayPositions() {
     if (!graphExpressionOverlayMap.size) return;
-    const zoom = state.camera.zoom;
+    const zoom = state.camera.zoom || 1;
     for (const entry of graphExpressionOverlayMap.values()) {
         const graph = entry.graph;
         const overlay = entry.overlay;
         if (!graph || !overlay.isConnected) continue;
-        const left = `${graph.x * zoom + state.camera.x + 5}px`;
-        const top = `${graph.y * zoom + state.camera.y + 5}px`;
+        const graphWidth = Number(graph.width) || 0;
+        const graphHeight = Number(graph.height) || 0;
+        // Легенда сидить на однаковому екранному відступі 5 px від країв
+        // графіка за будь-якого зуму. Розмір задаємо у світових одиницях,
+        // бо його масштабує transform scale(zoom), а центр графіка — та сама
+        // точка, навколо якої обертає canvas (drawObject → objectCenter).
+        const width = Math.max(0, graphWidth - 10 / zoom);
+        const height = Math.max(0, graphHeight - 10 / zoom);
+        const centerX = graph.x + graphWidth / 2;
+        const centerY = graph.y + graphHeight / 2;
+        const left = `${centerX * zoom + state.camera.x - width / 2}px`;
+        const top = `${centerY * zoom + state.camera.y - height / 2}px`;
         if (overlay.style.left !== left) overlay.style.left = left;
         if (overlay.style.top !== top) overlay.style.top = top;
+        const widthPx = `${width}px`;
+        const heightPx = `${height}px`;
+        if (overlay.style.width !== widthPx) overlay.style.width = widthPx;
+        if (overlay.style.height !== heightPx) overlay.style.height = heightPx;
         const transform = `rotate(${graph.rotation || 0}rad) scale(${zoom})`;
         if (overlay.style.transform !== transform) overlay.style.transform = transform;
     }
@@ -20913,7 +21161,6 @@ function updateGraphExpressionOverlays() {
     if (!animationUiDue(lastGraphExpressionOverlayAt)) return;
     lastGraphExpressionOverlayAt = now;
     const activeIds = new Set();
-    const zoom = state.camera.zoom;
 
     for (const layer of state.layers) {
         if (!layer.visible) continue;
@@ -20951,12 +21198,9 @@ function updateGraphExpressionOverlays() {
             }
 
             graphExpressionOverlayMap.set(graph.id, { graph, overlay });
-            overlay.style.width = `${Math.max(0, graph.width - 10)}px`;
-            overlay.style.height = `${Math.max(0, graph.height - 10)}px`;
-
-            overlay.style.transform = `rotate(${graph.rotation || 0}rad) scale(${zoom})`;
-            overlay.style.transformOrigin = 'top left';
-
+            // Розмір і позицію легенди щокадру рахує
+            // updateGraphExpressionOverlayPositions() — з урахуванням зуму,
+            // повороту навколо центра графіка й зміни його розмірів.
             overlay.style.fontSize = `13px`;
         }
     }
@@ -21314,13 +21558,13 @@ function updateInlineTextEditor() {
         return;
     }
     editor.classList.remove('canvas-inner-text-editor');
-    const step = textLineStep(object) * zoom;
+    const layout = textLayout(object);
+    const step = layout.lineHeight * zoom;
     const fontSize = textRenderSize(object) * zoom;
-    const fontFamily = textFontFamily(object);
+    const fontFamily = textEditorFontFamily(object);
     editor.hidden = false;
     // Canvas вирівнює видимі чорнила в рамці (див. drawRichTextLine). Редактор
     // ставимо з тим самим зсувом, щоб під час вводу текст не стрибав.
-    const layout = textLayout(object);
     const align = object.align || 'left';
     let inkShift = 0;
     const boxes = layout.lineInkBoxes || [];
@@ -21342,19 +21586,24 @@ function updateInlineTextEditor() {
             else inkShift = (advance - (box.minX || 0) - (box.maxX || advance)) / 2;
         }
     }
-    editor.style.left = `${(object.x + inkShift) * zoom + state.camera.x}px`;
+    const leftPx = (object.x + inkShift) * zoom + state.camera.x;
+    editor.style.left = `${leftPx}px`;
     // Ширина редактора точно повторює ширину рамки блока: інакше DOM переносить
     // текст по іншій ширині, ніж canvas, і під час набору рядки «розїжджаються».
     editor.style.width = `${Math.max(1, (object.width || 240) * zoom)}px`;
     editor.style.minWidth = '0px';
+    // Однорядковий блок не тримає величезний міжрядковий крок canvas: інакше
+    // каретка стає вищою за рамку. Багаторядковий лишає крок, щоб рядки
+    // редактора й полотна стояли на тих самих базових лініях.
+    const editorLineHeight = Math.max(1, layout.lines.length <= 1 ? Math.min(step, fontSize) : step);
     // У режимі «ширина за текстом» перенос вимкнено (рядок тягнеться вправо),
     // у фіксованому — перенос по словах, як на полотні.
     editor.style.whiteSpace = textAutoWidth(object) ? 'pre' : 'pre-wrap';
-    editor.style.minHeight = `${Math.max(28, (object.height || textLineStep(object)) * zoom)}px`;
+    editor.style.minHeight = `${editorLineHeight}px`;
     editor.style.font = `${fontSize}px ${cssFontFamily(fontFamily)}`;
     editor.style.color = object.color || '#ffffff';
     editor.style.textAlign = object.align || 'left';
-    editor.style.lineHeight = `${step}px`;
+    editor.style.lineHeight = `${editorLineHeight}px`;
 
     // Плашка заливки під час редагування: box-shadow не зсуває текст і повторює
     // відступ, який canvas малює навколо готового блока.
@@ -21368,14 +21617,20 @@ function updateInlineTextEditor() {
 
     // Суміщаємо першу базову лінію редактора з тією, яку малює canvas:
     // інакше рукописний текст «стрибає» вгору після завершення вводу.
-    const desiredBaseline = (textTopPadding(object) + textBaselineOffset(object)) * zoom;
-    const cssBaseline = cssFirstBaselineOffset(fontFamily, fontSize, step);
+    const desiredBaseline = (layout.topPad + layout.baselineOffset) * zoom;
+    const cssBaseline = cssFirstBaselineOffset(fontFamily, fontSize, editorLineHeight);
     const baselineShift = desiredBaseline - cssBaseline;
     editor.style.paddingTop = `${Math.max(0, baselineShift)}px`;
-    editor.style.top = `${object.y * zoom + state.camera.y + Math.min(0, baselineShift)}px`;
+    const editorTop = object.y * zoom + state.camera.y + Math.min(0, baselineShift);
+    editor.style.top = `${editorTop}px`;
 
+    // Обертаємо навколо центра видимих чорнил — тієї самої точки, що й
+    // рамка виділення та canvas (objectCenter → objectBounds).
+    const center = objectCenter(object);
+    const originX = center.x * zoom + state.camera.x - leftPx;
+    const originY = center.y * zoom + state.camera.y - editorTop;
     editor.style.transform = `rotate(${object.rotation || 0}rad)`;
-    editor.style.transformOrigin = 'center center';
+    editor.style.transformOrigin = `${originX}px ${originY}px`;
 }
 
 // ==================== ЭМОДЗИ В INLINE-РЕДАКТОРЕ ====================
@@ -22775,7 +23030,7 @@ function pointerUp(event) {
             finishedStroke = applyPenAssist(assistDraft);
             if (finishedStroke?.type === 'stroke') finishedStroke.points = correctedStrokePoints;
         }
-        if ((finishedStroke?.type === 'stroke' || finishedStroke?.type === 'curve') && Number.isFinite(exitFlick)) {
+        if ((finishedStroke?.type === 'stroke' || finishedStroke?.type === 'curve' || finishedStroke?.brush) && Number.isFinite(exitFlick)) {
             finishedStroke.flick = Math.round(exitFlick * 1000) / 1000;
         }
         // Клик без протяжки инструментом «Линия» не должен оставлять
@@ -23169,17 +23424,18 @@ function straightenPenStroke(draft, points, zoom) {
     if (chord * zoom < 30) return null;
     if (path / chord > 1.08) return null;
     if (deviation > Math.max(2.4 / zoom, chord * .022)) return null;
-    const lineDraft = { ...draft };
-    delete lineDraft.brush;
-    delete lineDraft.pointerType;
-    delete lineDraft.flick;
+    // Пряма лишається штрихом обраної кисті: пресет (paint/pencil/marker/soft)
+    // і стиль штриха зберігаються, інакше помічник перетворював би її на
+    // звичайну лінію без характеру вибраної кисті.
+    const endpoint = point => {
+        const clean = { x: point.x, y: point.y };
+        if (Number.isFinite(Number(point.p))) clean.p = Number(point.p);
+        return clean;
+    };
     return {
-        ...lineDraft,
+        ...draft,
         type: 'line',
-        points: [
-            { x: points[0].x, y: points[0].y },
-            { x: points[points.length - 1].x, y: points[points.length - 1].y }
-        ]
+        points: [endpoint(points[0]), endpoint(points[points.length - 1])]
     };
 }
 
@@ -23277,11 +23533,15 @@ function recognizePenShape(draft, points, zoom) {
                         { x: fit.cx + radius, y: fit.cy }
                     ],
                     showCenter: false,
+                    pressure: strokeAveragePressure(points),
                     color: draft.color,
                     fillColor: draft.fillColor,
                     fill: false,
                     width: draft.width,
-                    style: draft.style
+                    style: draft.style,
+                    brush: draft.brush,
+                    pointerType: draft.pointerType,
+                    flick: draft.flick
                 };
             }
             return {
@@ -23293,11 +23553,15 @@ function recognizePenShape(draft, points, zoom) {
                     { x: fit.cx + fit.rx, y: fit.cy + fit.ry }
                 ],
                 rotation: fit.angle,
+                pressure: strokeAveragePressure(points),
                 color: draft.color,
                 fillColor: draft.fillColor,
                 fill: false,
                 width: draft.width,
-                style: draft.style
+                style: draft.style,
+                brush: draft.brush,
+                pointerType: draft.pointerType,
+                flick: draft.flick
             };
         }
     }
@@ -23326,7 +23590,10 @@ function recognizePenShape(draft, points, zoom) {
         fillColor: draft.fillColor,
         fill: false,
         width: draft.width,
-        style: draft.style
+        style: draft.style,
+        brush: draft.brush,
+        pointerType: draft.pointerType,
+        flick: draft.flick
     };
 }
 
@@ -24003,8 +24270,8 @@ function textContentBounds(object) {
         left = Math.min(left, lineLeft);
         right = Math.max(right, lineLeft + width);
         // Верх/низ — по реальних чорнилах гліфів (і картинок-емодзі), а не по
-        // повному ем-квадрату: тоді хіт-тест і плашка заливки щільно
-        // облягають видимий текст.
+        // повному ем-квадрату: тоді рамка виділення, хіт-тест і плашка заливки
+        // щільно облягають видимий текст.
         top = Math.min(top, lineTop + layout.baselineOffset - ink.ascent);
         bottom = Math.max(bottom, lineTop + layout.baselineOffset + ink.descent);
     });
@@ -24012,9 +24279,30 @@ function textContentBounds(object) {
     return { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
 }
 
+/** Повна розкладкова рамка текстового блока (з полями рядків).
+ *  Потрібна лише як запасний хіт-тест порожньої частини блока та для
+ *  порожнього тексту, коли видимих чорнил ще немає. */
+function textFrameBounds(object) {
+    const layout = textLayout(object);
+    return {
+        x: object.x,
+        y: object.y - layout.inkOverhang,
+        width: object.width || 240,
+        height: Math.max(object.height || 0, layout.contentHeight) + layout.inkOverhang
+    };
+}
+
 function objectBounds(object) {
     if (object.type === 'connector') return connectorBounds(object);
     if (object.type === 'text') {
+        // Рамка виділення й обертання — по видимих чорнилах, а не по
+        // розкладковому блоку: інакше над рукописним текстом лишається
+        // порожня смуга, а справа — зайве поле.
+        if (typeof textContentBounds === 'function') {
+            const content = textContentBounds(object);
+            if (content) return content;
+        }
+        if (typeof textFrameBounds === 'function') return textFrameBounds(object);
         const layout = textLayout(object);
         return {
             x: object.x,
@@ -24190,7 +24478,13 @@ function objectHit(point, object, tolerance, precise = false) {
             && point.x >= bounds.x - tolerance && point.x <= bounds.x + bounds.width + tolerance
             && point.y >= bounds.y - tolerance && point.y <= bounds.y + bounds.height + tolerance);
     }
-    if (object.type === 'text' || object.type === 'image' || object.type === 'video' || object.type === 'solid' || object.type === 'emoji') {
+    if (object.type === 'text') {
+        // Неточний (fallback) хіт-тест — по всій розкладковій рамці блока,
+        // щоб клік по її порожній частині теж вибирав текст.
+        const bounds = textFrameBounds(object);
+        return bounds && point.x >= bounds.x - tolerance && point.x <= bounds.x + bounds.width + tolerance && point.y >= bounds.y - tolerance && point.y <= bounds.y + bounds.height + tolerance;
+    }
+    if (object.type === 'image' || object.type === 'video' || object.type === 'solid' || object.type === 'emoji') {
         const bounds = objectBounds(object);
         return bounds && point.x >= bounds.x - tolerance && point.x <= bounds.x + bounds.width + tolerance && point.y >= bounds.y - tolerance && point.y <= bounds.y + bounds.height + tolerance;
     }
@@ -24297,9 +24591,25 @@ function hitTestBoundsReach(point, object, tolerance) {
     let bounds = objectWorldBounds(object);
     if (object.type === 'text') {
         // Пустая часть рамки текстового блока тоже кликабельна (fallback),
-        // а кешированные границы описывают только видимый текст.
-        const frame = objectBounds(object);
-        if (frame) bounds = bounds ? unionWorldRects(bounds, frame) : frame;
+        // а кешированные границы описывают только видимый текст. Поворачиваем
+        // запасную рамку вокруг того же центра, что и objectHit.
+        const frame = textFrameBounds(object);
+        if (frame) {
+            const center = objectCenter(object);
+            const angle = object.rotation || 0;
+            const corners = [
+                { x: frame.x, y: frame.y },
+                { x: frame.x + frame.width, y: frame.y },
+                { x: frame.x + frame.width, y: frame.y + frame.height },
+                { x: frame.x, y: frame.y + frame.height }
+            ].map(corner => rotatePoint(corner, center, angle));
+            const left = Math.min(...corners.map(corner => corner.x));
+            const top = Math.min(...corners.map(corner => corner.y));
+            const right = Math.max(...corners.map(corner => corner.x));
+            const bottom = Math.max(...corners.map(corner => corner.y));
+            const frameWorld = { x: left, y: top, width: right - left, height: bottom - top };
+            bounds = bounds ? unionWorldRects(bounds, frameWorld) : frameWorld;
+        }
     }
     if (!bounds) return true;
     // objectHit() для контура сравнивает расстояние с tolerance + полная ширина,
@@ -26901,7 +27211,8 @@ const SELECTION_COMMON_PARAMETERS = [
         // Узловая кривая (curve без brush) — геометрический объект, а не штрих
         // кисти: общий пресет не должен писать ей brush и превращать в штрих.
         supportsObject: object => Boolean(object) && (
-            object.type === 'stroke' || (object.type === 'curve' && Boolean(object.brush))
+            object.type === 'stroke'
+            || (Boolean(object.brush) && ['curve', 'line', 'polyline', 'shape'].includes(object.type))
         ),
         readValues: object => [object.brush || 'paint'],
         equal: selectionStringEqual,
@@ -31726,6 +32037,7 @@ function applyColorSelection(color) {
             remember();
             graph.stroke = color;
             if ($('#graph-stroke-color-btn')) $('#graph-stroke-color-btn').style.backgroundColor = color;
+            invalidateGraphRenderCache(graph);
             redraw();
         }
     } else if (activeColorTarget === 'graph-fill') {
@@ -31739,6 +32051,7 @@ function applyColorSelection(color) {
                 graphFillBtn.style.backgroundColor = isTransparent ? 'transparent' : color;
                 graphFillBtn.style.backgroundImage = isTransparent ? '' : 'none';
             }
+            invalidateGraphRenderCache(graph);
             redraw();
         }
     } else if (activeColorTarget === 'graph-fn') {
@@ -31747,12 +32060,14 @@ function applyColorSelection(color) {
             remember();
             graph.ucColor = color;
             if ($('#graph-fn-color-btn')) $('#graph-fn-color-btn').style.backgroundColor = color;
+            invalidateGraphRenderCache(graph);
             redraw();
             scheduleBoardSave();
         } else if (graph && graph.functions[currentGraphFnIndex]) {
             remember();
             graph.functions[currentGraphFnIndex].color = color;
             if ($('#graph-fn-color-btn')) $('#graph-fn-color-btn').style.backgroundColor = color;
+            invalidateGraphRenderCache(graph);
             redraw();
         }
     } else if (activeColorTarget === 'connector-animation') {
@@ -31836,6 +32151,7 @@ document.addEventListener('DOMContentLoaded', () => {
         remember();
         graph.strokeWidth = Number(e.target.value);
         if ($('#graph-stroke-width-val')) $('#graph-stroke-width-val').textContent = `${graph.strokeWidth} px`;
+        invalidateGraphRenderCache(graph);
         redraw();
     });
 
@@ -31845,6 +32161,7 @@ document.addEventListener('DOMContentLoaded', () => {
         remember();
         graph.unit = Number(e.target.value);
         if ($('#graph-unit-val')) $('#graph-unit-val').textContent = `${graph.unit} px`;
+        invalidateGraphRenderCache(graph);
         redraw();
     });
 
@@ -31872,6 +32189,7 @@ document.addEventListener('DOMContentLoaded', () => {
         graph.functions.splice(currentGraphFnIndex, 1);
         currentGraphFnIndex = Math.max(0, currentGraphFnIndex - 1);
         syncGraphContextToolbar(graph);
+        invalidateGraphRenderCache(graph);
         redraw();
     });
 
@@ -32421,6 +32739,7 @@ document.addEventListener('DOMContentLoaded', () => {
         remember();
         activeFn.strokeWidth = steps[nextIdx];
         if ($('#graph-fn-width-val')) $('#graph-fn-width-val').textContent = `${activeFn.strokeWidth} px`;
+        invalidateGraphRenderCache(graph);
         redraw();
     });
 
@@ -32455,6 +32774,7 @@ document.addEventListener('DOMContentLoaded', () => {
             graph.y = centerY - side / 2;
         }
         if ($('#graph-unit-val')) $('#graph-unit-val').textContent = `${graph.unit} px`;
+        invalidateGraphRenderCache(graph);
         redraw();
         scheduleBoardSave();
     });
@@ -32473,6 +32793,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // им, и масштаб в панели должен показывать настоящий радиус.
             graph.unit = Math.round(unitCircleGeometry(graph).radius);
             syncUnitCircleToolbar(graph);
+            invalidateGraphRenderCache(graph);
             redraw();
             scheduleBoardSave();
         });

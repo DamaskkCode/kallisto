@@ -256,8 +256,8 @@ test('«Лінії» випрямляють 2-точковий штрих піс
             brush + ': очікувалась лінія з 2 точок, отримано ' + out.type + '/' + (out.points || []).length);
         assert(out.id === draft.id && out.color === draft.color && out.style === 'dashed' && out.width === 4,
             brush + ': параметри лінії втрачено');
-        assert(!Object.prototype.hasOwnProperty.call(out, 'brush'), brush + ': brush не має лишатися в лінії');
-        assert(!Object.prototype.hasOwnProperty.call(out, 'pointerType'), brush + ': pointerType не має лишатися в лінії');
+        assert(out.brush === brush, brush + ': пресет кисті не має губитися в лінії');
+        assert(out.pointerType === draft.pointerType, brush + ': pointerType не має губитися в лінії');
     });
 });
 
@@ -266,7 +266,7 @@ test('«Лінії»: усі стилі й пресети зберігаютьс
         STYLES.forEach(style => {
             const out = PEN.straightenPenStroke(penDraft(polishLine(), { brush, style }), polishLine(), 1);
             assert(out && out.type === 'line', brush + '/' + style + ': лінія не створена');
-            assert(out.style === style && out.brush === undefined, brush + '/' + style + ': стиль/brush');
+            assert(out.style === style && out.brush === brush, brush + '/' + style + ': стиль/brush');
         });
     });
     const short = [{ x: 10, y: 10, p: 1 }, { x: 25, y: 14, p: 1 }];
@@ -281,10 +281,13 @@ test('«Фігури»: чисті трикутник і прямокутник 
             const tri = withAssist('shapes', penDraft(triangle, { brush, style }));
             assert(tri.type === 'polyline' && tri.closed && tri.points.length === 3,
                 brush + '/' + style + ': трикутник -> ' + tri.type + '/' + (tri.points || []).length);
-            assert(tri.style === style && tri.width === 4 && tri.color === '#123456', brush + '/' + style + ': параметри трикутника');
+            assert(tri.style === style && tri.brush === brush && tri.width === 4 && tri.color === '#123456',
+                brush + '/' + style + ': параметри трикутника');
             const rect = withAssist('shapes', penDraft(rectangle, { brush, style }));
             assert(rect.type === 'polyline' && rect.closed && rect.points.length === 4,
                 brush + '/' + style + ': прямокутник -> ' + rect.type + '/' + (rect.points || []).length);
+            assert(rect.style === style && rect.brush === brush,
+                brush + '/' + style + ': параметри прямокутника');
         });
     });
 });
@@ -293,16 +296,18 @@ test('«Фігури»: коло й еліпс розпізнаються з с�
     const circle = ellipsePoints(180, 180, 90, 90);
     const ellipse = ellipsePoints(220, 200, 120, 65);
     STYLES.forEach(style => {
-        const circleOut = withAssist('shapes', penDraft(circle, { style }));
-        assert(circleOut.type === 'shape' && circleOut.shape === 'circle',
-            style + ': коло -> ' + circleOut.type + '/' + circleOut.shape);
-        assert(circleOut.style === style && circleOut.width === 4 && circleOut.color === '#123456',
-            style + ': параметри кола');
-        const ellipseOut = withAssist('shapes', penDraft(ellipse, { style }));
-        assert(ellipseOut.type === 'shape' && ellipseOut.shape === 'ellipse',
-            style + ': еліпс -> ' + ellipseOut.type + '/' + ellipseOut.shape);
-        assert(ellipseOut.style === style && ellipseOut.rotation !== undefined,
-            style + ': еліпс втратив стиль/поворот');
+        BRUSHES.forEach(brush => {
+            const circleOut = withAssist('shapes', penDraft(circle, { style, brush }));
+            assert(circleOut.type === 'shape' && circleOut.shape === 'circle',
+                style + '/' + brush + ': коло -> ' + circleOut.type + '/' + circleOut.shape);
+            assert(circleOut.style === style && circleOut.brush === brush && circleOut.width === 4 && circleOut.color === '#123456',
+                style + '/' + brush + ': параметри кола');
+            const ellipseOut = withAssist('shapes', penDraft(ellipse, { style, brush }));
+            assert(ellipseOut.type === 'shape' && ellipseOut.shape === 'ellipse',
+                style + '/' + brush + ': еліпс -> ' + ellipseOut.type + '/' + ellipseOut.shape);
+            assert(ellipseOut.style === style && ellipseOut.brush === brush && ellipseOut.rotation !== undefined,
+                style + '/' + brush + ': еліпс втратив стиль/поворот/brush');
+        });
     });
 });
 
@@ -325,6 +330,28 @@ test('коміт штриха: «Фігури» бачать сирі точки
         'помічник має отримувати сирі точки для фігур і згладжені для ліній');
     assert(commit.includes('finishedStroke.points = correctedStrokePoints'),
         'невпізнаний штрих має отримати пост-корекцію');
+});
+
+test('рендер помічників: лінії/фігури з brush малюються пресетом кисті, а не звичайним штрихом', () => {
+    const body = extractFunction(appSource, 'drawObjectContent');
+    assert(/object\.type === 'line'[\s\S]*?if \(object\.brush\)/.test(body),
+        'гілка line має враховувати brush');
+    assert(/object\.type === 'polyline'[\s\S]*?if \(object\.brush\)/.test(body),
+        'гілка polyline має враховувати brush');
+    assert(/object\.type === 'shape'[\s\S]*?if \(object\.brush\)/.test(body),
+        'гілка shape має враховувати brush');
+    const helper = extractFunction(appSource, 'drawBrushGeometry');
+    assert(helper.includes('brushPresetSettings(object.brush)'), 'геометрія має брати поточний пресет кисті');
+    assert(helper.includes("lineStyle === 'calligraphy'") && helper.includes("lineStyle === 'wavy'"),
+        'геометрія має підтримувати стилі calligraphy/wavy');
+    assert(helper.includes('drawVariableBrushGeometry'),
+        'суцільний штрих фігури має малюватися варіативним контуром кисті');
+    assert(helper.includes('brushGrainPattern') && helper.includes('brushBlendMode'),
+        'геометрія має враховувати зерно та режим накладання пресета');
+    const variable = extractFunction(appSource, 'drawVariableBrushGeometry');
+    assert(variable.includes('buildBrushStrokePath'), 'варіативний контур має будуватися з пресетом');
+    assert(variable.includes('densifyBrushGeometrySamples'), 'контур має ущільнюватися, щоб taper/softness працювали на прямій і сторонах');
+    assert(variable.includes('computeBrushExitFlick'), 'хвіст кисті має враховувати flick');
 });
 
 test('«wavy» на замкненому контурі: без суження на шві й контур замикається', () => {

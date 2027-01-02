@@ -14,6 +14,31 @@
     font-display: swap;
 }
 
+/* Тот же файл шрифта для inline-редактора, но с нормальными вертикальными
+   метриками. У Propysy гигантские ascent/descent (≈2.9 em), из-за чего
+   Chromium рисует каретку почти втрое выше текста — поверх и за рамкой блока.
+   Глифы и ширины те же, меняется только метрика каретки/строки. */
+@font-face {
+    font-family: "Propysy Edit";
+    src: local("Propysy"),
+         local("Propysy Regular"),
+         url(./fonts/Propysy-Regular.otf) format('opentype'),
+         url(./fonts/MarckScript-Regular.ttf) format('truetype');
+    ascent-override: 80%;
+    descent-override: 20%;
+    line-gap-override: 0%;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Marck Script Edit";
+    src: url(./fonts/MarckScript-Regular.ttf) format('truetype');
+    ascent-override: 80%;
+    descent-override: 20%;
+    line-gap-override: 0%;
+    font-display: swap;
+}
+
 /* Запасной рукописный шрифт: используется, если Propysy недоступен
    (например, в чистом клоне репозитория). SIL OFL 1.1, см. fonts/OFL.txt. */
 @font-face {
@@ -844,11 +869,15 @@ button, input, select, textarea {
 #pen-assist-item[hidden], #pen-assist-divider[hidden] { display: none; }
 #brush-type-item[hidden], #brush-type-divider[hidden] { display: none; }
 
-/* Переключатель режима выделения (Рамка / Лассо) */
-.select-mode-toggle { display: flex; gap: 6px; align-items: center; }
+/* Переключатель режима выделения (Рамка / Лассо).
+   Кнопки — 30 px, как остальные контролы панели; чуть плотнее подпись и
+   зазор, чтобы активная рамка не упиралась в нижнюю границу тулбара. */
+.tb-group[data-tools="select"] .tb-item { gap: 2px; }
+.tb-group[data-tools="select"] .tb-label { line-height: 14px; }
+.select-mode-toggle { display: flex; gap: 6px; align-items: center; height: 30px; }
 .select-mode-btn {
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
     padding: 0 !important;
     display: flex !important;
     align-items: center !important;

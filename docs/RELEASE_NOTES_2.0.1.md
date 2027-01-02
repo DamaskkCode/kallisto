@@ -26,6 +26,16 @@ fixes, plus small toolbar polish.
   waiting for an extra click on the graph.
 - Select-mode buttons in the toolbar no longer touch the toolbar edge.
 
+## Updating from Kallisto 1.2.5
+
+- The built-in updater in Kallisto 1.2.5 (desktop) works with this release:
+  the same installer is also published as `Kallisto-Setup-2.0.1.exe` with a
+  matching `.sha256` sidecar, because the 1.2.5 updater only accepts that
+  filename.
+- If you use the browser launcher (`Kallisto-Browser.bat`), download
+  `Mirvella-Setup-2.0.1.exe` from this page and run it over the existing
+  installation.
+
 ## Updating from 2.0.0
 
 - Open About and choose Check for updates, or run the 2.0.1 installer over the

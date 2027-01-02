@@ -196,9 +196,21 @@ Status of each item before the first public push.
       reports version `2.0.1`, build `1`. `npm test` passed, `win-unpacked`
       smoke reports `MirvellaHost.info().version = 2.0.1`. Release id 507448343
       «Mirvella 2.0.1», markers `mirvella-version:2.0.1` /
-      `mirvella-build:1`, 3 assets; tag `v2.0.1` → `0694e3f`. `releases/latest`
-      checked via the public API: updater treats 2.0.0 build 2 as updateable
-      and 2.0.1 build 1 as current, installer asset SHA-256 matches.
+      `mirvella-build:1`, 5 assets (see legacy alias below); tag `v2.0.1` →
+      `0694e3f`. `releases/latest` checked via the public API: updater treats
+      2.0.0 build 2 as updateable and 2.0.1 build 1 as current, installer asset
+      SHA-256 matches.
+      **Kallisto 1.2.5 update compatibility (03.01.2027):** 1.2.5 desktop
+      rejected `Mirvella-Setup-*.exe` because its updater validates
+      `^Kallisto-Setup-\d+(?:\.\d+)*\.exe$` and downloads `<asset>.sha256`.
+      The release now also carries the same installer as
+      `Kallisto-Setup-2.0.1.exe` + `.sha256`; `tools/upload-release-asset.js`
+      creates and uploads this legacy alias automatically for future releases.
+      Verified against the real 1.2.5 `electron/updates.js`: picks the legacy
+      asset, downloads 129 029 060 bytes, verifies SHA-256
+      `434eed12…25814`, `isInstallerInDir` true. 1.2.5 browser mode still
+      cannot auto-update because its local server pins the pre-rename
+      `DamaskkCode/kallisto` download URL; manual installer run is required.
 
 ## Needs the author's decision
 

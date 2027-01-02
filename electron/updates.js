@@ -1,6 +1,6 @@
 'use strict';
 
-// Kallisto — автообновление (Этап 6): проверка последнего релиза GitHub,
+// Mirvella — автообновление (Этап 6): проверка последнего релиза GitHub,
 // выбор установщика, загрузка с прогрессом и запуск инсталлятора.
 //
 // Модуль намеренно НЕ требует electron: только node:https/node:fs/node:path/
@@ -9,8 +9,8 @@
 //
 // Поток обновления (electron/main.js + about.js):
 //   1) fetchLatestRelease()  — GET releases/latest, сравнение версий;
-//   2) downloadFile()        — потоковая загрузка Kallisto-Setup-<v>.exe
-//                              в %APPDATA%\Kallisto\updates с прогрессом
+//   2) downloadFile()        — потоковая загрузка Mirvella-Setup-<v>.exe
+//                              в %APPDATA%\Mirvella\updates с прогрессом
 //                              и отменой; затем verifyChecksum() по
 //                              .sha256-сайдкару релиза;
 //   3) launchInstaller()     — spawn(detached); установщик (шаблон
@@ -22,7 +22,7 @@ const path = require('node:path');
 const https = require('node:https');
 const { createHash } = require('node:crypto');
 
-const USER_AGENT = 'Kallisto-Updater';
+const USER_AGENT = 'Mirvella-Updater';
 const MAX_REDIRECTS = 5;
 const CHECK_TIMEOUT_MS = 20000;
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60000;
@@ -70,14 +70,14 @@ function parseBuild(raw) {
 }
 
 /**
- * Служебная метка в описании релиза: <!-- kallisto-build:2 -->.
+ * Служебная метка в описании релиза: <!-- mirvella-build:2 -->.
  * Позволяет перевыпустить ту же версию с исправлениями и сообщить
  * установленному приложению, что сборка новее.
  */
 function releaseMarker(release, key) {
     if (!release || typeof release !== 'object') return '';
     const body = typeof release.body === 'string' ? release.body : '';
-    const pattern = new RegExp('<!--\\s*kallisto-' + key + '\\s*:\\s*([^\\s<>]+)\\s*-->', 'i');
+    const pattern = new RegExp('<!--\\s*mirvella-' + key + '\\s*:\\s*([^\\s<>]+)\\s*-->', 'i');
     const match = body.match(pattern);
     return match ? match[1].trim() : '';
 }
@@ -96,7 +96,7 @@ function isUpdateAvailable(latestVersion, currentVersion, latestBuild, currentBu
     return latest > 0 && latest > current;
 }
 
-/** Версия релиза: метка kallisto-version, иначе tag_name («v1.1.8»), иначе name («Kallisto 1.1.8»). */
+/** Версия релиза: метка mirvella-version, иначе tag_name («v1.1.8»), иначе name («Mirvella 1.1.8»). */
 function versionFromRelease(release) {
     if (!release || typeof release !== 'object') return null;
     const fromMarker = parseVersion(releaseMarker(release, 'version'));
@@ -112,17 +112,17 @@ function versionFromRelease(release) {
 
 // ==================== Выбор установщика ====================
 
-/** Имя установщика из имени ассета: «Kallisto-Setup-1.1.8.exe» → «1.1.8». */
+/** Имя установщика из имени ассета: «Mirvella-Setup-1.1.8.exe» → «1.1.8». */
 function assetVersion(assetName) {
-    const match = String(assetName || '').match(/^Kallisto-Setup-(\d+(?:\.\d+)*)\.exe$/i);
+    const match = String(assetName || '').match(/^Mirvella-Setup-(\d+(?:\.\d+)*)\.exe$/i);
     return match ? match[1] : null;
 }
 
 /**
  * Выбирает установщик среди ассетов релиза:
- *   1) точное совпадение «Kallisto-Setup-<version>.exe» (version — версия
+ *   1) точное совпадение «Mirvella-Setup-<version>.exe» (version — версия
  *      самого релиза, без префикса v);
- *   2) любой «Kallisto-Setup-<числа>.exe» с наивысшей версией в имени;
+ *   2) любой «Mirvella-Setup-<числа>.exe» с наивысшей версией в имени;
  *   3) первый .exe.
  * .blockmap и .sha256 отбрасываются: это не установщики.
  */
@@ -136,7 +136,7 @@ function pickInstallerAsset(release, version) {
     if (!exes.length) return null;
 
     if (version) {
-        const wanted = ('Kallisto-Setup-' + String(version).replace(/^v/i, '') + '.exe').toLowerCase();
+        const wanted = ('Mirvella-Setup-' + String(version).replace(/^v/i, '') + '.exe').toLowerCase();
         const exact = exes.find((asset) => asset.name.toLowerCase() === wanted);
         if (exact) return exact;
     }
@@ -150,10 +150,10 @@ function pickInstallerAsset(release, version) {
     return exes[0];
 }
 
-/** Имя файла установщика для записи: только «Kallisto-Setup-<числа>.exe». */
+/** Имя файла установщика для записи: только «Mirvella-Setup-<числа>.exe». */
 function safeInstallerName(assetName) {
     const name = String(assetName || '');
-    return /^Kallisto-Setup-\d+(?:\.\d+)*\.exe$/i.test(name) ? name : '';
+    return /^Mirvella-Setup-\d+(?:\.\d+)*\.exe$/i.test(name) ? name : '';
 }
 
 // ==================== HTTP (node:https) ====================
@@ -259,7 +259,7 @@ async function requestJson(urlString, options) {
 
 /**
  * Последний релиз GitHub. token — необязательный Bearer (приватный репозиторий).
- * full+json отдаёт и body (исходник с метками kallisto-version/build), и
+ * full+json отдаёт и body (исходник с метками mirvella-version/build), и
  * body_html — готовое описание релиза как на странице GitHub для окна
  * «Что нового».
  */

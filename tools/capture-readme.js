@@ -113,12 +113,12 @@ const SEED_SCRIPT = `(kind) => {
 }`;
 
 (async () => {
-  const profile = path.join(process.env.TEMP || ROOT, 'kallisto-readme-ui');
+  const profile = path.join(process.env.TEMP || ROOT, 'mirvella-readme-ui');
   fs.rmSync(profile, { recursive: true, force: true });
   const app = await _electron.launch({
     cwd: ROOT,
     args: ['.'],
-    env: { ...process.env, KALLISTO_USER_DATA_DIR: profile }
+    env: { ...process.env, MIRVELLA_USER_DATA_DIR: profile }
   });
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');

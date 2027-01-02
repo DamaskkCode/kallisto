@@ -20,7 +20,7 @@ $root = $PSScriptRoot
 $installDir = ''
 if ($root -match '^(.*)[\\/]resources[\\/]app\.asar\.unpacked[\\/]?$') {
     $candidate = $Matches[1]
-    if (Test-Path -LiteralPath (Join-Path $candidate 'Kallisto-Browser.bat') -PathType Leaf) {
+    if (Test-Path -LiteralPath (Join-Path $candidate 'Mirvella-Browser.bat') -PathType Leaf) {
         $installDir = $candidate
     }
 }
@@ -29,7 +29,7 @@ function Get-UpdatesDir {
     $base = [System.Environment]::GetFolderPath('ApplicationData')
     if ([string]::IsNullOrWhiteSpace($base)) { $base = $env:APPDATA }
     if ([string]::IsNullOrWhiteSpace($base)) { $base = [System.IO.Path]::GetTempPath() }
-    return (Join-Path (Join-Path $base 'Kallisto') 'updates')
+    return (Join-Path (Join-Path $base 'Mirvella') 'updates')
 }
 
 $script:UpdatesDir = Get-UpdatesDir
@@ -119,9 +119,9 @@ function Get-AppVersionInfo {
         try {
             $pkg = [System.IO.File]::ReadAllText($pkgPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
             if ($pkg.version) { $version = [string]$pkg.version }
-            if ($null -ne $pkg.kallistoBuild) {
+            if ($null -ne $pkg.mirvellaBuild) {
                 [int]$parsed = 0
-                if ([int]::TryParse([string]$pkg.kallistoBuild, [ref]$parsed) -and $parsed -gt 0) {
+                if ([int]::TryParse([string]$pkg.mirvellaBuild, [ref]$parsed) -and $parsed -gt 0) {
                     $build = $parsed
                 }
             }
@@ -306,8 +306,8 @@ try {
                                     if ($null -ne $request.version) { $version = [string]$request.version }
                                     [void][int64]::TryParse([string]$request.size, [ref]$size)
                                 }
-                                $nameOk = $assetName -match '^Kallisto-Setup-\d+(?:\.\d+)*\.exe$'
-                                $urlPrefix = 'https://github.com/DamaskkCode/kallisto/releases/download/'
+                                $nameOk = $assetName -match '^Mirvella-Setup-\d+(?:\.\d+)*\.exe$'
+                                $urlPrefix = 'https://github.com/DamaskkCode/mirvella/releases/download/'
                                 $urlOk = $assetUrl.StartsWith($urlPrefix, [System.StringComparison]::OrdinalIgnoreCase) -and
                                     $assetUrl.EndsWith('/' + $assetName, [System.StringComparison]::OrdinalIgnoreCase)
                                 if (-not $nameOk -or -not $urlOk) {
@@ -347,7 +347,7 @@ try {
                                                 updatesDir = $script:UpdatesDir; statusPath = $script:UpdateStatusPath; cancelPath = $script:UpdateCancelPath
                                             }
                                             [System.IO.File]::WriteAllText($script:UpdateRequestPath, ($config | ConvertTo-Json -Depth 6 -Compress), $enc)
-                                            $helperTemp = Join-Path ([System.IO.Path]::GetTempPath()) 'kallisto-update-helper.ps1'
+                                            $helperTemp = Join-Path ([System.IO.Path]::GetTempPath()) 'mirvella-update-helper.ps1'
                                             Copy-Item -LiteralPath $helperSource -Destination $helperTemp -Force
                                             $psArgs = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $helperTemp + '" -ConfigPath "' + $script:UpdateRequestPath + '"'
                                             Start-Process -FilePath 'powershell.exe' -ArgumentList $psArgs -WindowStyle Hidden | Out-Null

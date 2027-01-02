@@ -1,7 +1,7 @@
 /*
  * Браузерное автообновление: update-core.js — чистые функции проверки
  * релиза GitHub без DOM и сети. Те же правила, что в electron/updates.js:
- * разбор версий и меток kallisto-version/build, сравнение, выбор установщика
+ * разбор версий и меток mirvella-version/build, сравнение, выбор установщика
  * и безопасное имя файла. Модуль UMD: должен работать и как CommonJS, и как
  * глобальный window.WBUpdateCore в браузере.
  */
@@ -62,7 +62,7 @@ test('parseBuild: целое >= 1, иначе 0', () => {
 });
 
 test('releaseMarker: читает служебную метку из описания релиза', () => {
-    const release = { body: 'Текст\n<!-- kallisto-version:1.2.4 -->\n<!-- kallisto-build: 7 -->' };
+    const release = { body: 'Текст\n<!-- mirvella-version:1.2.4 -->\n<!-- mirvella-build: 7 -->' };
     assert.strictEqual(core.releaseMarker(release, 'version'), '1.2.4');
     assert.strictEqual(core.releaseMarker(release, 'build'), '7');
     assert.strictEqual(core.releaseBuild(release), 7);
@@ -72,9 +72,9 @@ test('releaseMarker: читает служебную метку из описа�
 
 test('versionFromRelease: метка → tag_name → name', () => {
     assert.deepStrictEqual(core.versionFromRelease({
-        body: '<!-- kallisto-version:1.4.0 -->',
+        body: '<!-- mirvella-version:1.4.0 -->',
         tag_name: 'v9.9.9',
-        name: 'Kallisto 9.9.9'
+        name: 'Mirvella 9.9.9'
     }), [1, 4, 0]);
     assert.deepStrictEqual(core.versionFromRelease({
         body: '',
@@ -84,7 +84,7 @@ test('versionFromRelease: метка → tag_name → name', () => {
     assert.deepStrictEqual(core.versionFromRelease({
         body: '',
         tag_name: 'release',
-        name: 'Kallisto 1.5.2'
+        name: 'Mirvella 1.5.2'
     }), [1, 5, 2]);
     assert.strictEqual(core.versionFromRelease({ body: '', tag_name: 'x', name: 'y' }), null);
     assert.strictEqual(core.versionFromRelease(null), null);
@@ -100,24 +100,24 @@ test('isUpdateAvailable: новая версия или та же версия �
 });
 
 test('assetVersion и safeInstallerName', () => {
-    assert.strictEqual(core.assetVersion('Kallisto-Setup-1.2.3.exe'), '1.2.3');
-    assert.strictEqual(core.assetVersion('Kallisto-Setup-1.2.3.exe.blockmap'), null);
-    assert.strictEqual(core.safeInstallerName('Kallisto-Setup-1.2.3.exe'), 'Kallisto-Setup-1.2.3.exe');
+    assert.strictEqual(core.assetVersion('Mirvella-Setup-1.2.3.exe'), '1.2.3');
+    assert.strictEqual(core.assetVersion('Mirvella-Setup-1.2.3.exe.blockmap'), null);
+    assert.strictEqual(core.safeInstallerName('Mirvella-Setup-1.2.3.exe'), 'Mirvella-Setup-1.2.3.exe');
     assert.strictEqual(core.safeInstallerName('../evil.exe'), '');
-    assert.strictEqual(core.safeInstallerName('Kallisto-Setup-1.exe'), 'Kallisto-Setup-1.exe');
+    assert.strictEqual(core.safeInstallerName('Mirvella-Setup-1.exe'), 'Mirvella-Setup-1.exe');
 });
 
 test('pickInstallerAsset: точное совпадение версии, иначе самый новый .exe', () => {
     const release = {
         assets: [
-            { name: 'Kallisto-Setup-1.2.4.exe', size: 10, browser_download_url: 'https://github.com/x/1.2.4.exe' },
-            { name: 'Kallisto-Setup-1.2.3.exe', size: 9, browser_download_url: 'https://github.com/x/1.2.3.exe' },
-            { name: 'Kallisto-Setup-1.2.5.exe.blockmap', size: 1 },
-            { name: 'Kallisto-Setup-1.2.6.exe', state: 'pending', size: 11 }
+            { name: 'Mirvella-Setup-1.2.4.exe', size: 10, browser_download_url: 'https://github.com/x/1.2.4.exe' },
+            { name: 'Mirvella-Setup-1.2.3.exe', size: 9, browser_download_url: 'https://github.com/x/1.2.3.exe' },
+            { name: 'Mirvella-Setup-1.2.5.exe.blockmap', size: 1 },
+            { name: 'Mirvella-Setup-1.2.6.exe', state: 'pending', size: 11 }
         ]
     };
-    assert.strictEqual(core.pickInstallerAsset(release, '1.2.3').name, 'Kallisto-Setup-1.2.3.exe');
-    assert.strictEqual(core.pickInstallerAsset(release, '9.9.9').name, 'Kallisto-Setup-1.2.4.exe');
+    assert.strictEqual(core.pickInstallerAsset(release, '1.2.3').name, 'Mirvella-Setup-1.2.3.exe');
+    assert.strictEqual(core.pickInstallerAsset(release, '9.9.9').name, 'Mirvella-Setup-1.2.4.exe');
     assert.strictEqual(core.pickInstallerAsset({ assets: [] }, '1.2.3'), null);
     assert.strictEqual(core.pickInstallerAsset(null, '1.2.3'), null);
 });

@@ -287,6 +287,21 @@
             <path d="m9 6 6 6-6 6"></path>
         </svg>`;
 
+    const CLOSE_ICON = `
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M6 6l12 12M18 6 6 18"></path>
+        </svg>`;
+
+    const CHEVRON_RIGHT_ICON = `
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="m9 6 6 6-6 6"></path>
+        </svg>`;
+
+    const INFINITE_ICON = `
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M7 9c-2 0-3.5 1.5-3.5 3s1.5 3 3.5 3c4 0 6-6 10-6 2 0 3.5 1.5 3.5 3s-1.5 3-3.5 3c-4 0-6-6-10-6Z"></path>
+        </svg>`;
+
     function dialogBackdropClick(dialog, event) {
         if (event.target !== dialog) return false;
         const rect = dialog.getBoundingClientRect();
@@ -559,7 +574,7 @@
 
     function previewTextFont(object) {
         if (!object.handwriting) return `"${object.font || 'Times New Roman'}", serif`;
-        const forced = window.__KALLISTO_HANDWRITING_FONT__;
+        const forced = window.__MIRVELLA_HANDWRITING_FONT__;
         if (forced === 'marck') return '"Marck Script", "Segoe Script", cursive';
         if (forced === 'propysy') return 'Propysy';
         return 'Propysy, "Marck Script", "Segoe Script", cursive';
@@ -1954,7 +1969,7 @@
             ctx.save();
             ctx.translate(point.x, point.y);
             ctx.rotate(angle);
-            ctx.font = `${size}px ${object.font ? `"${object.font}"` : 'Inter'}, sans-serif`;
+            ctx.font = `${size}px ${object.font ? `"${object.font}"` : '"e-Ukraine", "Golos Text"'}, sans-serif`;
             const text = String(object.label);
             const textWidth = ctx.measureText(text).width;
             const padX = size * 0.55, padY = size * 0.32;
@@ -2503,7 +2518,8 @@
         card.classList.toggle('is-document', documentMode);
         const badge = card.querySelector('.board-format-badge');
         if (badge) {
-            badge.textContent = documentMode ? settings.size : '∞';
+            if (documentMode) badge.textContent = settings.size;
+            else badge.innerHTML = INFINITE_ICON;
             badge.classList.toggle('is-document', documentMode);
             badge.title = documentMode
                 ? t('Документ {format} · {count} стор.', { format: settings.size, count: settings.count })
@@ -3560,7 +3576,7 @@
 
                     const arrow = document.createElement('span');
                     arrow.className = 'search-result-arrow';
-                    arrow.textContent = '→';
+                    arrow.innerHTML = CHEVRON_RIGHT_ICON;
                     arrow.setAttribute('aria-hidden', 'true');
 
                     row.append(main, arrow);
@@ -3598,7 +3614,7 @@
 
                     const arrow = document.createElement('span');
                     arrow.className = 'search-result-arrow';
-                    arrow.textContent = '→';
+                    arrow.innerHTML = CHEVRON_RIGHT_ICON;
                     arrow.setAttribute('aria-hidden', 'true');
 
                     row.append(text, arrow);
@@ -4498,7 +4514,7 @@
                 const remove = document.createElement('button');
                 remove.type = 'button';
                 remove.className = 'folder-delete';
-                remove.textContent = '×';
+                remove.innerHTML = CLOSE_ICON;
                 remove.disabled = this.projects.projects.length <= 1;
                 remove.title = remove.disabled
                     ? t('Нельзя удалить последнюю папку')
@@ -4736,7 +4752,8 @@
             image.decoding = 'async';
             const badge = document.createElement('span');
             badge.className = `board-format-badge${documentMode ? ' is-document' : ''}`;
-            badge.textContent = documentMode ? pageSettings.size : '∞';
+            if (documentMode) badge.textContent = pageSettings.size;
+            else badge.innerHTML = INFINITE_ICON;
             badge.title = documentMode
                 ? t('Документ {format} · {count} стор.', { format: pageSettings.size, count: pageSettings.count })
                 : t('Нескінченне полотно');
@@ -4972,7 +4989,7 @@
 
     // Действия нативного меню. «О программе» открывает общий диалог (about.js)
     // через chrome.js; здесь остаётся только «Новая доска» для менеджера.
-    window.addEventListener('kallisto-menu', (event) => {
+    window.addEventListener('mirvella-menu', (event) => {
         const msg = event.detail || {};
         if (msg.action === 'new-board') {
             const target = projectManager.getAddBoardFolder();

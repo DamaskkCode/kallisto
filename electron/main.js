@@ -1,8 +1,6 @@
 'use strict';
 
-// Kallisto — main process (Этап 0: протокол app:// + фундамент; Этап 1: оболочка —
-// меню, геометрия окна, связи с renderer). Полный набор возможностей (данные,
-// зеркало Folders, архивы, снимки, обновления) — этапы 2–8 ТЗ.
+// Mirvella — main process (протокол app://, оболочка, данные, обновления).
 
 const { app, BrowserWindow, protocol, session, shell, dialog, Menu, ipcMain, screen, nativeTheme } = require('electron');
 const path = require('node:path');
@@ -15,12 +13,22 @@ const updates = require('./updates');
 const { EXPORT_DIR_NAME, ensureMirrorDir, resolveMirrorDir, isInsideMirror } = require('./mirror-path');
 
 const APP_SCHEME = 'app';
+// Origin app://kallisto сохранён намеренно: от него зависят IndexedDB и
+// автообновление с 1.x. Меняется только отображаемое имя.
 const APP_HOST = 'kallisto';
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 const APP_ROOT = path.resolve(__dirname, '..');
-const USER_DATA_DIR = process.env.KALLISTO_USER_DATA_DIR
-  ? path.resolve(process.env.KALLISTO_USER_DATA_DIR)
+const USER_DATA_OVERRIDE = process.env.MIRVELLA_USER_DATA_DIR || process.env.KALLISTO_USER_DATA_DIR || '';
+const USER_DATA_DIR = USER_DATA_OVERRIDE
+  ? path.resolve(USER_DATA_OVERRIDE)
+  : path.join(app.getPath('appData'), 'Mirvella');
+// Один раз переносим профиль из соседнего Kallisto (1.2.5 и раньше). При
+// переопределённом каталоге (тесты, переносимый запуск) берём Kallisto рядом
+// с ним, чтобы не забрать настоящий профиль пользователя из %APPDATA%.
+const LEGACY_USER_DATA_DIR = USER_DATA_OVERRIDE
+  ? path.join(path.dirname(USER_DATA_DIR), 'Kallisto')
   : path.join(app.getPath('appData'), 'Kallisto');
+paths.migrateLegacyProfile(LEGACY_USER_DATA_DIR, USER_DATA_DIR);
 const LOGS_DIR = paths.logsDir(USER_DATA_DIR);
 
 const MIME_TYPES = {
@@ -70,8 +78,8 @@ protocol.registerSchemesAsPrivileged([
   }
 ]);
 
-// Профиль всегда в %APPDATA%\Kallisto — независимо от имени файла сборки.
-// KALLISTO_USER_DATA_DIR переопределяет путь профиля: это нужно автотестам и
+// Профиль всегда в %APPDATA%\Mirvella — независимо от имени файла сборки.
+// MIRVELLA_USER_DATA_DIR (и старое KALLISTO_USER_DATA_DIR) переопределяет путь профиля: это нужно автотестам и
 // смоу-прогонам, чтобы не трогать профиль пользователя (APPDATA на Windows
 // системный путь игнорирует — app.getPath('appData') смотрит в оболочку).
 app.setPath('userData', USER_DATA_DIR);
@@ -129,7 +137,15 @@ function persistSettings(patch) {
  * системы (обычно светлый).
  */
 function applyNativeTheme() {
-  nativeTheme.themeSource = appSettings.theme === 'light' ? 'light' : 'dark';
+  const choice = appSettings.theme;
+  nativeTheme.themeSource = choice === 'light' || choice === 'dark' ? choice : 'system';
+}
+
+/** Фон окна до отрисовки страницы: по сохранённой или системной теме. */
+function windowBackgroundColor() {
+  const choice = appSettings.theme;
+  const dark = choice === 'dark' || (choice !== 'light' && nativeTheme.shouldUseDarkColors);
+  return dark ? '#1F1D19' : '#F6F1E7';
 }
 
 function screenBounds() {
@@ -202,7 +218,7 @@ function i18nFor() {
 /** Отправляет действие меню в renderer (Этап 1: тема; Этапы 3–4: доска/архивы). */
 function sendMenu(action, extra) {
   const [win] = BrowserWindow.getAllWindows();
-  if (win) win.webContents.send('kallisto', Object.assign({ action }, extra || {}));
+  if (win) win.webContents.send('mirvella', Object.assign({ action }, extra || {}));
 }
 
 function zoomWindow(delta) {
@@ -228,7 +244,7 @@ function resetZoomWindow() {
  */
 async function openFolder(folder, fallbackMessage) {
   if (!folder) {
-    if (fallbackMessage) dialog.showMessageBox({ type: 'info', title: 'Kallisto', message: fallbackMessage });
+    if (fallbackMessage) dialog.showMessageBox({ type: 'info', title: 'Mirvella', message: fallbackMessage });
     return;
   }
   if (!fs.existsSync(folder)) {
@@ -241,7 +257,7 @@ async function openFolder(folder, fallbackMessage) {
     err = error && error.message ? error.message : String(error);
   }
   if (err) {
-    dialog.showMessageBox({ type: 'warning', title: 'Kallisto', message: `${fallbackMessage || folder}\n\n${err}` });
+    dialog.showMessageBox({ type: 'warning', title: 'Mirvella', message: `${fallbackMessage || folder}\n\n${err}` });
   }
 }
 
@@ -280,7 +296,7 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-const APP_DATA_HINT = 'Папка профиля: %APPDATA%\\Kallisto';
+const APP_DATA_HINT = 'Папка профиля: %APPDATA%\\Mirvella';
 const PROJECT_HINT = 'Папка с исходным кодом приложения.';
 const LOGS_HINT = 'Папка с журналами приложения.';
 
@@ -297,7 +313,7 @@ function dispatchMenu(action) {
     case 'export-archive': return sendMenu('export-archive');
     case 'import-archive': return sendMenu('import-archive');
     case 'check-updates': {
-      // «О программе» сама проверяет версию при открытии (KallistoHost.updates),
+      // «О программе» сама проверяет версию при открытии (MirvellaHost.updates),
       // поэтому меню только открывает диалог — без внешних ссылок и окон.
       sendMenu('about');
       return;
@@ -323,7 +339,7 @@ function dispatchMenu(action) {
 
 // Кастомная рамка (Этап 9): кнопка «⋮» в рамке шлёт то же действие, что и
 // нативное меню — тот же диспетчер.
-ipcMain.on('kallisto:menu-action', (event, action) => {
+ipcMain.on('mirvella:menu-action', (event, action) => {
   dispatchMenu(action);
 });
 
@@ -340,8 +356,8 @@ function createWindow() {
     // Frameless-окно остаётся изменяемым за края/углы: `draggableBorder`
     // включает рамку перетаскивания размера без системного заголовка.
     draggableBorder: true,
-    backgroundColor: '#101317',
-    title: 'Kallisto',
+    backgroundColor: windowBackgroundColor(),
+    title: 'Mirvella',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -357,7 +373,7 @@ function createWindow() {
   // Профиль (язык/тема/масштаб) — источник истины на старте (Этап 2). Отправляем
   // после dom-content-loaded, когда renderer уже зарегистрировал onHostMessage.
   win.webContents.once('dom-content-loaded', () => {
-    win.webContents.send('kallisto', {
+    win.webContents.send('mirvella', {
       action: 'profile',
       profile: {
         language: appSettings.language,
@@ -381,7 +397,7 @@ function createWindow() {
   win.on('leave-full-screen', () => {
     if (win.isDestroyed()) return;
     win.setMenuBarVisibility(true);
-    win.webContents.send('kallisto', { action: 'presentation-exit' });
+    win.webContents.send('mirvella', { action: 'presentation-exit' });
   });
   // Закрытие окна: сначала финальная выгрузка зеркала, потом само закрытие.
   // Пока renderer не подтвердил выгрузку, окно остаётся живым — иначе последние
@@ -498,16 +514,16 @@ function closeWindow() {
  */
 function sendWindowState(win) {
   if (!win || win.isDestroyed()) return;
-  win.webContents.send('kallisto', { action: 'window-state', maximized: win.isMaximized() });
+  win.webContents.send('mirvella', { action: 'window-state', maximized: win.isMaximized() });
 }
 
-ipcMain.on('kallisto:minimize', () => {
+ipcMain.on('mirvella:minimize', () => {
   minimizeWindow();
 });
-ipcMain.on('kallisto:toggle-maximize', () => {
+ipcMain.on('mirvella:toggle-maximize', () => {
   toggleMaximizeWindow();
 });
-ipcMain.on('kallisto:close', () => {
+ipcMain.on('mirvella:close', () => {
   closeWindow();
 });
 
@@ -613,7 +629,7 @@ ipcMain.handle('backup:pick-folder', async (event) => {
   const [win] = BrowserWindow.getAllWindows();
   try {
     const result = await dialog.showOpenDialog(win, {
-      title: 'Выберите папку для зеркала Kallisto',
+      title: 'Выберите папку для зеркала Mirvella',
       defaultPath: defaultMirrorDir(),
       properties: ['openDirectory']
     });
@@ -751,9 +767,9 @@ ipcMain.handle('archive:export', async (event, files) => {
   const [win] = BrowserWindow.getAllWindows();
   try {
     const result = await dialog.showSaveDialog(win, {
-      title: 'Сохранить архив Kallisto',
-      defaultPath: 'Kallisto.wbpack',
-      filters: [{ name: 'Архив Kallisto', extensions: ['wbpack'] }]
+      title: 'Сохранить архив Mirvella',
+      defaultPath: 'Mirvella.wbpack',
+      filters: [{ name: 'Архив Mirvella', extensions: ['wbpack'] }]
     });
     if (result.canceled || !result.filePath) return null;
     const normalized = (Array.isArray(files) ? files : []).map((file) => ({
@@ -774,9 +790,9 @@ ipcMain.handle('archive:import', async (event) => {
   const [win] = BrowserWindow.getAllWindows();
   try {
     const result = await dialog.showOpenDialog(win, {
-      title: 'Открыть архив Kallisto',
+      title: 'Открыть архив Mirvella',
       properties: ['openFile'],
-      filters: [{ name: 'Архив Kallisto', extensions: ['wbpack'] }]
+      filters: [{ name: 'Архив Mirvella', extensions: ['wbpack'] }]
     });
     if (result.canceled || !result.filePaths.length) return null;
     const buffer = fs.readFileSync(result.filePaths[0]);
@@ -791,7 +807,7 @@ ipcMain.handle('archive:import', async (event) => {
 // ==================== Автообновление (Этап 6) ====================
 //
 // Диалог «О программе» просит главный процесс: проверить последний релиз
-// GitHub, скачать Kallisto-Setup-<version>.exe и запустить его поверх старой
+// GitHub, скачать Mirvella-Setup-<version>.exe и запустить его поверх старой
 // версии. Вся сетевая логика — в electron/updates.js; здесь только связка с
 // профилем (токен из settings.json), папкой загрузок и окном.
 //
@@ -800,7 +816,7 @@ ipcMain.handle('archive:import', async (event) => {
 //   updates:install         → { ok } (запуск инсталлятора + закрытие приложения)
 //   updates:cancel-download → отмена текущей загрузки
 
-// Папка загрузок установщика: %APPDATA%\Kallisto\updates.
+// Папка загрузок установщика: %APPDATA%\Mirvella\updates.
 const UPDATES_DIR = path.join(USER_DATA_DIR, 'updates');
 
 // Хосты, которым доверяем при скачивании установщика (renderer — не доверяем).
@@ -816,12 +832,12 @@ const UPDATE_ASSET_HOSTS = new Set([
 let updateDownload = null;
 
 /**
- * Токен GitHub: сначала переменная окружения (KALLISTO_GITHUB_TOKEN или
+ * Токен GitHub: сначала переменная окружения (MIRVELLA_GITHUB_TOKEN или KALLISTO_GITHUB_TOKEN — старые установки, или
  * GITHUB_TOKEN), затем settings.json. Пустой репозиторий публичный — работает
  * и без токена; приватный без токена gives 404 из API.
  */
 function resolveGithubToken() {
-  const fromEnv = String(process.env.KALLISTO_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+  const fromEnv = String(process.env.MIRVELLA_GITHUB_TOKEN || process.env.KALLISTO_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
   if (fromEnv) return fromEnv;
   try {
     const s = settings.getSettings(USER_DATA_DIR);
@@ -840,11 +856,11 @@ function updateErrorCode(error) {
   return 'unknown';
 }
 
-/** Номер сборки текущего приложения (поле kallistoBuild в package.json). */
+/** Номер сборки текущего приложения (поле mirvellaBuild, у старых сборок kallistoBuild). */
 function currentAppBuild() {
   try {
     const pkg = require(path.join(APP_ROOT, 'package.json'));
-    return updates.parseBuild(pkg.kallistoBuild);
+    return updates.parseBuild(pkg.mirvellaBuild ?? pkg.kallistoBuild);
   } catch (error) {
     return 0;
   }
@@ -1044,13 +1060,13 @@ ipcMain.handle('host:print-html', async (event, payload) => {
     let win = null;
     let settled = false;
     try {
-        dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'kallisto-print-'));
+        dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'mirvella-print-'));
         const file = path.join(dir, 'print.html');
         fs.writeFileSync(file, html, 'utf8');
         win = new BrowserWindow({
             width: 860,
             height: 1000,
-            title: String(payload?.title || 'Kallisto'),
+            title: String(payload?.title || 'Mirvella'),
             parent: parent || undefined,
             show: false,
             backgroundColor: '#e9eaee',

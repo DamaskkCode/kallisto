@@ -104,7 +104,7 @@ function loadCore({ projects, boardData, mediaRecords, projectManager }) {
     };
 
     const settingsStore = new Map([['theme', 'dark'], ['language', 'ru'], ['interfaceScale', 3]]);
-    const KallistoHost = {
+    const MirvellaHost = {
         isDesktop: true,
         getSetting: async (key) => (settingsStore.has(key) ? settingsStore.get(key) : null),
         setSetting: async (key, value) => { settingsStore.set(key, value); },
@@ -147,7 +147,7 @@ function loadCore({ projects, boardData, mediaRecords, projectManager }) {
         t: (s) => s,
         WBStorage,
         ProjectManager: projectManager,
-        KallistoHost
+        MirvellaHost
     };
     ctx.window = ctx;
 

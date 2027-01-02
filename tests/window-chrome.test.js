@@ -10,7 +10,7 @@
  * 2. Заголовок окна и полоса меню оставались светлыми при тёмной теме доски —
  *    их рисует Windows, CSS на них не действует.
  * 3. Установщик не давал выбрать корень диска (`D:\`): NSIS по умолчанию это
- *    запрещает, хотя electron-builder всё равно добавляет подпапку KallistoBoard.
+ *    запрещает, хотя electron-builder всё равно добавляет подпапку MirvellaBoard.
  * 4. Режим презентации оставлял панель задач и полосу меню: HTML-полный экран
  *    растягивает страницу только внутри окна.
  */
@@ -87,8 +87,8 @@ test('main: тема окна берётся при старте и обновл
 test('установщик: корень диска разрешён, подпапка остаётся', () => {
     assert.ok(/^AllowRootDirInstall\s+true/m.test(installerSrc),
         'AllowRootDirInstall true (иначе D:\\ выбрать нельзя)');
-    assert.ok(/!define\s+APP_FILENAME\s+"KallistoBoard"/.test(installerSrc),
-        'подпапка KallistoBoard по-прежнему определяется');
+    assert.ok(/!define\s+APP_FILENAME\s+"MirvellaBoard"/.test(installerSrc),
+        'подпапка MirvellaBoard по-прежнему определяется');
     // Корень диска не попадает в $INSTDIR: electron-builder добавляет подпапку
     // в instFilesPre, поэтому удаление выполняется только внутри неё.
     assert.ok(/instFilesPre/.test(installerSrc), 'в комментарии зафиксирован механизм подпапки');
@@ -130,7 +130,7 @@ test('app.js: презентация идёт через хост, с запас
 });
 
 test('app.js: выход из полного экрана выключает режим презентации', () => {
-    const start = appSrc.indexOf("window.addEventListener('kallisto-menu'");
+    const start = appSrc.indexOf("window.addEventListener('mirvella-menu'");
     assert.ok(start > 0, 'рендерер слушает сообщения хоста');
     const block = appSrc.slice(start, start + 400);
     assert.ok(/presentation-exit/.test(block), 'обрабатывается presentation-exit');
@@ -153,13 +153,13 @@ test('chrome.js: кнопки окна зовут отдельные метод�
     assert.ok(/case 'close':/.test(mainSrc), 'диспетчер знает close');
 });
 
-test('chrome.js: сообщения главного процесса превращаются в «kallisto-menu»', () => {
-    // Страницы слушают DOM-событие «kallisto-menu», но никто его не
+test('chrome.js: сообщения главного процесса превращаются в «mirvella-menu»', () => {
+    // Страницы слушают DOM-событие «mirvella-menu», но никто его не
     // выбрасывал: «О программе», «Новая доска» и выход из презентации до
     // страниц не доходили.
     assert.ok(/onHostMessage/.test(chromeSrc), 'есть подписка на сообщения хоста');
-    assert.ok(/CustomEvent\('kallisto-menu'/.test(chromeSrc),
-        'выбрасывается событие kallisto-menu');
+    assert.ok(/CustomEvent\('mirvella-menu'/.test(chromeSrc),
+        'выбрасывается событие mirvella-menu');
 });
 
 test('chrome.js: колонка «Вид» убрана из меню целиком', () => {

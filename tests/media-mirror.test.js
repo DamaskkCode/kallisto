@@ -187,7 +187,7 @@ function loadCore({ fsapi, mediaRecords, boardData }) {
         removeItem: (k) => { localStorageStore.delete(k); }
     };
 
-    const KallistoHost = {
+    const MirvellaHost = {
         isDesktop: true,
         backupFS: async (p) => {
             switch (p.op) {
@@ -231,7 +231,7 @@ function loadCore({ fsapi, mediaRecords, boardData }) {
         addEventListener: () => {},
         t: (s) => s,
         WBStorage,
-        KallistoHost
+        MirvellaHost
     };
     ctx.window = ctx;
 

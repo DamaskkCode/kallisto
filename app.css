@@ -28,30 +28,33 @@
 :root {
     /* Основная цветовая палитра и шрифты */
     color-scheme: dark;
-    --ink: #FFFFFF; /* Основной текст */
-    --muted: #F1F5F9;
-    --dim: #CBD5E1; /* Второстепенный текст */
+    --ink: #F4EFE6; /* Основной текст */
+    --muted: #D9D2C5;
+    --dim: #A79E90; /* Второстепенный текст */
     --canvas: #FFFFFF;
     --plain-canvas: #FFFFFF; /* Поверхность доски (её задаёт тема полотна из JS) */
     /* Экранный документ: лист повторяет поверхность доски, а поля вокруг него
        остаются отдельной поверхностью темы полотна. */
-    --document-backdrop: #E7E9EE;
-    --document-border: #D3D9E2;
-    --document-shadow: rgba(15, 23, 42, 0.10);
+    --document-backdrop: #EFE8DA;
+    --document-border: #DCD3C4;
+    --document-shadow: rgba(29, 27, 24, 0.10);
     /* Цвета графиков («Координатная плоскость», «Единичный круг») задаёт
        board-surface.js — по фону самого графика, а не по теме интерфейса:
        иначе на тёмном полотне сетка слепила бы, а на светлом пропадала бы. */
-    --panel: #161824; /* Фон боковых панелей */
+    --panel: #1F1D19; /* Фон боковых панелей */
     --rail-width: 56px; /* Ширина левой панели инструментов (только иконки) */
-    --panel-raised: #1E2030; /* Выделенные элементы панелей */
-    --panel-hover: #2E334D; /* Цвет при наведении */
-    --line: #2A2E45; /* Границы и разделители */
-    --accent: #6366F1; /* Основной акцентный цвет (синий) */
-    --accent-hover: #4F46E5;
-    --accent-soft: rgba(99, 102, 241, 0.25);
-    --mint: #10B981; /* Цвет успешного действия/онлайн статуса */
-    --danger: #EF4444; /* Цвет ошибки/удаления */
-    --danger-soft: rgba(239, 68, 68, 0.2);
+    --panel-raised: #292620; /* Выделенные элементы панелей */
+    --panel-hover: #322E27; /* Цвет при наведении */
+    --line: #3B362E; /* Границы и разделители */
+    --accent: #E39A52; /* Жжёная охра на тёмном */
+    --accent-hover: #EDAE6E;
+    --accent-soft: rgba(227, 154, 82, 0.22);
+    --accent-ring: color-mix(in srgb, var(--accent) 30%, transparent);
+    --on-accent: #1D1B18;
+    --focus: #8FB4D9;
+    --mint: #7FA88B; /* Цвет успешного действия/онлайн статуса */
+    --danger: #D9695C; /* Цвет ошибки/удаления */
+    --danger-soft: rgba(217, 105, 92, 0.2);
     /* Сетка холста: голубые линии тетради с чуть приглушённой прозрачностью.
        Цвета задаёт тема полотна доски (светлая — синие линии, тёмная — белые),
        а не тема интерфейса: JS перезаписывает их на <html>. */
@@ -59,11 +62,11 @@
     --grid-line-oblique: rgba(74, 144, 217, 0.5); /* Косые линии режима «Коса» */
     --grid-line-strong: rgba(58, 120, 191, 0.8); /* Оси координат (чуть темнее) */
     --grid-line-soft: rgba(74, 144, 217, 0.22); /* Миниатюры сетки в настройках */
-    --line-strong: #43486B;
+    --line-strong: #554E42;
     --shadow-strong: rgba(0, 0, 0, 0.5);
     --shadow-soft: rgba(0, 0, 0, 0.3);
-    --ui-border-soft: rgba(255, 255, 255, 0.14);
-    --ui-hover-soft: rgba(255, 255, 255, 0.06);
+    --ui-border-soft: rgba(244, 239, 230, 0.14);
+    --ui-hover-soft: rgba(244, 239, 230, 0.07);
     /* --font-ui / --font-code задаются в typography.css и зависят от языка. */
     /* Математические обозначения: системный шрифт с настоящими математическими глифами. */
     --font-math: "Cambria Math", "STIX Two Math", "Latin Modern Math", Georgia, "Times New Roman", serif;
@@ -124,7 +127,7 @@ button, input, select, textarea {
     color: #FFFFFF;
     min-height: 34px;
     padding: 0 14px;
-    border-radius: 10px;
+    border-radius: 8px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
@@ -152,7 +155,7 @@ button, input, select, textarea {
     padding: 0 14px;
     color: #FFFFFF; 
     background: var(--panel-raised); 
-    border-radius: 10px; 
+    border-radius: 8px; 
     border: 1px solid var(--line); 
     font-size: 13px;
     font-weight: 600; 
@@ -184,10 +187,10 @@ button, input, select, textarea {
 .save-state[data-state="fallback"] { color: #FBBF24; }
 .save-state[data-state="dirty"] .save-state-dot,
 .save-state[data-state="draft"] .save-state-dot,
-.save-state[data-state="fallback"] .save-state-dot { box-shadow: 0 0 8px rgba(251, 191, 36, 0.45); }
+.save-state[data-state="fallback"] .save-state-dot { background: #C98A3A; }
 .save-state[data-state="fallback"] { cursor: help; }
 .save-state[data-state="error"] { color: var(--danger); cursor: help; }
-.save-state[data-state="error"] .save-state-dot { box-shadow: 0 0 8px rgba(239, 68, 68, 0.45); }
+.save-state[data-state="error"] .save-state-dot { background: var(--danger); }
 .canvas-hint-toggle {
     width: 28px;
     height: 28px;
@@ -196,7 +199,7 @@ button, input, select, textarea {
     place-items: center;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: 4px;
     color: var(--dim);
     background: transparent;
     cursor: pointer;
@@ -243,7 +246,7 @@ button, input, select, textarea {
     padding: 7px 18px;
     background: rgba(251, 191, 36, 0.10);
     border-bottom: 1px solid rgba(251, 191, 36, 0.32);
-    color: #FDE68A;
+    color: #F0D9A8;
     font-size: 12.5px;
     line-height: 1.35;
 }
@@ -270,9 +273,9 @@ button, input, select, textarea {
     min-height: 26px;
     padding: 0 12px;
     border: 1px solid rgba(251, 191, 36, 0.5);
-    border-radius: 6px;
+    border-radius: 4px;
     background: rgba(251, 191, 36, 0.14);
-    color: #FDE68A;
+    color: #F0D9A8;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
@@ -310,7 +313,7 @@ button, input, select, textarea {
     min-width: 0;
     max-width: min(32vw, 360px);
     padding: 4px 7px;
-    border-radius: 7px;
+    border-radius: 4px;
     outline: none;
     white-space: nowrap;
     overflow: hidden;
@@ -339,7 +342,7 @@ button, input, select, textarea {
     flex: 0 0 26px;
     padding: 0;
     border: 0;
-    border-radius: 7px;
+    border-radius: 4px;
     background: transparent;
     color: var(--dim);
     cursor: pointer;
@@ -379,11 +382,11 @@ button, input, select, textarea {
 /* Опасное действие остаётся тихим, пока не наведён курсор: красный текст
    сигнализирует риск, но не перетягивает внимание с основных действий. */
 .quiet-button.is-danger { color: var(--danger); }
-.quiet-button.is-danger:hover { background: var(--danger-soft); border-color: rgba(239, 68, 68, 0.45); }
-.primary-button { color: #ffffff; background: var(--accent); }
-.primary-button:hover { background: var(--accent-hover); box-shadow: 0 0 12px rgba(99, 102, 241, 0.4); }
+.quiet-button.is-danger:hover { background: var(--danger-soft); border-color: rgba(217, 105, 92, 0.45); }
+.primary-button { color: var(--on-accent); background: var(--accent); }
+.primary-button:hover { background: var(--accent-hover); }
 .danger-button { color: #ffffff; background: var(--danger); }
-.danger-button:hover { background: #DC2626; box-shadow: 0 0 12px rgba(239, 68, 68, 0.35); }
+.danger-button:hover { background: #B23A2E; }
 .danger-button:focus-visible,
 .primary-button:focus-visible,
 .quiet-button:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 2px; }
@@ -450,8 +453,8 @@ button, input, select, textarea {
     place-items: center; 
     padding: 0; 
     border: 1px solid transparent; 
-    border-radius: 10px; 
-    color: #E2E8F0; 
+    border-radius: 8px; 
+    color: #F4EFE6; 
     background: transparent; 
     cursor: pointer; 
     transition: background-color .15s ease, color .15s ease, border-color .15s ease; 
@@ -508,7 +511,7 @@ button, input, select, textarea {
     width: 44px;
     height: 38px;
     max-width: 100%;
-    border-radius: 10px;
+    border-radius: 8px;
     transition: background-color .15s ease, box-shadow .15s ease;
 }
 .line-tool-split:hover,
@@ -526,7 +529,7 @@ button, input, select, textarea {
     height: 100%;
     min-width: 0;
     border: 0;
-    border-radius: 9px 0 0 9px;
+    border-radius: 8px 0 0 8px;
     background: transparent;
 }
 .line-tool-split > .tool-button:hover,
@@ -557,7 +560,7 @@ button, input, select, textarea {
     display: grid;
     place-items: center;
     border: 0;
-    border-radius: 0 9px 9px 0;
+    border-radius: 0 8px 8px 0;
     background: transparent;
     color: var(--dim);
     cursor: pointer;
@@ -631,7 +634,7 @@ button, input, select, textarea {
     height: 21px;
     padding: 0;
     border: 1px solid rgba(255, 255, 255, 0.8);
-    border-radius: 2px;
+    border-radius: 4px;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
     cursor: pointer;
 }
@@ -647,10 +650,10 @@ button, input, select, textarea {
     display: grid;
     place-items: center;
     padding: 0;
-    color: #e2e8f0;
+    color: #F4EFE6;
     background: transparent;
     border: 0;
-    border-radius: 3px;
+    border-radius: 4px;
     cursor: pointer;
 }
 .toolbar-color-swap:hover { color: #ffffff; background: var(--panel-hover); }
@@ -711,8 +714,8 @@ button, input, select, textarea {
 .tb-group[data-tools="text"] .tb-label { text-align: center; }
 .tb-group[data-tools="text"] .color-dropdown-trigger { width: 38px; height: 30px; }
 
-.tb-item { display: flex; flex-direction: column; justify-content: center; gap: 3px; font-size: 12px; color: #CBD5E1; }
-.tb-label { font-weight: 500; font-size: 11px; color: #94A3B8; }
+.tb-item { display: flex; flex-direction: column; justify-content: center; gap: 3px; font-size: 12px; color: #C9C0B2; }
+.tb-label { font-weight: 500; font-size: 11px; color: #8A8275; }
 
 /* Поле «Угол» выделения (ТЗ §3.6): подпись сверху, под ней строка
    «поле ввода + суффикс °». Grid переопределяет flex .tb-item — так суффикс
@@ -730,7 +733,7 @@ button, input, select, textarea {
     padding: 4px 8px;
     background: var(--panel-hover);
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--ink);
     font: 600 12px/1.2 var(--font-code);
     text-align: center;
@@ -750,8 +753,8 @@ button, input, select, textarea {
 /* Смешанное состояние: нейтральная диагональная штриховка — ни один
    из реальных цветов/значений не показывается (ТЗ §3.7.3). */
 #selection-common-group .is-mixed {
-    background: repeating-linear-gradient(45deg, #475569 0 4px, #64748b 4px 8px) !important;
-    color: #E2E8F0;
+    background: repeating-linear-gradient(45deg, #6B6458 0 4px, #8A8275 4px 8px) !important;
+    color: #F4EFE6;
 }
 #selection-thickness-val { font: 600 11px/1 var(--font-code); margin-left: 4px; }
 #selection-common-group .emoji-preview-button { font-size: 18px; line-height: 1; }
@@ -794,7 +797,7 @@ button, input, select, textarea {
     margin: 0;
     flex: 0 0 auto;
     border: 1.5px solid var(--line-strong);
-    border-radius: 99px;
+    border-radius: 999px;
     background: transparent;
     cursor: pointer;
     transition: background-color .16s ease, border-color .16s ease;
@@ -826,7 +829,7 @@ button, input, select, textarea {
 }
 .tb-check:has(input:disabled) { color: var(--dim); opacity: .55; }
 .tb-check input:disabled { cursor: not-allowed; }
-.tb-hint-text { color: #94A3B8; font-size: 12px; font-style: italic; }
+.tb-hint-text { color: #8A8275; font-size: 12px; font-style: italic; }
 .toolbar-divider { width: 1px; height: 24px; background: var(--line); }
 /* «Помощники» кисти — плоский ряд свитчей, без общей рамки и подложки. */
 .pen-assist-toggle {
@@ -849,13 +852,13 @@ button, input, select, textarea {
     justify-content: center !important;
     background: transparent !important;
     border: 1px solid transparent !important;
-    color: #94a3b8;
-    border-radius: 6px;
+    color: #8A8275;
+    border-radius: 4px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: color var(--dur-state, 160ms) var(--ease-out, ease), background-color var(--dur-state, 160ms) var(--ease-out, ease), border-color var(--dur-state, 160ms) var(--ease-out, ease);
 }
 .select-mode-btn:hover { color: #ffffff; background: rgba(255, 255, 255, 0.05) !important; }
-.select-mode-btn.active { color: #3b82f6 !important; border-color: #3b82f6 !important; background: rgba(59, 130, 246, 0.12) !important; }
+.select-mode-btn.active { color: #B55A1B !important; border-color: #B55A1B !important; background: rgba(181, 90, 27, 0.12) !important; }
 
 /* Кнопка вызова меню стиля линии (пунктир, сплошная) */
 .line-style-trigger {
@@ -866,7 +869,7 @@ button, input, select, textarea {
     justify-content: center;
     background: var(--panel-raised);
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 4px;
     cursor: pointer;
     color: #FFFFFF;
 }
@@ -880,7 +883,7 @@ button, input, select, textarea {
     justify-content: center;
     background: var(--panel-raised);
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 4px;
     cursor: pointer;
     color: #FFFFFF;
 }
@@ -906,7 +909,7 @@ button, input, select, textarea {
     justify-content: center;
     background: var(--panel-raised);
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 4px;
     cursor: pointer;
     color: #FFFFFF;
 }
@@ -929,13 +932,13 @@ button, input, select, textarea {
 .color-dropdown-trigger {
     width: 34px;
     height: 24px;
-    border-radius: 6px;
+    border-radius: 4px;
     border: 1px solid rgba(255, 255, 255, 0.2);
     cursor: pointer;
-    background-image: linear-gradient(45deg, #475569 25%, transparent 25%), 
-                      linear-gradient(-45deg, #475569 25%, transparent 25%), 
-                      linear-gradient(45deg, transparent 75%, #475569 75%), 
-                      linear-gradient(-45deg, transparent 75%, #475569 75%);
+    background-image: linear-gradient(45deg, #6B6458 25%, transparent 25%), 
+                      linear-gradient(-45deg, #6B6458 25%, transparent 25%), 
+                      linear-gradient(45deg, transparent 75%, #6B6458 75%), 
+                      linear-gradient(-45deg, transparent 75%, #6B6458 75%);
     background-size: 8px 8px;
 }
 
@@ -1018,9 +1021,9 @@ button, input, select, textarea {
     font: 600 11px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
     letter-spacing: .02em;
     color: #ffffff;
-    background: rgba(15, 23, 42, .88);
+    background: rgba(29, 27, 24, .88);
     border: 1px solid rgba(255, 255, 255, .7);
-    box-shadow: 0 2px 8px rgba(15, 23, 42, .3);
+    box-shadow: 0 2px 8px rgba(29, 27, 24, .3);
     white-space: nowrap;
 }
 
@@ -1063,8 +1066,8 @@ button, input, select, textarea {
     height: 30px;
     padding: 4px 9px;
     box-sizing: border-box;
-    border: 1.5px solid var(--accent, #6366F1);
-    border-radius: 5px;
+    border: 1.5px solid var(--accent, #E39A52);
+    border-radius: 4px;
     outline: none;
     background: var(--panel-raised);
     color: var(--ink);
@@ -1082,13 +1085,12 @@ button, input, select, textarea {
     transform: translateX(-50%);
     padding: 6px 14px;
     border: 1px solid var(--line);
-    border-radius: 20px;
+    border-radius: 8px;
     color: #FFFFFF;
-    background: rgba(30, 32, 48, 0.9);
+    background: var(--panel-raised);
     font-size: 12px; 
     font-weight: 500;
     pointer-events: none;
-    backdrop-filter: blur(8px);
 }
 .canvas-hint[hidden] { display: none !important; }
 .canvas-hint:not([hidden]) {
@@ -1118,7 +1120,7 @@ button, input, select, textarea {
     gap: 4px; 
     padding: 4px; 
     border: 1px solid var(--line); 
-    border-radius: 10px; 
+    border-radius: 8px; 
     background: var(--panel-raised); 
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); 
 }
@@ -1126,7 +1128,7 @@ button, input, select, textarea {
     width: 28px; 
     height: 28px; 
     border: 0; 
-    border-radius: 6px; 
+    border-radius: 4px; 
     color: #FFFFFF; 
     background: transparent; 
     cursor: pointer; 
@@ -1136,20 +1138,20 @@ button, input, select, textarea {
     justify-content: center; 
 }
 .zoom-controls button:hover { background: var(--panel-hover); }
-.zoom-controls output { width: 44px; color: #A5B4FC; font: 11px var(--font-code); font-weight: 700; text-align: center; }
+.zoom-controls output { width: 44px; color: #F0B87F; font: 11px var(--font-code); font-weight: 700; text-align: center; }
 
 /* Отображение координат X, Y */
 .coordinate-readout { 
     position: absolute; 
     bottom: 18px; 
     left: 14px; 
-    color: #E2E8F0; 
+    color: #F4EFE6; 
     font: 11px var(--font-code); 
     font-weight: 500; 
     pointer-events: none; 
     background: var(--panel-raised); 
     padding: 4px 10px; 
-    border-radius: 6px; 
+    border-radius: 4px; 
     border: 1px solid var(--line); 
 }
 
@@ -1164,7 +1166,7 @@ button, input, select, textarea {
     gap: 12px; 
     padding: 0 14px; 
     border-top: 1px solid var(--line); 
-    color: #E2E8F0; 
+    color: #F4EFE6; 
     background: var(--panel); 
     font-size: 12px; 
     font-weight: 500; 
@@ -1175,7 +1177,7 @@ button, input, select, textarea {
     display: flex; 
     gap: 2px; 
     padding: 2px; 
-    border-radius: 6px; 
+    border-radius: 4px; 
     background: var(--panel-raised); 
     border: 1px solid var(--line); 
 }
@@ -1184,14 +1186,14 @@ button, input, select, textarea {
     padding: 0 10px; 
     border: 0; 
     border-radius: 4px; 
-    color: #E2E8F0; 
+    color: #F4EFE6; 
     background: transparent; 
     cursor: pointer; 
     font-size: 11px; 
     font-weight: 600; 
 }
 .grid-button:hover { color: #FFFFFF; }
-.grid-button.active { color: #ffffff; background: var(--accent); }
+.grid-button.active { color: var(--on-accent); background: var(--accent); }
 
 .status-spacer { flex: 1; }
 .statusbar b { color: #FFFFFF; font-weight: 700; }
@@ -1199,7 +1201,7 @@ button, input, select, textarea {
 
 /* Индикатор локальной выгрузки JSON в папку Folders */
 .backup-status {
-    color: #94A3B8;
+    color: #8A8275;
     cursor: pointer;
     user-select: none;
     padding: 2px 4px;
@@ -1213,11 +1215,11 @@ button, input, select, textarea {
     background: rgba(255, 255, 255, 0.06);
     outline: none;
 }
-.backup-status[data-state="active"] { color: #4ADE80; }
+.backup-status[data-state="active"] { color: #7FA88B; }
 .backup-status[data-state="busy"] { color: #FBBF24; }
 .backup-status[data-state="needs-permission"] { color: #FBBF24; }
 .backup-status[data-state="error"],
-.backup-status[data-state="unsupported"] { color: #F87171; }
+.backup-status[data-state="unsupported"] { color: #D9695C; }
 /* Длинную причину ошибки обрезаем многоточием, полный текст остаётся в title. */
 .backup-status[data-state="error"],
 .backup-status[data-state="needs-permission"] {
@@ -1241,11 +1243,10 @@ button, input, select, textarea {
     flex-direction: column; 
     padding: 16px; 
     overflow-y: auto; 
-    background: rgba(22, 24, 36, 0.95); 
+    background: var(--panel); 
     border: 1px solid var(--line); 
-    border-radius: 12px; 
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6); 
-    backdrop-filter: blur(16px); 
+    border-radius: 8px; 
+    box-shadow: 0 16px 40px var(--shadow-strong); 
 }
 .app-shell.inspector-open .inspector { display: flex; }
 
@@ -1266,7 +1267,7 @@ button, input, select, textarea {
     display: grid; 
     place-items: center; 
     border: 1px solid transparent; 
-    border-radius: 6px; 
+    border-radius: 4px; 
     color: #FFFFFF; 
     background: transparent; 
     cursor: pointer; 
@@ -1288,9 +1289,8 @@ button, input, select, textarea {
     flex-direction: column;
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 8px;
     box-shadow: 0 16px 40px var(--shadow-strong);
-    backdrop-filter: blur(16px);
     z-index: 21;
     overflow: hidden;
     animation: layer-panel-in .15s ease;
@@ -1322,7 +1322,7 @@ button, input, select, textarea {
     display: grid;
     place-items: center;
     border: none;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     color: var(--dim);
     cursor: pointer;
@@ -1365,7 +1365,7 @@ button, input, select, textarea {
     width: auto;
     flex: 0 0 auto;
     max-width: 100px;
-    border-radius: 6px;
+    border-radius: 4px;
     border: 1px solid var(--line);
     background: var(--panel-hover);
     display: block;
@@ -1378,7 +1378,7 @@ button, input, select, textarea {
     display: grid;
     place-items: center;
     border: none;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     color: var(--dim);
     cursor: pointer;
@@ -1412,7 +1412,7 @@ button, input, select, textarea {
     display: grid;
     place-items: center;
     border: none;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
     color: var(--dim);
     cursor: pointer;
@@ -1496,9 +1496,9 @@ button, input, select, textarea {
 .line-style-popover {
     position: fixed;
     z-index: 99999;
-    background: #1E2030;
-    border: 1px solid #2A2E45;
-    border-radius: 10px;
+    background: #292620;
+    border: 1px solid #3B362E;
+    border-radius: 8px;
     padding: 10px;
     box-shadow: 0 16px 40px rgba(0,0,0,0.6);
     display: flex;
@@ -1515,7 +1515,7 @@ button, input, select, textarea {
     justify-content: center;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 4px;
     cursor: pointer;
 }
 .line-style-option:hover { background: var(--panel-hover); }
@@ -1526,9 +1526,9 @@ button, input, select, textarea {
 .brush-type-popover {
     position: fixed;
     z-index: 99999;
-    background: #1E2030;
-    border: 1px solid #2A2E45;
-    border-radius: 10px;
+    background: #292620;
+    border: 1px solid #3B362E;
+    border-radius: 8px;
     padding: 8px;
     box-shadow: 0 16px 40px rgba(0,0,0,0.6);
     display: flex;
@@ -1555,7 +1555,7 @@ button, input, select, textarea {
     width: 84px;
     height: 36px;
     flex: 0 0 auto;
-    border-radius: 7px;
+    border-radius: 4px;
     overflow: hidden;
     display: flex;
     align-items: center;
@@ -1576,9 +1576,9 @@ button, input, select, textarea {
 .connector-cap-popover {
     position: fixed;
     z-index: 99999;
-    background: #1E2030;
-    border: 1px solid #2A2E45;
-    border-radius: 10px;
+    background: #292620;
+    border: 1px solid #3B362E;
+    border-radius: 8px;
     padding: 6px;
     box-shadow: 0 16px 40px rgba(0,0,0,0.6);
     display: grid;
@@ -1595,7 +1595,7 @@ button, input, select, textarea {
     padding: 0 9px;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--ink, #ffffff);
     font-size: 12px;
     cursor: pointer;
@@ -1625,7 +1625,7 @@ button, input, select, textarea {
     position: fixed;
     background: var(--panel-raised);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 8px;
     padding: 10px 10px 10px 12px;
     display: flex;
     gap: 10px;
@@ -1653,7 +1653,7 @@ button, input, select, textarea {
     padding: 0 8px;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: 4px;
     color: var(--muted);
     cursor: pointer;
     transition: background-color .14s ease, border-color .14s ease, color .14s ease;
@@ -1661,7 +1661,7 @@ button, input, select, textarea {
 .thickness-option:hover { background: var(--ui-hover-soft); color: var(--ink); }
 .thickness-option.active {
     background: var(--accent-soft);
-    border-color: rgba(99, 102, 241, .38);
+    border-color: rgba(227, 154, 82, .38);
     color: var(--ink);
 }
 .thickness-option span {
@@ -1705,7 +1705,7 @@ button, input, select, textarea {
     bottom: 6px;
     left: 50%;
     transform: translateX(-50%);
-    border-radius: 99px;
+    border-radius: 999px;
     background: linear-gradient(to bottom, var(--line-strong) 0%, var(--line-strong) 45%, var(--accent) 100%);
     opacity: .9;
     transition: opacity .15s ease;
@@ -1750,9 +1750,9 @@ button, input, select, textarea {
 .color-palette-popover {
     position: fixed;
     z-index: 99999;
-    background: #1E2030;
-    border: 1px solid #2A2E45;
-    border-radius: 10px;
+    background: #292620;
+    border: 1px solid #3B362E;
+    border-radius: 8px;
     padding: 12px;
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
     width: 268px;
@@ -1776,11 +1776,11 @@ button, input, select, textarea {
     color: var(--dim);
     font-size: 11px;
     font-weight: 700;
-    border-radius: 6px;
+    border-radius: 4px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: color var(--dur-state, 160ms) var(--ease-out, ease), background-color var(--dur-state, 160ms) var(--ease-out, ease);
 }
-.palette-tab-btn.active { background: var(--accent); color: #ffffff; }
+.palette-tab-btn.active { background: var(--accent); color: var(--on-accent); }
 
 /* Кнопки действий (Редактировать, Сохранить) в палитре */
 .palette-action-btn {
@@ -1789,13 +1789,13 @@ button, input, select, textarea {
     border: 1px solid var(--line);
     background: var(--panel-raised);
     color: #ffffff;
-    border-radius: 6px;
+    border-radius: 4px;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 12px;
-    transition: all 0.15s ease;
+    transition: color var(--dur-state, 160ms) var(--ease-out, ease), background-color var(--dur-state, 160ms) var(--ease-out, ease), border-color var(--dur-state, 160ms) var(--ease-out, ease);
 }
 .palette-action-btn:hover, .palette-action-btn.edit-save-btn { background: var(--panel-hover); border-color: var(--accent); }
 
@@ -1811,7 +1811,7 @@ button, input, select, textarea {
 .palette-swatch, .palette-swatch-item {
     width: 22px;
     height: 22px;
-    border-radius: 5px;
+    border-radius: 4px;
     cursor: pointer;
     border: 1px solid rgba(255, 255, 255, 0.12);
     position: relative !important;
@@ -1828,12 +1828,12 @@ button, input, select, textarea {
 
 /* Текстура шахматной доски для кнопки "Без заливки" (прозрачность) */
 .transparent-swatch {
-    background-color: #181a26 !important;
+    background-color: #1F1D19 !important;
     background-image: 
-        linear-gradient(45deg, #2b3045 25%, transparent 25%), 
-        linear-gradient(-45deg, #2b3045 25%, transparent 25%), 
-        linear-gradient(45deg, transparent 75%, #2b3045 75%), 
-        linear-gradient(-45deg, transparent 75%, #2b3045 75%) !important;
+        linear-gradient(45deg, #322E27 25%, transparent 25%), 
+        linear-gradient(-45deg, #322E27 25%, transparent 25%), 
+        linear-gradient(45deg, transparent 75%, #322E27 75%), 
+        linear-gradient(-45deg, transparent 75%, #322E27 75%) !important;
     background-size: 10px 10px !important;
     background-position: 0 0, 0 5px, 5px -5px, -5px 0 !important;
     border: 1px solid rgba(255, 255, 255, 0.2) !important;
@@ -1849,7 +1849,7 @@ button, input, select, textarea {
     text-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
     pointer-events: none;
 }
-.palette-swatch-item.is-light .swatch-check, .palette-swatch.is-light .swatch-check { color: #161824; text-shadow: none; }
+.palette-swatch-item.is-light .swatch-check, .palette-swatch.is-light .swatch-check { color: #1F1D19; text-shadow: none; }
 
 /* Звездочка избранного цвета */
 .swatch-star {
@@ -1858,7 +1858,7 @@ button, input, select, textarea {
     right: 1px;
     font-size: 8px;
     line-height: 1;
-    color: #ffd700;
+    color: #D9A441;
     text-shadow: 0 0 2px rgba(0, 0, 0, 0.9);
     pointer-events: none;
 }
@@ -1888,7 +1888,7 @@ button, input, select, textarea {
     z-index: 30; 
     background: var(--panel-raised); 
     border: 1px solid var(--line); 
-    border-radius: 0 10px 10px 0; 
+    border-radius: 0 8px 8px 0; 
     padding: 12px; 
     box-shadow: 8px 8px 24px rgba(0,0,0,0.5); 
     display: flex; 
@@ -1907,17 +1907,17 @@ button, input, select, textarea {
     padding: 8px 10px; 
     border: 0; 
     background: transparent; 
-    border-radius: 6px; 
+    border-radius: 4px; 
     cursor: pointer; 
     font-size: 12px; 
     font-weight: 600; 
-    color: #E2E8F0; 
+    color: #F4EFE6; 
     text-align: left; 
     width: 100%; 
 }
 .brush-choice:hover, .flyout-choice:hover { background: var(--panel-hover); color: #fff; }
 .brush-choice.active { background: var(--accent-soft); color: #fff; }
-.brush-preview { width: 24px; height: 4px; background: currentColor; border-radius: 2px; }
+.brush-preview { width: 24px; height: 4px; background: currentColor; border-radius: 4px; }
 
 /* --- Выбор типа графика: плоскость или единичная окружность --- */
 .graph-flyout { width: 252px; }
@@ -1953,7 +1953,7 @@ button, input, select, textarea {
     gap: 6px;
     padding: 0 9px;
     border: 1px solid var(--line);
-    border-radius: 7px;
+    border-radius: 4px;
     background: transparent;
     color: var(--dim);
     font: 600 11px/1 var(--font-ui);
@@ -2011,7 +2011,7 @@ button, input, select, textarea {
     white-space: nowrap;
     pointer-events: none;
     transform: translate(-50%, -118%);
-    box-shadow: 0 8px 20px rgba(15, 23, 42, .22);
+    box-shadow: 0 8px 20px rgba(29, 27, 24, .22);
 }
 .uc-hover-tip[hidden] { display: none; }
 .uc-hover-tip .uc-frac { font-size: 12px; margin: 0 .1em; }
@@ -2026,7 +2026,7 @@ button, input, select, textarea {
 .line-choice-key {
     min-width: 22px;
     padding: 2px 6px;
-    border-radius: 5px;
+    border-radius: 4px;
     border: 1px solid var(--line);
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
@@ -2045,15 +2045,15 @@ button, input, select, textarea {
     min-height: 32px;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--dim);
     font-weight: 700;
     font-size: 12px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: color var(--dur-state, 160ms) var(--ease-out, ease), background-color var(--dur-state, 160ms) var(--ease-out, ease), border-color var(--dur-state, 160ms) var(--ease-out, ease);
 }
 .shape-tab:hover { color: #FFFFFF; background: var(--panel-raised); }
-.shape-tab.active { color: #FFFFFF; background: var(--accent); border-color: var(--accent); box-shadow: 0 0 10px rgba(99, 102, 241, 0.4); }
+.shape-tab.active { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 
 /* Сетка кнопок фигур */
 .shape-catalog {
@@ -2088,9 +2088,9 @@ button, input, select, textarea {
     aspect-ratio: 1;
     background: var(--panel-raised) !important;
     border: 1px solid var(--line) !important;
-    border-radius: 10px;
+    border-radius: 8px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: transform var(--dur-state, 160ms) var(--ease-out, ease), background-color var(--dur-state, 160ms) var(--ease-out, ease), border-color var(--dur-state, 160ms) var(--ease-out, ease);
     padding: 4px;
 }
 .shape-catalog button:hover, .shape-item:hover {
@@ -2134,7 +2134,7 @@ button, input, select, textarea {
     padding: 10px;
     background: var(--panel-raised);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 8px;
     box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
 }
 .emoji-popover[hidden] { display: none !important; }
@@ -2154,7 +2154,7 @@ button, input, select, textarea {
     place-items: center;
     background: transparent;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--dim);
     font-size: 18px;
     line-height: 1;
@@ -2191,8 +2191,8 @@ button, input, select, textarea {
     bottom: 2px;
     right: 1px;
     width: 5px;
-    border-radius: 99px;
-    background: rgba(148, 163, 184, 0.2);
+    border-radius: 999px;
+    background: rgba(167, 158, 144, 0.2);
     pointer-events: none;
 }
 .emoji-catalog-scrollbar[hidden] { display: none; }
@@ -2279,7 +2279,7 @@ button, input, select, textarea {
     place-items: center;
     background: var(--panel-raised);
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 4px;
     font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif;
     font-size: 20px;
     line-height: 1;
@@ -2297,8 +2297,8 @@ button, input, select, textarea {
     inset: auto;
     margin: 0;
     z-index: 100000; 
-    background: #1E2030; 
-    border: 1px solid #2A2E45; 
+    background: #292620; 
+    border: 1px solid #3B362E; 
     border-radius: 8px; 
     padding: 5px; 
     box-shadow: 0 16px 40px rgba(0,0,0,0.6); 
@@ -2327,7 +2327,7 @@ button, input, select, textarea {
     border: 0; 
     background: transparent; 
     border-radius: 4px; 
-    color: #E2E8F0; 
+    color: #F4EFE6; 
     font-size: 13px; 
     font-weight: 500; 
     text-align: left; 
@@ -2335,13 +2335,13 @@ button, input, select, textarea {
 }
 .object-context-menu button:hover { background: var(--panel-hover); color: #fff; }
 .object-context-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.object-context-menu .context-menu-icon { width: 19px; flex: 0 0 19px; color: #d6dbe5; font-size: 17px; line-height: 1; text-align: center; }
+.object-context-menu .context-menu-icon { width: 19px; flex: 0 0 19px; color: #E4DCCF; font-size: 17px; line-height: 1; text-align: center; }
 .object-context-menu .context-menu-icon svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
-.object-context-menu button:disabled { color: #687080; cursor: default; }
-.object-context-menu button:disabled .context-menu-icon { color: #687080; }
+.object-context-menu button:disabled { color: #8A8275; cursor: default; }
+.object-context-menu button:disabled .context-menu-icon { color: #8A8275; }
 .object-context-menu button.danger { color: var(--danger); }
 .object-context-menu button.danger:hover { background: var(--danger-soft); }
-.object-context-menu hr { flex: 0 0 1px; border: 0; height: 1px; background: #444958; margin: 4px 0; }
+.object-context-menu hr { flex: 0 0 1px; border: 0; height: 1px; background: #3B362E; margin: 4px 0; }
 .object-context-menu .context-menu-chevron {
     margin-left: auto;
     display: flex;
@@ -2365,8 +2365,8 @@ button, input, select, textarea {
     max-height: min(60vh, 320px);
     overflow-y: auto;
     padding: 5px;
-    background: #1E2030;
-    border: 1px solid #2A2E45;
+    background: #292620;
+    border: 1px solid #3B362E;
     border-radius: 8px;
     box-shadow: 0 16px 40px rgba(0,0,0,0.6);
     /* Подменю — узкий список, полоса прокрутки компактнее общей. */
@@ -2380,7 +2380,7 @@ button, input, select, textarea {
 .modal-dialog { 
     background: var(--panel-raised); 
     border: 1px solid var(--line); 
-    border-radius: 12px; 
+    border-radius: 8px; 
     padding: 24px; 
     color: #fff; 
     max-width: 400px; 
@@ -2491,7 +2491,7 @@ button, input, select, textarea {
     padding: 10px;
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 8px;
 }
 .version-restore-item:hover {
     border-color: var(--line-strong);
@@ -2500,7 +2500,7 @@ button, input, select, textarea {
     width: 64px;
     height: 48px;
     object-fit: cover;
-    border-radius: 6px;
+    border-radius: 4px;
     border: 1px solid var(--line);
     background: var(--panel-raised);
     flex: none;
@@ -2550,7 +2550,7 @@ button, input, select, textarea {
 }
 .version-restore-apply:hover {
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
 }
 .shortcut-dialog {
     width: min(760px, calc((100vw - 32px) / var(--wb-interface-zoom, 1)));
@@ -2583,7 +2583,7 @@ button, input, select, textarea {
     margin-bottom: 10px;
     padding: 4px;
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 8px;
     background: var(--panel);
 }
 .shortcut-tab {
@@ -2592,7 +2592,7 @@ button, input, select, textarea {
     flex: 1;
     padding: 5px 10px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--dim);
     background: transparent;
     font-size: 12px;
@@ -2614,8 +2614,8 @@ button, input, select, textarea {
     width: 34px;
     height: 34px;
     border: 1px solid var(--line);
-    border-radius: 6px;
-    color: #e2e8f0;
+    border-radius: 4px;
+    color: #F4EFE6;
     background: var(--panel);
     font-size: 22px;
     cursor: pointer;
@@ -2659,7 +2659,7 @@ button, input, select, textarea {
 
 .shortcut-binding-label {
     min-width: 0;
-    color: #e2e8f0;
+    color: #F4EFE6;
     font-size: 12px;
 }
 
@@ -2675,7 +2675,7 @@ button, input, select, textarea {
     min-height: 30px;
     padding: 4px 6px;
     border: 1px solid var(--line);
-    border-radius: 5px;
+    border-radius: 4px;
     color: #fff;
     background: var(--panel);
     font: 11px var(--font-code);
@@ -2711,7 +2711,7 @@ button, input, select, textarea {
 
 .shortcut-bind-clear:hover {
     color: #fff;
-    background: var(--danger-soft, rgba(248, 113, 113, .2));
+    background: var(--danger-soft, rgba(217, 105, 92, .2));
     opacity: 1;
 }
 
@@ -2765,7 +2765,7 @@ button, input, select, textarea {
     padding: 2px 6px;
     border: 1px solid var(--line-strong);
     border-bottom-width: 2px;
-    border-radius: 5px;
+    border-radius: 4px;
     color: var(--ink);
     background: var(--panel-raised);
     font: 10px/1.2 var(--font-code);
@@ -2779,7 +2779,7 @@ button, input, select, textarea {
     place-items: center;
     padding: 0;
     border: 1px solid var(--line);
-    border-radius: 7px;
+    border-radius: 4px;
     color: var(--dim);
     background: var(--panel-raised);
     cursor: pointer;
@@ -2864,9 +2864,9 @@ button, input, select, textarea {
     flex: 1;
     min-height: 34px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 4px;
     background: transparent;
-    color: #cbd5e1;
+    color: #C9C0B2;
     font-size: 12px;
     font-weight: 700;
     cursor: pointer;
@@ -2877,8 +2877,8 @@ button, input, select, textarea {
 
 .video-tab.active {
     color: #fff;
-    background: rgba(99, 102, 241, 0.18);
-    border-color: rgba(99, 102, 241, 0.55);
+    background: rgba(227, 154, 82, 0.18);
+    border-color: rgba(227, 154, 82, 0.55);
 }
 
 .video-pane {
@@ -2895,7 +2895,7 @@ button, input, select, textarea {
     gap: 7px;
     font-size: 12px;
     font-weight: 700;
-    color: #cbd5e1;
+    color: #C9C0B2;
 }
 
 .video-field input {
@@ -2910,7 +2910,7 @@ button, input, select, textarea {
 .video-field input:focus {
     outline: none;
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+    box-shadow: 0 0 0 3px rgba(227, 154, 82, 0.18);
 }
 
 .video-hint {
@@ -2926,9 +2926,9 @@ button, input, select, textarea {
     gap: 6px;
     padding: 26px 18px;
     border: 1px dashed var(--line);
-    border-radius: 10px;
+    border-radius: 8px;
     background: var(--panel);
-    color: #e2e8f0;
+    color: #F4EFE6;
     cursor: pointer;
     text-align: center;
     transition: border-color 0.15s, background 0.15s;
@@ -2946,8 +2946,8 @@ button, input, select, textarea {
     width: 38px;
     height: 38px;
     border-radius: 50%;
-    background: rgba(99, 102, 241, 0.2);
-    color: #a5b4fc;
+    background: rgba(227, 154, 82, 0.2);
+    color: #F0B87F;
     font-size: 14px;
 }
 
@@ -2956,15 +2956,15 @@ button, input, select, textarea {
 
 .video-file-info {
     font-size: 12px;
-    color: #cbd5e1;
+    color: #C9C0B2;
     line-height: 1.5;
     min-height: 16px;
 }
 
 .video-file-info strong { color: #fff; }
-.video-file-info .is-ok { color: #4ade80; }
+.video-file-info .is-ok { color: #7FA88B; }
 .video-file-info .is-warning { color: #fbbf24; }
-.video-file-info .is-error { color: #f87171; }
+.video-file-info .is-error { color: #D9695C; }
 
 .video-dialog .form-error:empty { display: none; }
 
@@ -2981,9 +2981,9 @@ button, input, select, textarea {
     position: absolute;
     transform-origin: center center;
     overflow: hidden;
-    border-radius: 12px;
+    border-radius: 8px;
     background: #000;
-    box-shadow: 0 18px 46px rgba(15, 23, 42, 0.42);
+    box-shadow: 0 18px 46px rgba(29, 27, 24, 0.42);
     pointer-events: auto;
 }
 
@@ -3012,12 +3012,11 @@ button, input, select, textarea {
     padding: 0;
     border: 0;
     border-radius: 50%;
-    background: rgba(15, 23, 42, 0.72);
+    background: rgba(29, 27, 24, 0.72);
     color: #fff;
     font: 600 16px/1 var(--font-ui);
     text-decoration: none;
     cursor: pointer;
-    backdrop-filter: blur(6px);
     transition: background 0.15s;
 }
 
@@ -3025,7 +3024,7 @@ button, input, select, textarea {
 .inline-video-external { right: 46px; font-size: 15px; }
 
 .inline-video-close:hover,
-.inline-video-external:hover { background: rgba(15, 23, 42, 0.94); }
+.inline-video-external:hover { background: rgba(29, 27, 24, 0.94); }
 
 .inline-video-status {
     position: absolute;
@@ -3037,8 +3036,8 @@ button, input, select, textarea {
     justify-content: center;
     gap: 8px;
     padding: 22px;
-    background: linear-gradient(135deg, #0b1220, #1f2b44);
-    color: #e2e8f0;
+    background: linear-gradient(135deg, #161512, #292620);
+    color: #F4EFE6;
     text-align: center;
 }
 
@@ -3050,38 +3049,38 @@ button, input, select, textarea {
 .inline-video-status-hint {
     margin: 0;
     max-width: 90%;
-    color: #94a3b8;
+    color: #8A8275;
     font: 11px/1.5 var(--font-ui);
 }
 
 .inline-video-status-link {
     margin-top: 4px;
     padding: 7px 14px;
-    border-radius: 7px;
-    background: #6366f1;
+    border-radius: 4px;
+    background: #E39A52;
     color: #fff;
     font: 700 11px var(--font-ui);
     text-decoration: none;
 }
 
-.inline-video-status-link:hover { background: #818cf8; }
+.inline-video-status-link:hover { background: #E9A868; }
 
 .video-play-button {
     width: 100%;
     min-height: 38px;
     margin-top: 10px;
     padding: 9px 14px;
-    border: 1px solid rgba(99, 102, 241, 0.5);
+    border: 1px solid rgba(227, 154, 82, 0.5);
     border-radius: 8px;
-    background: rgba(99, 102, 241, 0.16);
-    color: #e0e7ff;
+    background: rgba(227, 154, 82, 0.16);
+    color: #F4E3D2;
     font: 700 12px var(--font-ui);
     cursor: pointer;
     transition: background 0.15s, border-color 0.15s;
 }
 
 .video-play-button:hover {
-    background: rgba(99, 102, 241, 0.28);
+    background: rgba(227, 154, 82, 0.28);
     border-color: var(--accent);
 }
 
@@ -3091,7 +3090,7 @@ button, input, select, textarea {
     max-width: 840px;
     max-height: 90vh;
     padding: 22px 24px 18px;
-    border-radius: 10px;
+    border-radius: 8px;
 }
 
 .export-dialog[open] {
@@ -3109,7 +3108,7 @@ button, input, select, textarea {
 
 .export-dialog-header h2 {
     margin: 0;
-    color: #38bdf8;
+    color: #E39A52;
     font-size: 25px;
     line-height: 1.15;
 }
@@ -3125,7 +3124,7 @@ button, input, select, textarea {
 
 .export-section h2, .export-preview-section h2 {
     margin: 0 0 8px;
-    color: #cbd5e1;
+    color: #C9C0B2;
     font-size: 17px;
     font-weight: 700;
 }
@@ -3151,9 +3150,9 @@ button, input, select, textarea {
 .export-pages {
     margin-top: 10px;
     padding: 10px 12px;
-    border: 1px solid #2b333c;
-    border-radius: 7px;
-    background: #0b0d0f;
+    border: 1px solid #292620;
+    border-radius: 4px;
+    background: #161512;
 }
 
 .export-pages-head {
@@ -3162,7 +3161,7 @@ button, input, select, textarea {
     justify-content: space-between;
     gap: 10px;
     margin-bottom: 8px;
-    color: #cbd5e1;
+    color: #C9C0B2;
     font-size: 13px;
     font-weight: 600;
 }
@@ -3175,9 +3174,9 @@ button, input, select, textarea {
 .export-pages-actions button {
     min-height: 24px;
     padding: 0 8px;
-    border: 1px solid #3b4652;
+    border: 1px solid #3B362E;
     border-radius: 4px;
-    color: #cbd5e1;
+    color: #C9C0B2;
     background: #171d23;
     font-size: 11px;
     font-weight: 600;
@@ -3186,8 +3185,8 @@ button, input, select, textarea {
 
 .export-pages-actions button:hover {
     color: #fff;
-    border-color: #647b89;
-    background: #202b31;
+    border-color: #8A8275;
+    background: #292620;
 }
 
 .export-pages-list {
@@ -3207,21 +3206,21 @@ button, input, select, textarea {
     min-height: 34px;
     padding: 5px 8px;
     border: 1px solid transparent;
-    border-radius: 5px;
-    color: #dbe4ee;
-    background: #101214;
+    border-radius: 4px;
+    color: #EFE8DA;
+    background: #161512;
     cursor: pointer;
 }
 
 .export-page-item:has(input:checked) {
-    border-color: #647b89;
-    background: #202b31;
+    border-color: #8A8275;
+    background: #292620;
 }
 
 .export-page-item input {
     flex: 0 0 auto;
     margin: 0;
-    accent-color: #38bdf8;
+    accent-color: #E39A52;
 }
 
 .export-page-copy {
@@ -3238,7 +3237,7 @@ button, input, select, textarea {
 }
 
 .export-page-copy small {
-    color: #94a3b8;
+    color: #8A8275;
     font-size: 10px;
     line-height: 1.2;
 }
@@ -3255,21 +3254,21 @@ button, input, select, textarea {
     gap: 9px;
     padding: 9px 11px;
     border: 1px solid transparent;
-    border-radius: 7px;
-    color: #dbe4ee;
-    background: #101214;
+    border-radius: 4px;
+    color: #EFE8DA;
+    background: #161512;
     cursor: pointer;
 }
 
 .export-choice:has(input:checked) {
-    border-color: #647b89;
-    background: #202b31;
+    border-color: #8A8275;
+    background: #292620;
 }
 
 .export-choice input {
     flex: 0 0 auto;
     margin: 2px 0 0;
-    accent-color: #38bdf8;
+    accent-color: #E39A52;
 }
 
 .export-choice span {
@@ -3285,7 +3284,7 @@ button, input, select, textarea {
 }
 
 .export-choice small {
-    color: #aab4bf;
+    color: #B5AD9F;
     font-size: 12px;
     line-height: 1.35;
 }
@@ -3306,7 +3305,7 @@ button, input, select, textarea {
     display: flex;
     flex-direction: column;
     gap: 5px;
-    color: #cbd5e1;
+    color: #C9C0B2;
     font-size: 15px;
     font-weight: 600;
 }
@@ -3318,7 +3317,7 @@ button, input, select, textarea {
     padding: 4px 8px;
     border: 1px solid #46515d;
     border-radius: 4px;
-    color: #f8fafc;
+    color: #FFFDF8;
     background: #080a0c;
     font-size: 15px;
 }
@@ -3348,10 +3347,10 @@ button, input, select, textarea {
     justify-content: center !important;
     overflow: hidden;
     padding: 10px;
-    border: 1px solid #d5d9de;
-    border-radius: 6px;
+    border: 1px solid #E4DCCF;
+    border-radius: 4px;
     background-color: #fff;
-    background-image: linear-gradient(45deg,#e7e9ec 25%,transparent 25%),linear-gradient(-45deg,#e7e9ec 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#e7e9ec 75%),linear-gradient(-45deg,transparent 75%,#e7e9ec 75%);
+    background-image: linear-gradient(45deg,#F6F1E7 25%,transparent 25%),linear-gradient(-45deg,#F6F1E7 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#F6F1E7 75%),linear-gradient(-45deg,transparent 75%,#F6F1E7 75%);
     background-position: 0 0,0 6px,6px -6px,-6px 0;
     background-size: 12px 12px;
 }
@@ -3391,7 +3390,7 @@ button, input, select, textarea {
 .export-dialog-actions button {
     min-height: 32px;
     padding: 0 12px;
-    border-radius: 5px;
+    border-radius: 4px;
     font-size: 15px;
 }
 
@@ -3426,20 +3425,20 @@ button, input, select, textarea {
     transform: translateX(-50%);
     padding: 7px 12px;
     border: 1px solid rgba(255,255,255,.18);
-    border-radius: 5px;
-    color: #f8fafc;
-    background: rgba(18,21,26,.9);
+    border-radius: 4px;
+    color: #FFFDF8;
+    background: rgba(22, 21, 18, .9);
     font-size: 12px;
     pointer-events: none;
 }
 .export-region-selection {
     position: absolute;
-    border: 1px dashed #1683ff;
+    border: 1px dashed #B55A1B;
     background: rgba(255,255,255,.025);
     box-shadow: 0 0 0 100vmax rgba(0,0,0,.25);
     pointer-events: none;
 }
-.export-region-handle { position: absolute; display: block; pointer-events: auto; background: #1683ff; border: 1px solid #fff; }
+.export-region-handle { position: absolute; display: block; pointer-events: auto; background: #B55A1B; border: 1px solid #fff; }
 .export-region-handle.nw, .export-region-handle.ne, .export-region-handle.se, .export-region-handle.sw { width: 9px; height: 9px; }
 .export-region-handle.nw { top: -5px; left: -5px; }
 .export-region-handle.ne { top: -5px; right: -5px; }
@@ -3462,13 +3461,13 @@ button, input, select, textarea {
     gap: 5px;
     padding: 5px;
     border: 1px solid rgba(255,255,255,.18);
-    border-radius: 7px;
-    background: #202226;
+    border-radius: 4px;
+    background: #292620;
     box-shadow: 0 5px 15px rgba(0,0,0,.35);
 }
 .export-region-actions button { min-height: 28px; padding: 0 9px; border-radius: 4px; font-size: 11px; }
-.export-region-actions .primary-button { background: #168dc2; }
-.export-region-actions .primary-button:hover { background: #1178a7; }
+.export-region-actions .primary-button { background: var(--accent); color: var(--on-accent); }
+.export-region-actions .primary-button:hover { background: var(--accent-hover); }
 
 /* Выбор области бесконечного полотна для первой страницы документа. */
 .page-region-overlay {
@@ -3507,10 +3506,10 @@ button, input, select, textarea {
 .page-region-instructions small { color: var(--dim); font-size: 10px; }
 .page-region-frame {
     position: absolute;
-    border: 2px solid #1683ff;
-    border-radius: 2px;
+    border: 2px solid #B55A1B;
+    border-radius: 4px;
     background: rgba(255, 255, 255, 0.035);
-    box-shadow: 0 0 0 100vmax rgba(15, 23, 42, 0.38);
+    box-shadow: 0 0 0 100vmax rgba(29, 27, 24, 0.38);
     pointer-events: none;
 }
 .page-region-label {
@@ -3518,9 +3517,9 @@ button, input, select, textarea {
     left: -2px;
     top: -25px;
     padding: 3px 9px;
-    border-radius: 5px 5px 0 0;
+    border-radius: 4px 4px 0 0;
     color: #FFFFFF;
-    background: #1683ff;
+    background: #B55A1B;
     font: 700 10px var(--font-code);
     white-space: nowrap;
 }
@@ -3537,11 +3536,11 @@ button, input, select, textarea {
     padding: 6px;
     transform: translateX(-50%);
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 8px;
     background: var(--panel-raised);
     box-shadow: 0 10px 28px var(--shadow-strong, rgba(0, 0, 0, 0.45));
 }
-.page-region-actions button { min-height: 30px; padding: 0 13px; border-radius: 6px; font-size: 12px; }
+.page-region-actions button { min-height: 30px; padding: 0 13px; border-radius: 4px; font-size: 12px; }
 /* Переключатель «Отображение функции» — тот же свитч без плашки. */
 .graph-expression-toggle {
     display: inline-flex !important;
@@ -3592,12 +3591,12 @@ button, input, select, textarea {
     display: flex;
     align-items: center;
     gap: 6px;
-    background: #171a1c;
+    background: #1F1D19;
     border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 6px;
+    border-radius: 4px;
     padding: 2px 8px;
 }
-.formula-prefix { font-family: var(--font-mono); font-size: 13px; color: #818cf8; font-weight: 600; }
+.formula-prefix { font-family: var(--font-mono); font-size: 13px; color: #E9A868; font-weight: 600; }
 .math-formula-editor {
     min-width: 130px;
     max-width: 240px;
@@ -3614,20 +3613,20 @@ button, input, select, textarea {
     font-size: 0.75em;
     vertical-align: super;
     line-height: 0;
-    background: rgba(99, 102, 241, 0.25);
-    border-radius: 3px;
+    background: rgba(227, 154, 82, 0.25);
+    border-radius: 4px;
     padding: 1px 3px;
     margin: 0 1px;
     display: inline-block;
-    border: 1px dashed rgba(129, 140, 248, 0.5);
+    border: 1px dashed rgba(233, 168, 104, 0.5);
 }
-.math-formula-editor sup:focus { background: rgba(99, 102, 241, 0.45); border-color: #818cf8; }
-.tb-error-text { color: #f87171; font-size: 11px; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.math-formula-editor sup:focus { background: rgba(227, 154, 82, 0.45); border-color: #E9A868; }
+.tb-error-text { color: #D9695C; font-size: 11px; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .graph-fn-selector-item { display: flex; align-items: center; gap: 4px; }
 
 /* Вспомогательные кнопки в панели графиков */
-.tb-btn.danger { color: #f87171; }
-.tb-btn.danger:hover { background: rgba(248, 113, 113, 0.2); }
+.tb-btn.danger { color: #D9695C; }
+.tb-btn.danger:hover { background: rgba(217, 105, 92, 0.2); }
 .tb-button {
     height: 30px;
     padding: 0 12px;
@@ -3636,7 +3635,7 @@ button, input, select, textarea {
     justify-content: center;
     background: var(--panel-raised);
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 4px;
     cursor: pointer;
     color: #FFFFFF;
     font-size: 12px;
@@ -3646,7 +3645,7 @@ button, input, select, textarea {
 .tb-button:hover { background: var(--panel-hover); border-color: var(--accent); }
 
 /* Фолбэки и разделители */
-.color-picker-btn { width: 34px; height: 24px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.2); cursor: pointer; box-sizing: border-box; }
+.color-picker-btn { width: 34px; height: 24px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.2); cursor: pointer; box-sizing: border-box; }
 .tb-divider { width: 1px; height: 24px; background: var(--line); }
 
 /* Плавающая панель списка функций для графика */
@@ -3656,7 +3655,7 @@ button, input, select, textarea {
     flex-direction: column;
     gap: 4px;
     background: #ffffff;
-    border: 1px solid #cbd5e1;
+    border: 1px solid #C9C0B2;
     border-radius: 8px;
     padding: 6px;
     box-sizing: border-box;
@@ -3672,23 +3671,23 @@ button, input, select, textarea {
     display: flex;
     align-items: center;
     gap: 6px;
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
+    background: #FFFDF8;
+    border: 1px solid #F4EFE6;
+    border-radius: 4px;
     padding: 2px 8px;
     width: 100%;
     box-sizing: border-box;
     height: 34px;
 }
-.function-row:focus-within { border-color: #94a3b8; background: #ffffff; }
-.color-indicator { width: 14px; height: 4px; border-radius: 2px; flex-shrink: 0; }
+.function-row:focus-within { border-color: #8A8275; background: #ffffff; }
+.color-indicator { width: 14px; height: 4px; border-radius: 4px; flex-shrink: 0; }
 
 /* Ошибка разбора формулы: показываем причину, а не «сломанный» график. */
 .function-error {
     margin: 2px 4px 0;
     font-size: 12px;
     line-height: 1.35;
-    color: #b91c1c;
+    color: #8F2E25;
 }
 .function-error[hidden] { display: none; }
 
@@ -3703,7 +3702,7 @@ math-field {
     color: #000000 !important;
     --color: #000000 !important;
     --contains-highlight-background-color: transparent !important; /* Убираем темную подсветку вокруг дробей */
-    --selection-background-color: rgba(99, 102, 241, 0.2) !important;
+    --selection-background-color: rgba(227, 154, 82, 0.2) !important;
     --selection-color: #000000 !important;
 }
 /* Скрываем встроенные кнопки MathLive */
@@ -3732,7 +3731,7 @@ math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle), math-f
     align-items: center;
     padding: 1px 5px;
     border-left: 2px solid;
-    border-radius: 2px; background: rgba(255,255,255,.88);
+    border-radius: 4px; background: rgba(255,255,255,.88);
     box-sizing: border-box;
 }
 
@@ -3752,7 +3751,7 @@ math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle), math-f
 .close-btn {
     background: transparent;
     border: none;
-    color: #ef4444;
+    color: #D9695C;
     font-size: 18px;
     line-height: 1;
     font-weight: bold;
@@ -3764,7 +3763,7 @@ math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle), math-f
     align-items: center;
     justify-content: center;
 }
-.close-btn:hover { color: #dc2626; }
+.close-btn:hover { color: #B23A2E; }
 
 /* Панель дополнительных кнопок для ввода формул.
    Подпись перенесена в начало ряда, символы оформлены как чипы-действия. */
@@ -3815,7 +3814,7 @@ math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle), math-f
 }
 .math-toolbar button:hover {
     background: var(--accent-soft);
-    border-color: rgba(99, 102, 241, .5);
+    border-color: rgba(227, 154, 82, .5);
     color: var(--ink);
     transform: translateY(-1px);
 }
@@ -3826,7 +3825,7 @@ math-field::part(virtual-keyboard-toggle), math-field::part(menu-toggle), math-f
     width: 1px;
     height: 16px;
     margin: 0 1px;
-    border-radius: 1px;
+    border-radius: 4px;
     background: var(--line);
 }
 
@@ -3964,7 +3963,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     height: 38px;
     padding: 4px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 8px;
     background: var(--panel-raised);
     box-shadow: 0 4px 16px var(--shadow-strong, rgba(0, 0, 0, 0.5));
 }
@@ -3974,7 +3973,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     height: 28px;
     padding: 0 7px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--ink);
     background: transparent;
     font-size: 16px;
@@ -3988,7 +3987,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     min-width: 46px;
     padding: 0 4px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--dim);
     background: transparent;
     font: 11px var(--font-code);
@@ -4023,7 +4022,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     flex-direction: column;
     padding: 7px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 8px;
     background: var(--panel-raised);
     box-shadow: 0 14px 34px var(--shadow-strong, rgba(0, 0, 0, 0.5));
 }
@@ -4058,7 +4057,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     display: flex;
     align-items: center;
     gap: 2px;
-    border-radius: 7px;
+    border-radius: 4px;
 }
 .page-menu-row:hover { background: var(--panel-hover); }
 .page-menu-row.active { background: var(--accent-soft); }
@@ -4071,7 +4070,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     gap: 8px;
     padding: 0 7px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 4px;
     color: var(--ink);
     background: transparent;
     font-size: 12px;
@@ -4084,14 +4083,14 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     height: 20px;
     display: grid;
     place-items: center;
-    border-radius: 5px;
+    border-radius: 4px;
     color: var(--dim);
     background: var(--panel);
     font: 10px var(--font-code);
     font-weight: 700;
 }
 .page-menu-row.active .page-menu-jump { color: var(--accent); font-weight: 700; }
-.page-menu-row.active .page-menu-number { color: #FFFFFF; background: var(--accent); }
+.page-menu-row.active .page-menu-number { color: var(--on-accent); background: var(--accent); }
 .page-menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-menu-delete {
     flex: 0 0 26px;
@@ -4100,7 +4099,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     display: grid;
     place-items: center;
     border: 0;
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--dim);
     background: transparent;
     font-size: 15px;
@@ -4115,7 +4114,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     margin-top: 6px;
     padding: 0 8px;
     border: 1px dashed var(--line-strong);
-    border-radius: 7px;
+    border-radius: 4px;
     color: var(--dim);
     background: transparent;
     font-size: 11px;
@@ -4134,7 +4133,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     gap: 7px;
     padding: 0 10px 0 7px;
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: 4px;
     color: var(--dim);
     background: var(--panel-raised);
     font-size: 11px;
@@ -4155,7 +4154,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
 }
 .board-mode-pages {
     padding: 1px 5px;
-    border-radius: 3px;
+    border-radius: 4px;
     color: var(--ink);
     background: var(--accent-soft);
     font: 9px var(--font-code);
@@ -4173,7 +4172,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     padding: 0;
     overflow: hidden;
     overscroll-behavior: contain;
-    border-radius: 14px;
+    border-radius: 8px;
     container: board-settings / inline-size;
 }
 .board-settings-dialog[open] {
@@ -4327,11 +4326,11 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     color: var(--dim);
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 8px;
     cursor: pointer;
     transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease;
 }
-.settings-segment-button:hover { border-color: var(--line-strong, rgba(148,163,184,.55)); color: var(--ink); }
+.settings-segment-button:hover { border-color: var(--line-strong, rgba(167, 158, 144,.55)); color: var(--ink); }
 .settings-segment-button.active {
     color: var(--ink);
     border-color: var(--accent);
@@ -4362,7 +4361,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     height: 36px;
     display: block;
     border: 1px solid var(--document-border, var(--line));
-    border-radius: 6px;
+    border-radius: 4px;
     background:
         linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
         linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px),
@@ -4388,7 +4387,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     width: 18px;
     height: 24px;
     border: 1px solid var(--accent);
-    border-radius: 2px;
+    border-radius: 4px;
     background: var(--plain-canvas);
     box-shadow: 4px 3px 0 -1px var(--document-backdrop, var(--panel-raised)), 4px 3px 0 0 var(--document-border, var(--line));
 }
@@ -4399,7 +4398,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     bottom: 3px;
     left: 3px;
     width: 1px;
-    background: rgba(220, 38, 38, .55);
+    background: rgba(178, 58, 46, .55);
 }
 
 /* Формат страницы */
@@ -4420,11 +4419,11 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     color: var(--dim);
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 8px;
     cursor: pointer;
     transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease;
 }
-.page-size-card:hover { border-color: var(--line-strong, rgba(148,163,184,.55)); color: var(--ink); }
+.page-size-card:hover { border-color: var(--line-strong, rgba(167, 158, 144,.55)); color: var(--ink); }
 .page-size-card.active {
     color: var(--ink);
     border-color: var(--accent);
@@ -4437,11 +4436,11 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     margin-bottom: 5px;
     display: block;
     border: 1px solid var(--document-border, var(--dim));
-    border-radius: 1px;
+    border-radius: 4px;
     background:
-        linear-gradient(to right, transparent 23%, rgba(220,38,38,.5) 23%, rgba(220,38,38,.5) calc(23% + 1px), transparent calc(23% + 1px)),
+        linear-gradient(to right, transparent 23%, rgba(178, 58, 46, .5) 23%, rgba(178, 58, 46, .5) calc(23% + 1px), transparent calc(23% + 1px)),
         var(--plain-canvas);
-    box-shadow: 2px 2px 0 var(--document-shadow, rgba(15, 23, 42, .12));
+    box-shadow: 2px 2px 0 var(--document-shadow, rgba(29, 27, 24, .12));
 }
 .page-size-card.active .page-size-sheet { border-color: var(--accent); }
 .page-size-card strong { font-size: 12px; line-height: 1.2; }
@@ -4456,7 +4455,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     margin-top: 12px;
     padding: 11px 13px;
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 8px;
     background: var(--panel);
 }
 #document-settings-section .settings-inline-row { grid-column: 1 / -1; }
@@ -4533,8 +4532,8 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     padding: 3px 7px;
     border-radius: 4px;
     color: var(--danger);
-    background: rgba(220, 38, 38, .09);
-    border: 1px solid rgba(220, 38, 38, .24);
+    background: rgba(178, 58, 46, .09);
+    border: 1px solid rgba(178, 58, 46, .24);
     font: 9px var(--font-code);
     font-weight: 700;
     white-space: nowrap;
@@ -4545,14 +4544,14 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     gap: 2px;
     padding: 2px;
     border: 1px solid var(--line);
-    border-radius: 7px;
+    border-radius: 4px;
     background: var(--panel-raised);
 }
 .page-count-control button {
     width: 28px;
     height: 26px;
     border: 0;
-    border-radius: 5px;
+    border-radius: 4px;
     color: var(--ink);
     background: transparent;
     font-size: 16px;
@@ -4585,11 +4584,11 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     color: var(--dim);
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 8px;
     cursor: pointer;
     transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease;
 }
-.grid-choice:hover { border-color: var(--line-strong, rgba(148,163,184,.55)); color: var(--ink); }
+.grid-choice:hover { border-color: var(--line-strong, rgba(167, 158, 144,.55)); color: var(--ink); }
 .grid-choice.active {
     color: var(--ink);
     border-color: var(--accent);
@@ -4600,7 +4599,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     width: 100%;
     height: 42px;
     display: block;
-    border-radius: 5px;
+    border-radius: 4px;
     border: 1px solid var(--document-border, var(--local-line, rgba(74, 144, 217, .35)));
     background-color: var(--plain-canvas);
     background-image:
@@ -4657,11 +4656,11 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     color: var(--dim);
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 8px;
     cursor: pointer;
     transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease;
 }
-.theme-choice:hover { border-color: var(--line-strong, rgba(148,163,184,.55)); color: var(--ink); }
+.theme-choice:hover { border-color: var(--line-strong, rgba(167, 158, 144,.55)); color: var(--ink); }
 .theme-choice.active {
     color: var(--ink);
     border-color: var(--accent);
@@ -4679,7 +4678,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     width: 42px;
     height: 34px;
     display: block;
-    border-radius: 5px;
+    border-radius: 4px;
     border: 1px solid var(--line);
     overflow: hidden;
 }
@@ -4690,7 +4689,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     top: 0;
     bottom: 0;
     width: 11px;
-    background: #161824;
+    background: #1F1D19;
 }
 .theme-swatch::after {
     content: "";
@@ -4699,8 +4698,8 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     right: 5px;
     top: 5px;
     height: 4px;
-    border-radius: 2px;
-    background: rgba(99, 102, 241, .75);
+    border-radius: 4px;
+    background: rgba(227, 154, 82, .75);
 }
 .theme-swatch i {
     position: absolute;
@@ -4708,7 +4707,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     right: 5px;
     top: 14px;
     height: 15px;
-    border-radius: 3px;
+    border-radius: 4px;
     background:
         linear-gradient(to right, var(--swatch-grid) 1px, transparent 1px),
         linear-gradient(to bottom, var(--swatch-grid) 1px, transparent 1px),
@@ -4718,17 +4717,17 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
 .theme-swatch-light {
     --swatch-canvas: #FFFFFF;
     --swatch-grid: rgba(74, 144, 217, .25);
-    background: #E8EBEF;
+    background: #F6F1E7;
 }
-.theme-swatch-light::before { background: #DDE2E7; border-right: 1px solid #AEB8C4; }
-.theme-swatch-light::after { background: #4351C7; }
+.theme-swatch-light::before { background: #EAE2D4; border-right: 1px solid #B5AD9F; }
+.theme-swatch-light::after { background: #B55A1B; }
 .theme-swatch-dark {
-    --swatch-canvas: #0E1116;
+    --swatch-canvas: #161512;
     --swatch-grid: rgba(255, 255, 255, .13);
-    background: #171A24;
+    background: #1F1D19;
 }
-.theme-swatch-dark::before { background: #161824; }
-.theme-swatch-dark::after { background: #818CF8; }
+.theme-swatch-dark::before { background: #1F1D19; }
+.theme-swatch-dark::after { background: #E9A868; }
 
 /* ==========================================================================
    ПОВЕРХНЯ ПОЛЮТНА: звичайний фон, свій колір, текстури
@@ -4755,11 +4754,11 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     color: var(--dim);
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 8px;
     cursor: pointer;
     transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease;
 }
-.surface-plain:hover { border-color: var(--line-strong, rgba(148,163,184,.55)); color: var(--ink); }
+.surface-plain:hover { border-color: var(--line-strong, rgba(167, 158, 144,.55)); color: var(--ink); }
 .surface-plain.active {
     color: var(--ink);
     border-color: var(--accent);
@@ -4771,7 +4770,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     flex: 0 0 40px;
     width: 40px;
     height: 30px;
-    border-radius: 5px;
+    border-radius: 4px;
     border: 1px solid var(--line);
     background:
         linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
@@ -4799,7 +4798,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     cursor: pointer;
     transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
 }
-.surface-swatch:hover { border-color: var(--line-strong, rgba(148,163,184,.55)); transform: translateY(-1px); }
+.surface-swatch:hover { border-color: var(--line-strong, rgba(167, 158, 144,.55)); transform: translateY(-1px); }
 .surface-swatch.active {
     border-color: var(--accent);
     box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
@@ -4820,11 +4819,11 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     color: var(--dim);
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 9px;
+    border-radius: 8px;
     cursor: pointer;
     transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease;
 }
-.surface-tile:hover { border-color: var(--line-strong, rgba(148,163,184,.55)); color: var(--ink); }
+.surface-tile:hover { border-color: var(--line-strong, rgba(167, 158, 144,.55)); color: var(--ink); }
 .surface-tile.active {
     color: var(--ink);
     border-color: var(--accent);
@@ -4835,7 +4834,7 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     width: 100%;
     height: 52px;
     display: block;
-    border-radius: 5px;
+    border-radius: 4px;
     border: 1px solid var(--line);
     background: var(--panel-raised);
 }
@@ -4859,9 +4858,9 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     align-items: center;
     gap: 12px;
     padding: 7px 18px;
-    background: rgba(239, 68, 68, 0.12);
-    border-bottom: 1px solid rgba(239, 68, 68, 0.38);
-    color: #FCA5A5;
+    background: rgba(217, 105, 92, 0.12);
+    border-bottom: 1px solid rgba(217, 105, 92, 0.38);
+    color: #E8A39A;
     font-size: 12.5px;
     line-height: 1.35;
 }
@@ -4873,8 +4872,8 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
     display: grid;
     place-items: center;
     border-radius: 50%;
-    background: rgba(239, 68, 68, 0.2);
-    color: #EF4444;
+    background: rgba(217, 105, 92, 0.2);
+    color: #D9695C;
     font-size: 11px;
     font-weight: 800;
 }
@@ -4915,64 +4914,67 @@ html[data-theme="light"] .theme-icon-moon { display: block; }
    ========================================================================== */
 :root[data-theme="light"] {
     color-scheme: light;
-    --ink: #182132;
-    --muted: #334155;
-    --dim: #506176; /* Достаточный контраст для мелких подписей и шевронов. */
+    --ink: #1D1B18;
+    --muted: #3D382F;
+    --dim: #6B6458; /* Достаточный контраст для мелких подписей и шевронов. */
     /* --canvas, --document-* и --grid-* задаёт тема полотна доски, а не тема
        интерфейса: полотно и панели настраиваются независимо.
        Цвета графиков не зависят от темы интерфейса вовсе: их задаёт
        board-surface.js по фону самого графика. */
     /* Мягкие серо-бежевые поверхности: без чистого белого и резких ступеней. */
-    --panel: #E8EBEF;
-    --panel-raised: #F2F2EF;
-    --panel-hover: #DDE2E7;
-    --line: #C8CFD7;
-    --line-strong: #A8B3C0;
-    --accent: #4351C7;
-    --accent-hover: #3745B3;
-    --accent-soft: rgba(67, 81, 199, 0.12);
-    --mint: #087A54;
-    --danger: #C02626;
-    --danger-soft: rgba(192, 38, 38, 0.11);
-    --shadow-strong: rgba(15, 23, 42, 0.16);
-    --shadow-soft: rgba(15, 23, 42, 0.08);
-    --ui-border-soft: rgba(15, 23, 42, 0.14);
-    --ui-hover-soft: rgba(15, 23, 42, 0.06);
+    --panel: #F6F1E7;
+    --panel-raised: #FFFDF8;
+    --panel-hover: #EAE2D4;
+    --line: #DCD3C4;
+    --line-strong: #C4B8A5;
+    --accent: #B55A1B;
+    --accent-hover: #954612;
+    --accent-soft: #F4E3D2;
+    --accent-ring: color-mix(in srgb, var(--accent) 26%, transparent);
+    --on-accent: #FFFDF8;
+    --focus: #2C4A6B;
+    --mint: #2F6B4F;
+    --danger: #B23A2E;
+    --danger-soft: rgba(178, 58, 46, 0.12);
+    --shadow-strong: rgba(29, 27, 24, 0.16);
+    --shadow-soft: rgba(29, 27, 24, 0.08);
+    --ui-border-soft: rgba(29, 27, 24, 0.14);
+    --ui-hover-soft: rgba(29, 27, 24, 0.06);
 }
 
 /* Баннер черновика в светлой теме: тёмный янтарный текст вместо светло-жёлтого. */
 html[data-theme="light"] .draft-banner {
-    background: rgba(217, 119, 6, 0.10);
-    border-bottom-color: rgba(217, 119, 6, 0.30);
-    color: #7C4A03;
+    background: rgba(201, 138, 58, 0.10);
+    border-bottom-color: rgba(201, 138, 58, 0.30);
+    color: #8A5A12;
 }
 html[data-theme="light"] .draft-banner-icon {
-    background: rgba(217, 119, 6, 0.16);
-    color: #B45309;
+    background: rgba(201, 138, 58, 0.16);
+    color: #B55A1B;
 }
 html[data-theme="light"] .draft-banner-save {
-    border-color: rgba(180, 83, 9, 0.45);
-    background: rgba(217, 119, 6, 0.12);
-    color: #7C4A03;
+    border-color: rgba(181, 90, 27, 0.45);
+    background: rgba(201, 138, 58, 0.12);
+    color: #8A5A12;
 }
 html[data-theme="light"] .draft-banner-save:hover,
 html[data-theme="light"] .draft-banner-save:focus-visible {
-    background: rgba(217, 119, 6, 0.20);
-    border-color: rgba(180, 83, 9, 0.7);
+    background: rgba(201, 138, 58, 0.20);
+    border-color: rgba(181, 90, 27, 0.7);
 }
-html[data-theme="light"] .draft-banner-save:focus-visible { outline-color: #B45309; }
+html[data-theme="light"] .draft-banner-save:focus-visible { outline-color: #B55A1B; }
 
 /* Индикатор сохранения: янтарный текст на белом фоне требует более тёмного тона. */
 html[data-theme="light"] .save-state[data-state="dirty"],
 html[data-theme="light"] .save-state[data-state="draft"],
-html[data-theme="light"] .save-state[data-state="fallback"] { color: #92400E; }
+html[data-theme="light"] .save-state[data-state="fallback"] { color: #7A3410; }
 html[data-theme="light"] .save-state[data-state="dirty"] .save-state-dot,
 html[data-theme="light"] .save-state[data-state="draft"] .save-state-dot,
 html[data-theme="light"] .save-state[data-state="fallback"] .save-state-dot { box-shadow: none; }
 html[data-theme="light"] .quiet-button.is-danger { color: var(--danger); }
 html[data-theme="light"] .quiet-button.is-danger:hover {
     background: var(--danger-soft);
-    border-color: rgba(220, 38, 38, 0.4);
+    border-color: rgba(178, 58, 46, 0.4);
 }
 
 /* Основной текст и иконки */
@@ -5033,24 +5035,24 @@ html[data-theme="light"] .export-choice,
 html[data-theme="light"] .thickness-option span { color: var(--dim); }
 /* Стан вивантаження у світлій темі: зелений/жовтий/червоний, як у темній.
    Селектор із data-state специфічніший за загальне правило вище. */
-html[data-theme="light"] .backup-status[data-state="active"] { color: #087A54; }
+html[data-theme="light"] .backup-status[data-state="active"] { color: #2F6B4F; }
 html[data-theme="light"] .backup-status[data-state="busy"],
-html[data-theme="light"] .backup-status[data-state="needs-permission"] { color: #92400E; }
+html[data-theme="light"] .backup-status[data-state="needs-permission"] { color: #7A3410; }
 html[data-theme="light"] .backup-status[data-state="error"],
-html[data-theme="light"] .backup-status[data-state="unsupported"] { color: #C02626; }
+html[data-theme="light"] .backup-status[data-state="unsupported"] { color: #B23A2E; }
 html[data-theme="light"] .backup-status[data-state="active"]:hover,
-html[data-theme="light"] .backup-status[data-state="active"]:focus-visible { color: #066B49; }
+html[data-theme="light"] .backup-status[data-state="active"]:focus-visible { color: #285C43; }
 html[data-theme="light"] .zoom-controls output { color: var(--accent); }
-html[data-theme="light"] .toolbar-color-switcher .toolbar-color-swatch { border-color: rgba(15, 23, 42, 0.55); }
+html[data-theme="light"] .toolbar-color-switcher .toolbar-color-swatch { border-color: rgba(29, 27, 24, 0.55); }
 /* Стрелка обмена цветов: в светлой теме тёмная и с лёгкой подложкой,
    иначе белый контур теряется на серо-голубой панели. */
 html[data-theme="light"] .toolbar-color-swap {
     color: #3F4E63;
-    background: rgba(15, 23, 42, 0.055);
+    background: rgba(29, 27, 24, 0.055);
 }
 html[data-theme="light"] .toolbar-color-swap:hover {
     color: var(--ink);
-    background: rgba(15, 23, 42, 0.11);
+    background: rgba(29, 27, 24, 0.11);
 }
 html[data-theme="light"] .toolbar-color-swap svg { stroke: currentColor; }
 html[data-theme="light"] .select-mode-btn { color: var(--dim); }
@@ -5059,9 +5061,9 @@ html[data-theme="light"] .math-formula-editor { color: var(--ink); }
 html[data-theme="light"] .math-formula-editor sup {
     color: var(--ink);
     background: var(--accent-soft);
-    border-color: rgba(67, 81, 199, 0.45);
+    border-color: rgba(181, 90, 27, 0.45);
 }
-html[data-theme="light"] .math-formula-editor sup:focus { background: rgba(67, 81, 199, 0.2); border-color: var(--accent); }
+html[data-theme="light"] .math-formula-editor sup:focus { background: rgba(181, 90, 27, 0.2); border-color: var(--accent); }
 html[data-theme="light"] .emoji-popover { box-shadow: 0 18px 44px var(--shadow-strong); }
 html[data-theme="light"] .page-menu,
 html[data-theme="light"] .page-region-instructions,
@@ -5069,8 +5071,8 @@ html[data-theme="light"] .page-region-actions { box-shadow: 0 18px 44px var(--sh
 html[data-theme="light"] .emoji-popover-close { color: var(--dim); }
 html[data-theme="light"] .emoji-popover-close:hover { color: var(--ink); background: var(--panel-hover); }
 html[data-theme="light"] .emoji-choice:hover { background: var(--panel-hover); border-color: var(--line-strong); }
-html[data-theme="light"] .emoji-catalog-scrollbar { background: rgba(91, 107, 128, 0.16); }
-html[data-theme="light"] .emoji-catalog-thumb { background: #7A8AA0; opacity: 0.8; }
+html[data-theme="light"] .emoji-catalog-scrollbar { background: rgba(167, 158, 144, 0.16); }
+html[data-theme="light"] .emoji-catalog-thumb { background: #8E8272; opacity: 0.8; }
 html[data-theme="light"] .color-dropdown-trigger,
 html[data-theme="light"] .color-picker-btn,
 html[data-theme="light"] .palette-swatch,
@@ -5093,7 +5095,7 @@ html[data-theme="light"] .context-submenu {
 }
 html[data-theme="light"] .object-context-menu .context-menu-icon { color: var(--muted); }
 html[data-theme="light"] .object-context-menu button:disabled,
-html[data-theme="light"] .object-context-menu button:disabled .context-menu-icon { color: #9AA5B6; }
+html[data-theme="light"] .object-context-menu button:disabled .context-menu-icon { color: #ABA193; }
 
 /* Всплывающие панели и меню */
 html[data-theme="light"] .line-style-popover,
@@ -5117,29 +5119,29 @@ html[data-theme="light"] .custom-slider-thumb { background: var(--panel-raised);
 html[data-theme="light"] .transparent-swatch {
     background-color: #ffffff !important;
     background-image:
-        linear-gradient(45deg, #E2E8F0 25%, transparent 25%),
-        linear-gradient(-45deg, #E2E8F0 25%, transparent 25%),
-        linear-gradient(45deg, transparent 75%, #E2E8F0 75%),
-        linear-gradient(-45deg, transparent 75%, #E2E8F0 75%) !important;
+        linear-gradient(45deg, #F4EFE6 25%, transparent 25%),
+        linear-gradient(-45deg, #F4EFE6 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #F4EFE6 75%),
+        linear-gradient(-45deg, transparent 75%, #F4EFE6 75%) !important;
 }
 html[data-theme="light"] .palette-tab-btn.active,
-html[data-theme="light"] .shape-tab.active { color: #FFFFFF; }
+html[data-theme="light"] .shape-tab.active { color: var(--on-accent); }
 html[data-theme="light"] .brush-choice.active,
 html[data-theme="light"] .flyout-choice.active { color: var(--ink); }
-/* Светлая панель: базовый цвет вариантов задан для тёмной темы (#E2E8F0),
+/* Светлая панель: базовый цвет вариантов задан для тёмной темы (#F4EFE6),
    поэтому невыбранные пункты выцветали почти до фона. */
 html[data-theme="light"] .brush-choice,
 html[data-theme="light"] .flyout-choice { color: var(--ink); }
 /* Меню группы линий: бейджи клавиш и активный пункт не должны сливаться с панелью. */
 html[data-theme="light"] .flyout-title { color: var(--muted); }
 html[data-theme="light"] .line-choice-key {
-    background: rgba(15, 23, 42, 0.06);
+    background: rgba(29, 27, 24, 0.06);
     border-color: var(--line-strong);
     color: var(--muted);
 }
 html[data-theme="light"] .line-choice.active {
-    background: rgba(67, 81, 199, 0.16);
-    box-shadow: inset 0 0 0 1px rgba(67, 81, 199, 0.35);
+    background: rgba(181, 90, 27, 0.16);
+    box-shadow: inset 0 0 0 1px rgba(181, 90, 27, 0.35);
 }
 html[data-theme="light"] .line-choice.active .line-choice-key {
     background: var(--accent);
@@ -5158,21 +5160,21 @@ html[data-theme="light"] .emoji-category-header {
 html[data-theme="light"] .shape-catalog button,
 html[data-theme="light"] .shape-item,
 html[data-theme="light"] .shape-choice {
-    background: #FAFAF7 !important;
-    border-color: #AEB9C7 !important;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    background: #FFFDF8 !important;
+    border-color: #C4B8A5 !important;
+    box-shadow: 0 1px 2px rgba(29, 27, 24, 0.06);
 }
 html[data-theme="light"] .shape-catalog button:hover,
 html[data-theme="light"] .shape-item:hover {
     background: #FFFFFF !important;
     border-color: var(--accent) !important;
-    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+    box-shadow: 0 4px 12px rgba(29, 27, 24, 0.14);
 }
 html[data-theme="light"] .shape-catalog button.active,
 html[data-theme="light"] .shape-item.active {
-    background: rgba(67, 81, 199, 0.14) !important;
+    background: rgba(181, 90, 27, 0.14) !important;
     border-color: var(--accent) !important;
-    box-shadow: 0 0 0 1px rgba(67, 81, 199, 0.25);
+    box-shadow: 0 0 0 1px rgba(181, 90, 27, 0.25);
 }
 html[data-theme="light"] .shape-catalog svg,
 html[data-theme="light"] .shape-catalog svg path,
@@ -5180,12 +5182,12 @@ html[data-theme="light"] .shape-catalog svg circle,
 html[data-theme="light"] .shape-catalog svg ellipse,
 html[data-theme="light"] .shape-catalog svg rect,
 html[data-theme="light"] .shape-catalog svg polygon { stroke: var(--ink) !important; }
-html[data-theme="light"] .shape-catalog svg .hidden-edge { stroke: rgba(15, 23, 42, 0.58) !important; }
+html[data-theme="light"] .shape-catalog svg .hidden-edge { stroke: rgba(29, 27, 24, 0.58) !important; }
 html[data-theme="light"] .tool-flyout { box-shadow: 8px 8px 26px var(--shadow-soft); }
 
 /* Модальные окна и экспорт */
 html[data-theme="light"] .modal-dialog { box-shadow: 0 24px 70px var(--shadow-strong); }
-html[data-theme="light"] .modal-dialog::backdrop { background: rgba(20, 30, 48, 0.35); }
+html[data-theme="light"] .modal-dialog::backdrop { background: rgba(24, 22, 18, 0.35); }
 html[data-theme="light"] .modal-field input,
 html[data-theme="light"] .video-field input { background: var(--panel); border-color: var(--line); }
 html[data-theme="light"] .video-drop { color: var(--muted); background: var(--panel); }
@@ -5209,8 +5211,8 @@ html[data-theme="light"] .export-page-item { color: var(--muted); background: va
 html[data-theme="light"] .export-page-item:has(input:checked) { color: var(--ink); background: var(--accent-soft); border-color: var(--accent); }
 html[data-theme="light"] .export-page-copy small { color: var(--dim); }
 html[data-theme="light"] .export-dialog-actions .quiet-button { color: var(--ink); }
-html[data-theme="light"] .math-toolbar button { color: var(--ink); background: rgba(15, 23, 42, .035); border-color: rgba(15, 23, 42, .1); }
-html[data-theme="light"] .math-toolbar button:hover { color: var(--ink); background: var(--accent-soft); border-color: rgba(67, 81, 199, .45); }
+html[data-theme="light"] .math-toolbar button { color: var(--ink); background: rgba(29, 27, 24, .035); border-color: rgba(29, 27, 24, .1); }
+html[data-theme="light"] .math-toolbar button:hover { color: var(--ink); background: var(--accent-soft); border-color: rgba(181, 90, 27, .45); }
 /* Редактор формул остаётся светлым, но без чистого белого прямоугольника. */
 html[data-theme="light"] .function-panel { background: var(--panel-raised); border-color: var(--line); }
 html[data-theme="light"] .function-row { background: var(--panel); border-color: var(--line); }
@@ -5271,17 +5273,16 @@ body.presentation-mode .canvas-controls:focus-within { opacity: 1; }
     border: 1px solid rgba(255, 255, 255, 0.18);
     border-radius: 8px;
     color: #FFFFFF;
-    background: rgba(22, 24, 36, 0.86);
+    background: rgba(31, 29, 25, 0.86);
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     opacity: .6;
-    backdrop-filter: blur(10px);
     transition: opacity .18s ease, background .18s ease;
 }
 body.presentation-mode .presentation-exit { display: inline-flex; }
 .presentation-exit:hover,
-.presentation-exit:focus-visible { opacity: 1; background: rgba(22, 24, 36, 0.98); }
+.presentation-exit:focus-visible { opacity: 1; background: rgba(31, 29, 25, 0.98); }
 
 /* Подсказка при входе исчезает сама и не перекрывает доску. */
 .presentation-toast {
@@ -5292,13 +5293,12 @@ body.presentation-mode .presentation-exit { display: inline-flex; }
     transform: translateX(-50%);
     padding: 9px 18px;
     border: 1px solid var(--line);
-    border-radius: 22px;
+    border-radius: 8px;
     color: #FFFFFF;
-    background: rgba(22, 24, 36, 0.92);
+    background: var(--panel-raised);
     font-size: 12px;
     font-weight: 500;
     pointer-events: none;
-    backdrop-filter: blur(10px);
 }
 
 /* На тёмном полотне подсказка остаётся светлой, но использует мягкую
@@ -5322,23 +5322,23 @@ html[data-theme="light"] .presentation-toast {
 :root {
     --scrollbar-size: 10px;
     --scrollbar-inset: 2px;
-    --scrollbar-track: rgba(148, 163, 184, 0.07);
-    --scrollbar-thumb-from: #4B5378;
-    --scrollbar-thumb-to: #626CA6;
-    --scrollbar-thumb-hover-from: #6E79C4;
-    --scrollbar-thumb-hover-to: #93A0F2;
-    --scrollbar-thumb-active: #A5B4FC;
-    --scrollbar-thumb-glow: rgba(99, 102, 241, 0.45);
+    --scrollbar-track: rgba(167, 158, 144, 0.07);
+    --scrollbar-thumb-from: #6B5A48;
+    --scrollbar-thumb-to: #8A7458;
+    --scrollbar-thumb-hover-from: #A58661;
+    --scrollbar-thumb-hover-to: #C79A66;
+    --scrollbar-thumb-active: #F0B87F;
+    --scrollbar-thumb-glow: transparent;
 }
 
 :root[data-theme="light"] {
-    --scrollbar-track: rgba(15, 23, 42, 0.055);
-    --scrollbar-thumb-from: #B3BDCA;
-    --scrollbar-thumb-to: #98A6B7;
-    --scrollbar-thumb-hover-from: #8999AE;
-    --scrollbar-thumb-hover-to: #6F8299;
-    --scrollbar-thumb-active: #4351C7;
-    --scrollbar-thumb-glow: rgba(67, 81, 199, 0.3);
+    --scrollbar-track: rgba(29, 27, 24, 0.055);
+    --scrollbar-thumb-from: #C4B8A5;
+    --scrollbar-thumb-to: #B5A895;
+    --scrollbar-thumb-hover-from: #A0937E;
+    --scrollbar-thumb-hover-to: #8A7E6B;
+    --scrollbar-thumb-active: #B55A1B;
+    --scrollbar-thumb-glow: transparent;
 }
 
 /* Chromium (браузер и Electron) — основной путь: рисуем полосу сами. */
@@ -5363,12 +5363,10 @@ html[data-theme="light"] .presentation-toast {
 
 ::-webkit-scrollbar-thumb:hover {
     background: linear-gradient(180deg, var(--scrollbar-thumb-hover-from), var(--scrollbar-thumb-hover-to)) padding-box;
-    box-shadow: 0 0 8px var(--scrollbar-thumb-glow);
 }
 
 ::-webkit-scrollbar-thumb:active {
     background: var(--scrollbar-thumb-active) padding-box;
-    box-shadow: 0 0 10px var(--scrollbar-thumb-glow);
 }
 
 /* Кнопки-стрелки не нужны: без них полоса выглядит как часть интерфейса. */
@@ -5388,3 +5386,35 @@ html[data-theme="light"] .presentation-toast {
         scrollbar-color: var(--scrollbar-thumb-to) var(--scrollbar-track);
     }
 }
+
+/* ==========================================================================
+   ИКОНКИ ИНТЕРФЕЙСА (единый штриховой набор .ui-icon)
+   ========================================================================== */
+.back-to-manager .ui-icon { width: 14px; height: 14px; }
+.connector-cap-icon { display: inline-flex; align-items: center; justify-content: center; }
+.connector-cap-icon .ui-icon { width: 14px; height: 14px; }
+.connector-cap-trigger .ui-icon { width: 15px; height: 15px; }
+.connector-route-btn .ui-icon { width: 16px; height: 16px; }
+.video-drop-icon .ui-icon { width: 20px; height: 20px; }
+.palette-action-btn .ui-icon { width: 15px; height: 15px; }
+.swatch-check { display: inline-flex; align-items: center; justify-content: center; }
+.swatch-check .ui-icon { width: 13px; height: 13px; stroke-width: 2.4; }
+.swatch-star .ui-icon { width: 9px; height: 9px; }
+.fav-delete-badge .ui-icon { width: 8px; height: 8px; stroke-width: 2.6; }
+.close-btn .ui-icon { width: 15px; height: 15px; }
+.page-menu-delete .ui-icon { width: 14px; height: 14px; }
+.page-menu-add { display: inline-flex; align-items: center; gap: 6px; }
+.page-menu-add .ui-icon { width: 14px; height: 14px; }
+.inline-video-close .ui-icon,
+.inline-video-external .ui-icon { width: 16px; height: 16px; }
+.video-play-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.video-play-button .ui-icon { width: 16px; height: 16px; }
+.board-mode-icon .ui-icon { width: 16px; height: 16px; }
+.export-dialog-actions button { display: inline-flex; align-items: center; gap: 7px; }
+.export-dialog-actions .ui-icon { width: 15px; height: 15px; }
+.layers-add-plus { display: inline-flex; align-items: center; justify-content: center; }
+.layers-add-plus .ui-icon { width: 14px; height: 14px; }
+.shortcut-dialog-close { display: grid; place-items: center; }
+.shortcut-dialog-close .ui-icon { width: 16px; height: 16px; }
+.emoji-popover-close { display: grid; place-items: center; }
+.emoji-popover-close .ui-icon { width: 15px; height: 15px; }

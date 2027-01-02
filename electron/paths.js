@@ -1,8 +1,8 @@
 'use strict';
 
-// Kallisto — структура и пути профиля (Этап 2.3).
+// Mirvella — структура и пути профиля (Этап 2.3).
 //
-// Профиль живёт в %APPDATA%\Kallisto (userData). Раскладка на диске:
+// Профиль живёт в %APPDATA%\Mirvella (userData). Раскладка на диске:
 //   settings.json — язык, тема, масштаб, пути, геометрия (Этап 2.1, модуль settings.js)
 //   profile/      — промежуточное состояние профиля (Этапы 3–5)
 //   backups/      — снимки досок (Этап 4)
@@ -58,6 +58,54 @@ function log(userDataDir, line) {
     }
 }
 
+/**
+ * Переносит профиль из %APPDATA%\Kallisto (1.2.5 и раньше) в %APPDATA%\Mirvella.
+ * Если нового каталога ещё нет — переименовывает старый (с копированием как
+ * запасным путём). Если оба существуют — докладывает недостающие файлы и
+ * объединяет settings.json, не перетирая новые значения. Ошибки глотаем:
+ * миграция не должна мешать запуску.
+ */
+function migrateLegacyProfile(legacyDir, targetDir) {
+    try {
+        if (!legacyDir || !targetDir) return false;
+        if (path.resolve(legacyDir) === path.resolve(targetDir)) return false;
+        if (!fs.existsSync(legacyDir)) return false;
+        if (!fs.existsSync(targetDir)) {
+            fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+            try {
+                fs.renameSync(legacyDir, targetDir);
+            } catch (error) {
+                fs.cpSync(legacyDir, targetDir, { recursive: true });
+            }
+            return true;
+        }
+        const mergeDir = (from, to) => {
+            fs.mkdirSync(to, { recursive: true });
+            for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+                const src = path.join(from, entry.name);
+                const dst = path.join(to, entry.name);
+                if (entry.isDirectory()) {
+                    mergeDir(src, dst);
+                } else if (!fs.existsSync(dst)) {
+                    fs.copyFileSync(src, dst);
+                } else if (entry.name === 'settings.json') {
+                    try {
+                        const oldSettings = JSON.parse(fs.readFileSync(src, 'utf8'));
+                        const newSettings = JSON.parse(fs.readFileSync(dst, 'utf8'));
+                        fs.writeFileSync(dst, JSON.stringify(Object.assign({}, oldSettings, newSettings), null, 2), 'utf8');
+                    } catch (error) {
+                        /* битый settings.json не трогаем */
+                    }
+                }
+            }
+        };
+        mergeDir(legacyDir, targetDir);
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
+
 module.exports = {
     PROFILE_DIR,
     BACKUPS_DIR,
@@ -67,5 +115,6 @@ module.exports = {
     profileDir,
     backupsDir,
     logsDir,
-    log
+    log,
+    migrateLegacyProfile
 };

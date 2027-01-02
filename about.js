@@ -6,7 +6,7 @@
  * «Обновления» с автоматической проверкой.
  *
  * Обновления работают в двух режимах:
- *   - Electron (KallistoHost.updates): проверка, загрузка и запуск установщика
+ *   - Electron (MirvellaHost.updates): проверка, загрузка и запуск установщика
  *     идут через IPC; сюда добавлено описание релиза GitHub и переключатель
  *     «Автообновление при входе» (settings.json, поле autoUpdate);
  *   - браузер (локальный сервер 127.0.0.1:47832): версия читается из
@@ -28,45 +28,28 @@
 
     const FEATURES = [
         {
-            icon: 'pen',
             title: 'Живое письмо',
             text: 'Плавные штрихи мышью, стилусом и пальцем: перо, маркер, ластик и лазерный указатель.'
         },
         {
-            icon: 'pages',
             title: 'Страницы и форматы',
             text: 'Бесконечное полотно или документ A5/A4/A3. Страницы листаются как в тетради.'
         },
         {
-            icon: 'pdf',
-            title: 'Картинки',
-            text: 'Добавляйте PNG, JPG и другие изображения, вставляйте их из буфера и пишите поверх.'
+            title: 'Картинки и видео',
+            text: 'PNG и JPG из буфера, ролики YouTube прямо на доске.'
         },
         {
-            icon: 'video',
-            title: 'Видео и ссылки',
-            text: 'Встраивайте ролики YouTube — они играют прямо на доске.'
-        },
-        {
-            icon: 'formula',
             title: 'Формулы и графики',
             text: 'LaTeX-формулы, единичная окружность и графики функций в один клик.'
         },
         {
-            icon: 'presentation',
             title: 'Экспорт в PDF',
-            text: 'Сохраняйте доску, выделение или страницы в PDF и PNG, печатайте на принтере.'
+            text: 'Доска, выделение или страницы в PDF и PNG, печать на принтере.'
         }
     ];
 
     const ICONS = {
-        pen: '<path d="m14 4 6 6-9 9-6 1 1-6Z"/><path d="m12 6 6 6"/>',
-        pages: '<path d="M8 3h8l4 4v14H8z"/><path d="M16 3v4h4"/><path d="M4 7v14h3"/>',
-        pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 13h6"/><path d="M9 17h4"/>',
-        video: '<rect x="3" y="6" width="18" height="12" rx="3"/><path d="m10 9 5 3-5 3z"/>',
-        formula: '<path d="M18 5H7l6 7-6 7h11"/>',
-        presentation: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4"/><path d="M8 20h8"/>',
-        free: '<path d="M6.5 12c0-2 1.6-3.5 3.5-3.5 3 0 4 7 7 7 1.9 0 3.5-1.5 3.5-3.5S18.9 8.5 17 8.5c-3 0-4 7-7 7C8.1 15.5 6.5 14 6.5 12Z"/>',
         warning: '<path d="M12 4 3 20h18Z"/><path d="M12 10v4"/><path d="M12 17v.01"/>',
         arrow: '<path d="M7 17 17 7"/><path d="M9 7h8v8"/>',
         guide: '<path d="M4 6a3 3 0 0 1 3-3h12v15H7a3 3 0 0 0-3 3z"/><path d="M4 18a3 3 0 0 1 3-3h12"/><path d="M8 7h7M8 10h5"/>'
@@ -78,7 +61,7 @@
     }
 
     function host() {
-        return window.KallistoHost;
+        return window.MirvellaHost;
     }
 
     function appVersion() {
@@ -90,60 +73,11 @@
         return window.WBUpdateCore || null;
     }
 
-    // ==================== Рукописный шрифт витрины ====================
-
-    // Семейство «Propysy» содержит запасной источник Marck Script (см. app.css
-    // и manager.css): на ПК, где Propysy не установлен, витрина рисуется
-    // глифами Marck Script, но вёрстка заголовка и монограммы настроена под
-    // метрики Propysy — надпись получается мелкой, а знак съезжает в плашке.
-    // Чтобы диалог оставался красивым в обоих сценариях, сравниваем ширину
-    // одной и той же надписи в семействах «Propysy» и «Marck Script»: равные
-    // ширины означают, что Propysy отработал как запасной шрифт. Результат —
-    // класс brand-font-fallback на <html>; базовая вёрстка настроена под
-    // Propysy, а html.brand-font-fallback перестраивает элементы под
-    // запасной шрифт (см. chrome.css).
-    let brandFontMeasured = false;
-
-    function textWidth(family, text) {
-        const ctx = document.createElement('canvas').getContext('2d');
-        ctx.font = '72px ' + family;
-        return ctx.measureText(text).width;
-    }
-
-    function applyBrandFontClass() {
-        let fallback = true;
-        try {
-            const text = 'Kallisto Kk 0123';
-            const propysy = textWidth('Propysy', text);
-            const marck = textWidth('"Marck Script"', text);
-            // Разные ширины — значит, «Propysy» нарисован настоящим шрифтом,
-            // а не подменён запасным Marck Script из того же семейства.
-            fallback = Math.abs(propysy - marck) <= 0.5;
-        } catch (error) {
-            // Без canvas остаемся у базовой вёрстки — как до этой проверки.
-        }
-        document.documentElement.classList.toggle('brand-font-fallback', fallback);
-    }
-
-    function refreshBrandFontClass() {
-        if (brandFontMeasured) return;
-        brandFontMeasured = true;
-        // Замер только после загрузки обоих семейств: до загрузки canvas
-        // вернул бы ширины системного шрифта и класс встал бы неверно.
-        const ready = (document.fonts && typeof document.fonts.load === 'function')
-            ? Promise.all([
-                document.fonts.load('72px Propysy'),
-                document.fonts.load('72px "Marck Script"')
-            ])
-            : Promise.resolve();
-        ready.then(applyBrandFontClass, applyBrandFontClass);
-    }
-
     // ==================== Автообновление ====================
 
     // Страница релизов на всякий случай: если хост не отдал releasesUrl.
-    const FALLBACK_RELEASES_URL = 'https://github.com/DamaskkCode/kallisto/releases';
-    const LATEST_RELEASE_API = 'https://api.github.com/repos/DamaskkCode/kallisto/releases/latest';
+    const FALLBACK_RELEASES_URL = 'https://github.com/DamaskkCode/mirvella/releases';
+    const LATEST_RELEASE_API = 'https://api.github.com/repos/DamaskkCode/mirvella/releases/latest';
 
     // Ключи браузерного режима (Electron хранит настройку в settings.json).
     const AUTO_UPDATE_KEY = 'whiteboard-auto-update';
@@ -233,7 +167,7 @@
 
     // ==================== Бэкенды: Electron и браузер ====================
 
-    // KallistoHost.updates есть только в desktop-режиме (sandbox-preload).
+    // MirvellaHost.updates есть только в desktop-режиме (sandbox-preload).
     function desktopUpdateApi() {
         const api = host();
         if (!api || !api.isDesktop || !api.updates) return null;
@@ -771,7 +705,7 @@
         } else if (phase === 'installing') {
             text = msg('Установка обновления…');
         } else if (phase === 'restarting') {
-            text = msg('Перезапуск Kallisto…');
+            text = msg('Перезапуск Mirvella…');
         } else if (phase === 'done') {
             text = msg('Обновление установлено. Открываю новую версию…');
         }
@@ -827,7 +761,7 @@
             if (button) button.disabled = true;
             if (message) {
                 message.hidden = false;
-                message.textContent = msg('Обновления доступны в настольной версии Kallisto.');
+                message.textContent = msg('Обновления доступны в настольной версии Mirvella.');
             }
             return;
         }
@@ -865,7 +799,7 @@
                 if (button) button.disabled = true;
                 if (message) {
                     message.hidden = false;
-                    message.textContent = msg('Автоматическая установка доступна в установленной версии Kallisto. Скачайте установщик со страницы релизов.');
+                    message.textContent = msg('Автоматическая установка доступна в установленной версии Mirvella. Скачайте установщик со страницы релизов.');
                 }
             } else if (s.errorCode) {
                 if (message) {
@@ -917,7 +851,7 @@
         if (s.phase === 'restarting' || s.phase === 'done') {
             if (button) button.disabled = true;
             const line = s.phase === 'restarting'
-                ? msg('Перезапуск Kallisto…')
+                ? msg('Перезапуск Mirvella…')
                 : msg('Обновление установлено. Открываю новую версию…');
             if (label) label.textContent = line;
             if (status) { status.hidden = false; status.textContent = line; }
@@ -1070,12 +1004,10 @@
     function entryMarkup() {
         return (
             '<div class="about-inner update-inner">' +
-                '<span class="about-glow about-glow--one" aria-hidden="true"></span>' +
-                '<span class="about-glow about-glow--two" aria-hidden="true"></span>' +
                 '<div class="update-content">' +
                     '<header class="update-head">' +
                         '<div class="update-head-copy">' +
-                            '<p class="about-kicker">Обновление Kallisto</p>' +
+                            '<p class="about-kicker">Обновление Mirvella</p>' +
                             '<h1 class="update-title" id="update-title"></h1>' +
                             '<p class="update-current" id="update-current"></p>' +
                             '<p class="update-release-name" id="update-release-name" hidden></p>' +
@@ -1155,7 +1087,7 @@
                     text = msg('Установщика для этой версии нет. Откройте страницу релизов.');
                     disabled = true;
                 } else if (!s.installed) {
-                    text = msg('Автоматическая установка доступна в установленной версии Kallisto. Скачайте установщик со страницы релизов.');
+                    text = msg('Автоматическая установка доступна в установленной версии Mirvella. Скачайте установщик со страницы релизов.');
                     disabled = true;
                 } else if (s.errorCode) {
                     text = errorMessage(s.errorCode, s.errorStatus);
@@ -1310,12 +1242,9 @@
 
     function featureMarkup(feature) {
         return (
-            '<li class="about-feature">' +
-                '<span class="about-feature-icon">' + icon(feature.icon) + '</span>' +
-                '<span class="about-feature-copy">' +
-                    '<strong>' + feature.title + '</strong>' +
-                    '<span>' + feature.text + '</span>' +
-                '</span>' +
+            '<li class="about-fact">' +
+                '<strong>' + feature.title + '</strong>' +
+                '<span>' + feature.text + '</span>' +
             '</li>'
         );
     }
@@ -1323,103 +1252,63 @@
     function markup() {
         return (
             '<div class="about-inner">' +
-                '<span class="about-glow about-glow--one" aria-hidden="true"></span>' +
-                '<span class="about-glow about-glow--two" aria-hidden="true"></span>' +
+                '<header class="about-head">' +
+                    '<svg class="about-mark" viewBox="0 0 500 314" aria-hidden="true" focusable="false">' +
+                        '<path fill="currentColor" d="M83 0 L0 314 H18 L65 284 L122 66 L249 232 L378 66 L441 314 H500 L417 0 H353 L278 103 V140 L251 171 L222 140 V103 L147 0 Z"></path>' +
+                    '</svg>' +
+                    '<h1 class="about-title" id="about-title">Mirvella</h1>' +
+                    '<p class="about-tagline">Тетрадь, холст и доска в одном окне. Всё хранится на вашем компьютере.</p>' +
+                    '<p class="about-meta">' +
+                        '<span class="about-version-label">Версия</span>' +
+                        '<code class="about-version" id="about-version">0.0.0</code>' +
+                        '<span class="about-sep" aria-hidden="true">·</span>' +
+                        '<span>Бесплатно, без подписок и водяных знаков</span>' +
+                    '</p>' +
+                    '<button type="button" class="about-guide-button" data-about-help>' +
+                        icon('guide', 'about-button-icon') +
+                        '<span>Открыть руководство</span><kbd>F1</kbd>' +
+                    '</button>' +
+                '</header>' +
 
-                '<div class="about-bento">' +
-                    '<header class="about-hero about-tile about-hero--wide">' +
-                        '<div class="about-art-wrap" aria-hidden="true">' +
-                            '<span class="about-art-halo"></span>' +
-                            '<svg class="about-art" viewBox="0 0 128 104" focusable="false">' +
-                                '<defs>' +
-                                    '<linearGradient id="about-art-gradient" x1="8" y1="6" x2="120" y2="98" gradientUnits="userSpaceOnUse">' +
-                                        '<stop offset="0" stop-color="#a5b4fc"></stop>' +
-                                        '<stop offset=".48" stop-color="#38bdf8"></stop>' +
-                                        '<stop offset="1" stop-color="#c084fc"></stop>' +
-                                    '</linearGradient>' +
-                                '</defs>' +
-                                '<rect class="about-art-board" x="3" y="3" width="122" height="86" rx="14"></rect>' +
-                                '<path class="about-art-stroke about-art-stroke--1" d="M20 34c8-10 14 10 22 0s14 10 22 0 14 10 22 0 10 6 18 2"></path>' +
-                                '<path class="about-art-stroke about-art-stroke--2" d="M20 54h40"></path>' +
-                                '<path class="about-art-stroke about-art-stroke--3" d="M20 66h26"></path>' +
-                                '<circle class="about-art-dot" cx="96" cy="62" r="6"></circle>' +
-                                '<path class="about-art-pen" d="M86 16l20 20-8 8-20-20z"></path>' +
-                                '<path class="about-art-pen-tip" d="M78 44l-2 10 10-2"></path>' +
-                            '</svg>' +
-                            '<span class="about-art-stamp" aria-hidden="true">' +
-                                '<span class="about-art-stamp-k">K</span>' +
-                            '</span>' +
-                        '</div>' +
+                '<ul class="about-facts">' + FEATURES.map(featureMarkup).join('') + '</ul>' +
 
-                        '<div class="about-hero-text">' +
-                            '<p class="about-kicker">Интерактивная доска</p>' +
-                            '<h1 class="about-title" id="about-title">Kallisto</h1>' +
-                            '<p class="about-tagline">Рисуйте, добавляйте изображения и видео, работайте с формулами и графиками — всё в одном окне, даже без интернета.</p>' +
-                            '<div class="about-hero-actions">' +
-                                '<p class="about-version-badge">' +
-                                    '<span class="about-version-label">Версия</span>' +
-                                    '<code class="about-version" id="about-version">0.0.0</code>' +
-                                '</p>' +
-                                '<button type="button" class="about-guide-button" data-about-help>' +
-                                    icon('guide', 'about-button-icon') +
-                                    '<span>Открыть руководство</span><kbd>F1</kbd>' +
-                                '</button>' +
-                            '</div>' +
-                        '</div>' +
-                    '</header>' +
-
-                    '<ul class="about-features">' + FEATURES.map(featureMarkup).join('') + '</ul>' +
-
-                    '<div class="about-free about-tile">' +
-                        '<span class="about-free-icon">' + icon('free') + '</span>' +
-                        '<span class="about-free-copy">' +
-                            '<strong>Бесплатно. Без ограничений.</strong>' +
-                            '<span>Все функции открыты каждому учителю: без подписок, рекламы, водяных знаков и пробных периодов.</span>' +
+                '<section class="about-updates" aria-labelledby="about-updates-title">' +
+                    '<h2 id="about-updates-title">Обновления</h2>' +
+                    '<p class="about-updates-copy">Mirvella сама проверит GitHub, скачает новый установщик и обновится поверх старой версии. Доски и настройки сохранятся.</p>' +
+                    '<label class="about-auto-update" for="about-auto-update">' +
+                        '<span class="about-auto-update-copy">' +
+                            '<strong>Автообновление при входе</strong>' +
+                            '<span>При запуске сразу скачивать, устанавливать новую версию и перезапускать Mirvella.</span>' +
                         '</span>' +
+                        '<input type="checkbox" id="about-auto-update" class="about-auto-update-input" role="switch" switch>' +
+                        '<span class="about-switch" aria-hidden="true"><span class="about-switch-thumb"></span></span>' +
+                    '</label>' +
+                    '<p class="about-updates-status" id="about-updates-status" role="status" hidden></p>' +
+                    '<div class="about-updates-progress" id="about-updates-progress" hidden>' +
+                        '<div class="about-progress-track" id="about-progress-track" role="progressbar" aria-label="Загрузка установщика" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">' +
+                            '<span class="about-progress-fill" id="about-progress-fill"></span>' +
+                        '</div>' +
+                        '<div class="about-progress-row">' +
+                            '<span class="about-progress-text" id="about-progress-text"></span>' +
+                            '<button type="button" class="about-progress-cancel" id="about-progress-cancel">Отмена</button>' +
+                        '</div>' +
                     '</div>' +
-
-                    '<section class="about-updates about-tile" aria-labelledby="about-updates-title">' +
-                        '<div class="about-updates-head">' +
-                            '<h2 id="about-updates-title">Обновления</h2>' +
-                            '<span class="about-pill">GitHub</span>' +
-                        '</div>' +
-                        '<p class="about-updates-copy">Kallisto сам проверит GitHub, скачает новый установщик и обновится поверх старой версии — доски и настройки сохранятся.</p>' +
-                        '<label class="about-auto-update" for="about-auto-update">' +
-                            '<span class="about-auto-update-copy">' +
-                                '<strong>Автообновление при входе</strong>' +
-                                '<span>При запуске сразу скачивать, устанавливать новую версию и перезапускать Kallisto.</span>' +
-                            '</span>' +
-                            '<input type="checkbox" id="about-auto-update" class="about-auto-update-input" role="switch" switch>' +
-                            '<span class="about-switch" aria-hidden="true"><span class="about-switch-thumb"></span></span>' +
-                        '</label>' +
-                        '<p class="about-updates-status" id="about-updates-status" role="status" hidden></p>' +
-                        '<div class="about-updates-progress" id="about-updates-progress" hidden>' +
-                            '<div class="about-progress-track" id="about-progress-track" role="progressbar" aria-label="Загрузка установщика" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">' +
-                                '<span class="about-progress-fill" id="about-progress-fill"></span>' +
-                            '</div>' +
-                            '<div class="about-progress-row">' +
-                                '<span class="about-progress-text" id="about-progress-text"></span>' +
-                                '<button type="button" class="about-progress-cancel" id="about-progress-cancel">Отмена</button>' +
-                            '</div>' +
-                        '</div>' +
-                        '<div class="about-updates-actions">' +
-                            '<button type="button" class="about-updates-button" id="about-updates-button">' +
-                                '<span id="about-updates-button-label">Проверить обновления</span>' +
-                                icon('arrow', 'about-button-icon') +
-                            '</button>' +
-                            '<button type="button" class="about-updates-link" id="about-updates-page">Открыть страницу релизов</button>' +
-                        '</div>' +
-                        '<p class="about-updates-missing" id="about-updates-message" role="alert" hidden></p>' +
-                    '</section>' +
-
-                    '<details class="about-warning about-tile">' +
+                    '<div class="about-updates-actions">' +
+                        '<button type="button" class="about-updates-button" id="about-updates-button">' +
+                            '<span id="about-updates-button-label">Проверить обновления</span>' +
+                            icon('arrow', 'about-button-icon') +
+                        '</button>' +
+                        '<button type="button" class="about-updates-link" id="about-updates-page">Открыть страницу релизов</button>' +
+                    '</div>' +
+                    '<p class="about-updates-missing" id="about-updates-message" role="alert" hidden></p>' +
+                    '<details class="about-warning">' +
                         '<summary>' + icon('warning') + '<span>Предупреждение SmartScreen</span></summary>' +
                         '<p>Если Windows показывает оранжевое предупреждение, нажмите «Подробнее» → «Выполнить в любом случае». Перед запуском установщика проверьте в свойствах файла: галочка «Блокировать» снята (правый клик по файлу → Свойства → Разблокировать).</p>' +
                     '</details>' +
-                '</div>' +
+                '</section>' +
 
                 '<footer class="about-footer">' +
-                    '<span class="about-made">Сделано для учителей</span>' +
+                    '<span class="about-made">Apache 2.0 · Сделано для учителей</span>' +
                     '<button type="button" class="about-close-button" data-about-close>Закрыть</button>' +
                 '</footer>' +
             '</div>'
@@ -1498,7 +1387,6 @@
 
     function open() {
         const dialog = build();
-        refreshBrandFontClass();
         loadAutoUpdateToggle();
         if (backendKind() === 'none') {
             updateState.phase = 'unavailable';
@@ -1527,10 +1415,6 @@
     }
 
     window.WBAbout = { open, close, checkOnEntry };
-
-    // Класс рукописного шрифта ставим сразу при загрузке страницы: к моменту
-    // первого открытия диалога вёрстка витрины уже соответствует шрифту.
-    refreshBrandFontClass();
 
     // Смена языка: статику переводит i18n.js, а динамические строки диалогов
     // (версии, проценты, ошибки) перерисовываем через t().

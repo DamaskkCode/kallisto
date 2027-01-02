@@ -1,7 +1,7 @@
 /*
  * Смоук-тест автообновления (Этап 6): запускает настоящее Electron-приложение
  * с изолированным профилем, открывает «О программе» и ждёт результата проверки
- * GitHub. Дополнительно проверяет браузерный режим (без KallistoHost) через
+ * GitHub. Дополнительно проверяет браузерный режим (без MirvellaHost) через
  * статический сервер и Chromium.
  *
  * Запуск:  node tools/smoke-updates.js
@@ -18,7 +18,7 @@ const { _electron, chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..');
 const APP_VERSION = require(path.join(ROOT, 'package.json')).version;
-let PROFILE = path.join(process.env.TEMP || ROOT, 'kallisto-smoke-updates');
+let PROFILE = path.join(process.env.TEMP || ROOT, 'mirvella-smoke-updates');
 
 let passed = 0;
 let failed = 0;
@@ -88,18 +88,18 @@ function staticServer(dir) {
         args: ['.'],
         env: {
             ...process.env,
-            KALLISTO_USER_DATA_DIR: PROFILE,
-            ...(token ? { KALLISTO_GITHUB_TOKEN: token } : {})
+            MIRVELLA_USER_DATA_DIR: PROFILE,
+            ...(token ? { MIRVELLA_GITHUB_TOKEN: token } : {})
         }
     });
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
     await page.waitForTimeout(1500);
 
-    const hasHost = await page.evaluate(() => !!(window.KallistoHost && window.KallistoHost.isDesktop));
-    check('desktop: KallistoHost есть', hasHost);
+    const hasHost = await page.evaluate(() => !!(window.MirvellaHost && window.MirvellaHost.isDesktop));
+    check('desktop: MirvellaHost есть', hasHost);
     if (hasHost) {
-        const hostVersion = await page.evaluate(() => window.KallistoHost.version);
+        const hostVersion = await page.evaluate(() => window.MirvellaHost.version);
         check('desktop: версия хоста = ' + APP_VERSION, hostVersion === APP_VERSION, 'получено: ' + hostVersion);
 
         // Открываем «О программе» — автопроверка запустится сама.
@@ -177,7 +177,7 @@ function staticServer(dir) {
     }
     await app.close();
 
-    // ---------- 2. Браузерный режим: без KallistoHost ----------
+    // ---------- 2. Браузерный режим: без MirvellaHost ----------
     const { server, port } = await staticServer(ROOT);
     // headless-shell у playwright может не быть скачан — пробуем системные браузеры.
     let browser = null;
@@ -189,8 +189,8 @@ function staticServer(dir) {
         const bPage = await browser.newPage();
         await bPage.goto('http://127.0.0.1:' + port + '/index.html', { waitUntil: 'domcontentloaded' });
         await bPage.waitForFunction(() => !!window.WBAbout, null, { timeout: 20000 });
-        const noHost = await bPage.evaluate(() => !window.KallistoHost);
-        check('browser: KallistoHost отсутствует', noHost);
+        const noHost = await bPage.evaluate(() => !window.MirvellaHost);
+        check('browser: MirvellaHost отсутствует', noHost);
 
         await bPage.evaluate(() => window.WBAbout.open());
         await bPage.waitForSelector('#about-dialog[open]', { timeout: 5000 });

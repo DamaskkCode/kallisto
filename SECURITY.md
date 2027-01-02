@@ -1,6 +1,6 @@
 # Security policy
 
-Kallisto runs locally: there is no server, no accounts and no telemetry, and data
+Mirvella runs locally: there is no server, no accounts and no telemetry, and data
 never leaves the user's machine. The attack surface is therefore limited to local
 files the app opens (boards, images, backup archives) and the embedded YouTube player.
 

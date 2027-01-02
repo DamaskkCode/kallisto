@@ -1,4 +1,4 @@
-/* help.css — руководство Kallisto: «полевой справочник доски».
+/* help.css — руководство Mirvella: «полевой справочник доски».
  *
  * Стили общие для доски и рабочего стола. Цвета берутся из переменных страницы
  * с запасными значениями, поэтому диалог выглядит родным в обеих темах.
@@ -8,14 +8,14 @@
  */
 
 .help-dialog {
-    --hp-bg: var(--panel, var(--bg-secondary, #15181c));
-    --hp-raised: var(--panel-raised, var(--bg-tertiary, #1d2126));
+    --hp-bg: var(--panel, var(--bg-secondary, #1F1D19));
+    --hp-raised: var(--panel-raised, var(--bg-tertiary, #1F1D19));
     --hp-line: var(--line, var(--border-color, rgba(255, 255, 255, 0.11)));
-    --hp-ink: var(--ink, var(--text-primary, #e9edf2));
-    --hp-dim: var(--dim, var(--text-secondary, #98a2ad));
-    --hp-accent: var(--accent, #8aa4ff);
-    --hp-soft: var(--accent-soft, rgba(138, 164, 255, 0.16));
-    --hp-warm: #e2b264;
+    --hp-ink: var(--ink, var(--text-primary, #FFFDF8));
+    --hp-dim: var(--dim, var(--text-secondary, #A79E90));
+    --hp-accent: var(--accent, #E39A52);
+    --hp-soft: var(--accent-soft, rgba(227, 154, 82, 0.16));
+    --hp-warm: #D9A25C;
     --hp-scroll-thumb: var(--hp-accent);
     --hp-scroll-thumb-hover: color-mix(in srgb, var(--hp-accent) 82%, var(--hp-ink));
     --hp-scroll-thumb-active: color-mix(in srgb, var(--hp-accent) 65%, var(--hp-ink));
@@ -47,14 +47,14 @@
 }
 
 :root[data-theme="light"] .help-dialog {
-    --hp-bg: #faf7f0;
+    --hp-bg: #FFFDF8;
     --hp-raised: #fffdf8;
     --hp-line: rgba(35, 38, 43, 0.14);
-    --hp-ink: #23262b;
-    --hp-dim: #6b7280;
-    --hp-accent: #4f6bed;
-    --hp-soft: rgba(79, 107, 237, 0.12);
-    --hp-warm: #b47a22;
+    --hp-ink: #292620;
+    --hp-dim: #8E8679;
+    --hp-accent: #E39A52;
+    --hp-soft: rgba(227, 154, 82, 0.12);
+    --hp-warm: #A66A2A;
     --hp-demo: #fffdf8;
     --hp-shadow: 0 30px 90px rgba(38, 34, 25, 0.28);
 }
@@ -96,7 +96,7 @@
     width: 2.35rem;
     height: 2.35rem;
     border-radius: 0.7rem;
-    background: linear-gradient(145deg, var(--hp-accent), color-mix(in srgb, var(--hp-accent) 55%, #c084fc));
+    background: linear-gradient(145deg, var(--hp-accent), color-mix(in srgb, var(--hp-accent) 55%, #D98B4A));
     color: #fff;
     font-weight: 800;
     font-size: 1.15rem;
@@ -981,7 +981,7 @@
     fill: none;
     stroke: var(--hp-accent);
     stroke-width: 3;
-    filter: drop-shadow(0 0 10px rgba(138, 164, 255, 0.55));
+    filter: drop-shadow(0 0 10px rgba(227, 154, 82, 0.5));
 }
 
 .demo-click { transform-box: fill-box; transform-origin: center; }
@@ -997,7 +997,7 @@
 
 .demo-ring--late { animation-delay: 0.45s; }
 .demo-dot { fill: var(--hp-accent); stroke: #fff; stroke-width: 2; }
-.demo-pointer { fill: #fff; stroke: #12151a; stroke-width: 1.6; paint-order: stroke; }
+.demo-pointer { fill: #fff; stroke: #1F1D19; stroke-width: 1.6; paint-order: stroke; }
 
 .demo-tooltip rect { fill: var(--hp-raised); stroke: var(--hp-line); stroke-width: 2; }
 .demo-tooltip text {
@@ -1062,7 +1062,7 @@
 }
 .demo-graph-grid {
     fill: none;
-    stroke: rgba(15, 23, 42, 0.10);
+    stroke: rgba(29, 27, 24, 0.10);
     stroke-width: 1;
 }
 .demo-graph-axis {
@@ -1151,7 +1151,7 @@
 }
 .demo-emoji-art { pointer-events: none; }
 .demo-emoji-glyph {
-    fill: #f5f7fb;
+    fill: #F6F1E7;
     font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
     font-size: 62px;
     text-anchor: middle;
@@ -1166,17 +1166,17 @@
 .demo-emoji-select { animation: demo-emoji-selected 10s ease-in-out infinite; }
 .demo-sel-frame {
     fill: none;
-    stroke: #6366F1;
+    stroke: #E39A52;
     stroke-width: 1.6;
     stroke-dasharray: 4 4;
 }
 .demo-sel-handle,
 .demo-sel-rotate {
-    fill: #1E2030;
-    stroke: #6366F1;
+    fill: #292620;
+    stroke: #E39A52;
     stroke-width: 1.3;
 }
-.demo-sel-stem { fill: none; stroke: #6366F1; stroke-width: 1.3; }
+.demo-sel-stem { fill: none; stroke: #E39A52; stroke-width: 1.3; }
 
 .demo-spot--phase-shape { animation: demo-spot-shape 10s linear infinite; }
 .demo-spot--phase-emoji { animation: demo-spot-emoji 10s linear infinite; }
@@ -1191,7 +1191,7 @@
 }
 .demo-choice-check circle { fill: var(--hp-accent); }
 .demo-choice-check path { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.demo-canvas-preview-bg { fill: #171a21; stroke: var(--hp-line); stroke-width: 2; }
+.demo-canvas-preview-bg { fill: #1F1D19; stroke: var(--hp-line); stroke-width: 2; }
 :root[data-theme="light"] .demo-canvas-preview-bg { fill: #ffffff; }
 .demo-canvas-preview-grid { fill: none; stroke: var(--hp-dim); stroke-width: 1.5; opacity: 0.6; }
 .demo-surface-frame {
@@ -1240,7 +1240,7 @@
 /* Текст ложится на белое полотно доски, поэтому цвет фиксированный и тёмный:
    var(--hp-ink) в тёмной теме почти белый и на скриншоте пропадал. */
 .demo-text {
-    fill: #23262b;
+    fill: #292620;
     font-family: var(--font-ui, sans-serif);
     font-size: 72px;
     font-weight: 700;
@@ -1258,7 +1258,7 @@
     opacity: 0.55;
 }
 .demo-text-caret {
-    fill: #4f6bed;
+    fill: #E39A52;
     animation: demo-text-caret 5.4s linear infinite;
 }
 .demo-laser-trail { fill: none; stroke: #ff2d55; stroke-width: 6; stroke-linecap: round; opacity: 0.45; animation: demo-erase 3.4s ease-in-out infinite; }
@@ -1598,9 +1598,9 @@
 
 .help-tour-spot {
     position: fixed;
-    border: 2px solid var(--accent, #8aa4ff);
+    border: 2px solid var(--accent, #E39A52);
     border-radius: 10px;
-    box-shadow: 0 0 0 9999px rgba(5, 7, 10, 0.7), 0 0 0 4px rgba(138, 164, 255, 0.22);
+    box-shadow: 0 0 0 9999px rgba(5, 7, 10, 0.7), 0 0 0 4px rgba(227, 154, 82, 0.22);
     transition: left 0.2s ease, top 0.2s ease, width 0.2s ease, height 0.2s ease;
     pointer-events: none;
 }
@@ -1611,8 +1611,8 @@
     padding: 0.85rem 0.95rem 0.9rem;
     border: 1px solid var(--line, var(--border-color, rgba(255, 255, 255, 0.14)));
     border-radius: 0.95rem;
-    background: var(--panel, var(--bg-secondary, #1b1e22));
-    color: var(--ink, var(--text-primary, #e9edf2));
+    background: var(--panel, var(--bg-secondary, #292620));
+    color: var(--ink, var(--text-primary, #FFFDF8));
     box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5);
     pointer-events: auto;
 }
@@ -1626,7 +1626,7 @@
 }
 
 .help-tour-step {
-    color: var(--accent, #8aa4ff);
+    color: var(--accent, #E39A52);
     font-family: var(--font-mono, monospace);
     font-size: 0.7rem;
     letter-spacing: 0.08em;
@@ -1640,15 +1640,15 @@
     border: 0;
     border-radius: 0.4rem;
     background: transparent;
-    color: var(--dim, var(--text-secondary, #98a2ad));
+    color: var(--dim, var(--text-secondary, #A79E90));
     cursor: pointer;
 }
 
-.help-tour-close:hover { background: var(--panel-raised, var(--bg-tertiary, #23272c)); color: inherit; }
+.help-tour-close:hover { background: var(--panel-raised, var(--bg-tertiary, #292620)); color: inherit; }
 .help-tour-close .help-icon { width: 0.9rem; height: 0.9rem; }
 
 .help-tour-card h3 { margin: 0 0 0.25rem; font-size: 0.95rem; }
-.help-tour-card p { margin: 0 0 0.75rem; color: var(--dim, var(--text-secondary, #98a2ad)); font-size: 0.8rem; line-height: 1.45; }
+.help-tour-card p { margin: 0 0 0.75rem; color: var(--dim, var(--text-secondary, #A79E90)); font-size: 0.8rem; line-height: 1.45; }
 
 .help-tour-actions { display: flex; align-items: center; gap: 0.35rem; }
 .help-tour-spacer { flex: 1; }
@@ -1669,19 +1669,19 @@
 
 .help-tour-next {
     border-color: transparent;
-    background: var(--accent, #8aa4ff);
-    color: #0c1020;
+    background: var(--accent, #E39A52);
+    color: #161512;
 }
 
 .help-tour-prev:disabled { opacity: 0.4; cursor: default; }
-.help-tour-skip { border-color: transparent; color: var(--dim, var(--text-secondary, #98a2ad)); }
+.help-tour-skip { border-color: transparent; color: var(--dim, var(--text-secondary, #A79E90)); }
 .help-tour-skip:hover { color: inherit; }
 
 .help-tour-skip:focus-visible,
 .help-tour-prev:focus-visible,
 .help-tour-next:focus-visible,
 .help-tour-close:focus-visible {
-    outline: 2px solid var(--accent, #8aa4ff);
+    outline: 2px solid var(--accent, #E39A52);
     outline-offset: 2px;
 }
 
@@ -1699,8 +1699,8 @@
     padding: 0.6rem 0.7rem 0.6rem 0.85rem;
     border: 1px solid var(--line, var(--border-color, rgba(255, 255, 255, 0.14)));
     border-radius: 0.8rem;
-    background: var(--panel-raised, var(--bg-tertiary, #1d2126));
-    color: var(--ink, var(--text-primary, #e9edf2));
+    background: var(--panel-raised, var(--bg-tertiary, #1F1D19));
+    color: var(--ink, var(--text-primary, #FFFDF8));
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
     font-size: 0.78rem;
     animation: help-hint-in 0.35s ease both;
@@ -1711,8 +1711,8 @@
     padding: 0.35rem 0.55rem;
     border: 1px solid transparent;
     border-radius: 0.45rem;
-    background: var(--accent, #8aa4ff);
-    color: #0c1020;
+    background: var(--accent, #E39A52);
+    color: #161512;
     font: inherit;
     font-size: 0.74rem;
     font-weight: 700;
@@ -1727,7 +1727,7 @@
     border: 0;
     border-radius: 0.35rem;
     background: transparent;
-    color: var(--dim, var(--text-secondary, #98a2ad));
+    color: var(--dim, var(--text-secondary, #A79E90));
     cursor: pointer;
 }
 
@@ -1741,14 +1741,14 @@
 /* ==================== Полноэкранный просмотр демонстрации ==================== */
 
 .help-lightbox {
-    --hp-bg: var(--panel, var(--bg-secondary, #15181c));
-    --hp-raised: var(--panel-raised, var(--bg-tertiary, #1d2126));
+    --hp-bg: var(--panel, var(--bg-secondary, #1F1D19));
+    --hp-raised: var(--panel-raised, var(--bg-tertiary, #1F1D19));
     --hp-line: var(--line, var(--border-color, rgba(255, 255, 255, 0.11)));
-    --hp-ink: var(--ink, var(--text-primary, #e9edf2));
-    --hp-dim: var(--dim, var(--text-secondary, #98a2ad));
-    --hp-accent: var(--accent, #8aa4ff);
-    --hp-soft: var(--accent-soft, rgba(138, 164, 255, 0.16));
-    --hp-warm: #e2b264;
+    --hp-ink: var(--ink, var(--text-primary, #FFFDF8));
+    --hp-dim: var(--dim, var(--text-secondary, #A79E90));
+    --hp-accent: var(--accent, #E39A52);
+    --hp-soft: var(--accent-soft, rgba(227, 154, 82, 0.16));
+    --hp-warm: #D9A25C;
     --hp-scroll-thumb: var(--hp-accent);
     --hp-scroll-thumb-hover: color-mix(in srgb, var(--hp-accent) 82%, var(--hp-ink));
     --hp-scroll-thumb-active: color-mix(in srgb, var(--hp-accent) 65%, var(--hp-ink));
@@ -1767,14 +1767,14 @@
 }
 
 :root[data-theme="light"] .help-lightbox {
-    --hp-bg: #faf7f0;
+    --hp-bg: #FFFDF8;
     --hp-raised: #fffdf8;
     --hp-line: rgba(35, 38, 43, 0.14);
-    --hp-ink: #23262b;
-    --hp-dim: #6b7280;
-    --hp-accent: #4f6bed;
-    --hp-soft: rgba(79, 107, 237, 0.12);
-    --hp-warm: #b47a22;
+    --hp-ink: #292620;
+    --hp-dim: #8E8679;
+    --hp-accent: #E39A52;
+    --hp-soft: rgba(227, 154, 82, 0.12);
+    --hp-warm: #A66A2A;
     --hp-demo: #fffdf8;
 }
 
@@ -1876,8 +1876,8 @@
     padding: 0.5rem 0.65rem 0.5rem 0.55rem;
     border: 1px solid var(--line, var(--border-color, rgba(255, 255, 255, 0.14)));
     border-radius: 999px;
-    background: var(--panel-raised, var(--bg-tertiary, #1d2126));
-    color: var(--ink, var(--text-primary, #e9edf2));
+    background: var(--panel-raised, var(--bg-tertiary, #1F1D19));
+    color: var(--ink, var(--text-primary, #FFFDF8));
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
     font: inherit;
     font-size: 0.78rem;
@@ -1886,8 +1886,8 @@
     animation: help-hint-in 0.3s ease both;
 }
 
-.help-return:hover { border-color: var(--accent, #8aa4ff); }
-.help-return .help-icon { width: 0.95rem; height: 0.95rem; color: var(--accent, #8aa4ff); }
+.help-return:hover { border-color: var(--accent, #E39A52); }
+.help-return .help-icon { width: 0.95rem; height: 0.95rem; color: var(--accent, #E39A52); }
 
 .help-return kbd {
     display: inline-grid;
@@ -1899,13 +1899,13 @@
     border-bottom-width: 2px;
     border-radius: 0.32rem;
     background: color-mix(in srgb, currentColor 7%, transparent);
-    color: var(--dim, var(--text-secondary, #98a2ad));
+    color: var(--dim, var(--text-secondary, #A79E90));
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 0.62rem;
     line-height: 1;
 }
 
-.help-return:focus-visible { outline: 2px solid var(--accent, #8aa4ff); outline-offset: 2px; }
+.help-return:focus-visible { outline: 2px solid var(--accent, #E39A52); outline-offset: 2px; }
 
 /* ==================== Полосы прокрутки ====================
  * Навигация и содержимое руководства используют ту же палитру, что и вся

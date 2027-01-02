@@ -1,4 +1,4 @@
-/* help.js — встроенное руководство Kallisto.
+/* help.js — встроенное руководство Mirvella.
  *
  * Один диалог на обе страницы (доска и рабочий стол): разделы, карточки с
  * демонстрациями настоящего интерфейса, прогресс изучения и пошаговый экскурс
@@ -1165,7 +1165,7 @@
             '<aside class="help-side">' +
                 '<div class="help-brand">' +
                     '<span class="help-brand-mark" aria-hidden="true">K</span>' +
-                    '<span><strong>Kallisto</strong><span class="help-brand-sub">' + tr(data.meta.title) + '</span></span>' +
+                    '<span><strong>Mirvella</strong><span class="help-brand-sub">' + tr(data.meta.title) + '</span></span>' +
                 '</div>' +
                 progressMarkup() +
                 '<nav class="help-nav" aria-label="' + tr(data.meta.title) + '"></nav>' +
@@ -1326,7 +1326,7 @@
             '<figure class="help-lightbox-panel">' +
                 '<div class="help-lightbox-head">' +
                     '<div class="help-lightbox-copy">' +
-                        '<p class="help-lightbox-kicker">Kallisto · ' + tr(meta.title) + '</p>' +
+                        '<p class="help-lightbox-kicker">Mirvella · ' + tr(meta.title) + '</p>' +
                         '<h3 id="help-lightbox-title"></h3>' +
                     '</div>' +
                     '<button type="button" class="help-lightbox-motion help-motion-toggle" data-help-motion-toggle></button>' +

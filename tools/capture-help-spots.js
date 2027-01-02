@@ -339,12 +339,12 @@ async function measureUnitCircle(page) {
 }
 
 (async () => {
-  const profile = path.join(process.env.TEMP || ROOT, 'kallisto-help-ui');
+  const profile = path.join(process.env.TEMP || ROOT, 'mirvella-help-ui');
   fs.rmSync(profile, { recursive: true, force: true });
   const app = await _electron.launch({
     cwd: ROOT,
     args: ['.'],
-    env: { ...process.env, KALLISTO_USER_DATA_DIR: profile }
+    env: { ...process.env, MIRVELLA_USER_DATA_DIR: profile }
   });
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');

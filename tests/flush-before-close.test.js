@@ -131,7 +131,7 @@ function loadCore({ rootPath, projects }) {
     const hostSettings = {};
     const state = { flushCallbacks: [], flushDoneCalls: 0, boardFlushCalls: 0, order: [] };
 
-    const KallistoHost = {
+    const MirvellaHost = {
         isDesktop: true,
         version: '1.0.1',
         async getSetting(name) { return hostSettings[name] == null ? null : hostSettings[name]; },
@@ -206,7 +206,7 @@ function loadCore({ rootPath, projects }) {
             saveToStorage() {},
             async mergeImported() { return { added: 0, updated: 0, skipped: 0, folders: 0 }; }
         },
-        KallistoHost
+        MirvellaHost
     };
     ctx.window = ctx;
 
@@ -249,7 +249,7 @@ test('main: запрос выгрузки уходит в webContents (без о
 });
 
 test('зеркало не уходит в «приостановлена», когда stat приходит по IPC', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-flush-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-flush-'));
     const { ctx } = loadCore({ rootPath: root, projects: makeProjects() });
 
     await ctx.LocalBackup.connect();
@@ -297,8 +297,8 @@ test('preload: пробрасывает host:flush-backup в renderer и отп�
         'preload слушает host:flush-backup');
     assert.ok(/ipcRenderer\.send\(\s*['"]backup:flushed['"]/.test(preloadSrc),
         'preload отправляет backup:flushed');
-    assert.ok(/onFlushBackup\s*:/.test(preloadSrc), 'в KallistoHost есть onFlushBackup');
-    assert.ok(/flushBackupDone\s*:/.test(preloadSrc), 'в KallistoHost есть flushBackupDone');
+    assert.ok(/onFlushBackup\s*:/.test(preloadSrc), 'в MirvellaHost есть onFlushBackup');
+    assert.ok(/flushBackupDone\s*:/.test(preloadSrc), 'в MirvellaHost есть flushBackupDone');
 });
 
 test('renderer: ядро подписывается на хост и отвечает после выгрузки', () => {
@@ -310,7 +310,7 @@ test('renderer: ядро подписывается на хост и отвеч�
 // ---------- Живое поведение ----------
 
 test('запрос выгрузки доходит до ядра и ядро отвечает подтверждением', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-flush-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-flush-'));
     const { ctx, state } = loadCore({ rootPath: root, projects: makeProjects() });
 
     assert.ok(state.flushCallbacks.length === 1, 'ядро подписалось на запрос выгрузки хоста');
@@ -325,7 +325,7 @@ test('запрос выгрузки доходит до ядра и ядро о�
 });
 
 test('перед выгрузкой дописываются несохранённые правки доски', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-flush-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-flush-'));
     const { ctx, state } = loadCore({ rootPath: root, projects: makeProjects() });
 
     await ctx.LocalBackup.connect();
@@ -339,7 +339,7 @@ test('перед выгрузкой дописываются несохранё�
 });
 
 test('финальная выгрузка кладёт в зеркало последние изменения', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-flush-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-flush-'));
     const { ctx, state, localStorageStore } = loadCore({ rootPath: root, projects: makeProjects() });
 
     await ctx.LocalBackup.connect();

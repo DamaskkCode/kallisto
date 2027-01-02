@@ -98,7 +98,7 @@ function loadCore({ projects, boardData, mediaRecords, calls, archiveFiles }) {
     }
 
     let hostMessageHandler = null;
-    const KallistoHost = {
+    const MirvellaHost = {
         isDesktop: true,
         getSetting: async () => null,
         setSetting: async () => {},
@@ -136,7 +136,7 @@ function loadCore({ projects, boardData, mediaRecords, calls, archiveFiles }) {
         WBI18N: { locale: () => 'ru-RU' },
         WBStorage,
         ProjectManager: makeProjectManager(projects, calls),
-        KallistoHost
+        MirvellaHost
     };
     ctx.window = ctx;
 

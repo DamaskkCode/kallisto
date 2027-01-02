@@ -163,17 +163,30 @@ Status of each item before the first public push.
       settings UI; the social preview (1280×640) is uploaded and
       `releases/latest` answers anonymously, so the auto-update needs no
       token for end users.
-- [x] README version badge is a live shields.io `github/v/release` badge, so it
-      follows the latest published release instead of a hardcoded number.
+- [x] README shows a plain version/license line instead of shields.io badges
+      (design audit, 02.01.2027).
+- [ ] Release `v2.0.0` (Mirvella rebrand): `Mirvella-Setup-2.0.0.exe` is
+      129 234 658 bytes, SHA-256
+      `120cec0823ee4f91724c095aa0f561189904931e4b822c195c6a0260de02b65e`
+      (`dist/latest.yml` matches); `.sha256` sidecar written. Verified before
+      publishing: silent install/uninstall and shortcuts, `win-unpacked` smoke,
+      update 1.2.5 → 2.0.0 over the same folder, profile migration
+      `%APPDATA%\Kallisto` → `%APPDATA%\Mirvella` (marker and settings kept),
+      `MirvellaHost.info().version = 2.0.0`, local browser server
+      `/api/version` → `{version:"2.0.0", build:1, installed:false}`.
+      GitHub repository renamed to `DamaskkCode/mirvella`; tag `v2.0.0`,
+      release assets and update API checked after publishing.
 
 ## Needs the author's decision
 
 - [ ] **Texture provenance** — confirm that `surfaces/src/*` and `surfaces/*.jpg`
       are own or generated assets, and record that in `THIRD_PARTY_NOTICES.md`.
-- [ ] **Trademark** — check that the name Kallisto is free in your field; add a
+- [ ] **Trademark** — check that the name Mirvella is free in your field; add a
       `TRADEMARK.md` if needed.
-- [ ] **Brand vs folder name** — `package.json` is `kallisto`, while the code and
-      older notes say “Whiteboard”; decide whether both names stay.
+- [x] **Brand vs folder name** — `package.json` is now `mirvella`
+      (`productName: Mirvella`); `appId: app.kallisto.board` and the origin
+      `app://kallisto` are kept on purpose for auto-update and IndexedDB
+      compatibility with 1.2.5 (see `docs/REBRAND_EXECUTION_PLAN.md`).
 - [ ] **Internal documents** (`docs/KALLISTO_TZ.md`, `docs/AUDIT_*.md`,
       `docs/KALLISTO_HELP_TZ.md`) — keep public or move to a private repository?
       They are written in Russian.

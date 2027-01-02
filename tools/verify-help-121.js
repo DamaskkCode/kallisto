@@ -22,8 +22,8 @@ const fs = require('fs');
 const { _electron } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..');
-const OUT = path.join(process.env.TEMP || ROOT, 'kallisto-help-verify');
-const PROFILE = path.join(process.env.TEMP || ROOT, 'kallisto-help-verify-profile');
+const OUT = path.join(process.env.TEMP || ROOT, 'mirvella-help-verify');
+const PROFILE = path.join(process.env.TEMP || ROOT, 'mirvella-help-verify-profile');
 
 let passed = 0;
 let failed = 0;
@@ -42,7 +42,7 @@ function check(name, ok, detail) {
     const app = await _electron.launch({
         cwd: ROOT,
         args: ['.'],
-        env: { ...process.env, KALLISTO_USER_DATA_DIR: PROFILE }
+        env: { ...process.env, MIRVELLA_USER_DATA_DIR: PROFILE }
     });
     const page = await app.firstWindow();
     const consoleErrors = [];

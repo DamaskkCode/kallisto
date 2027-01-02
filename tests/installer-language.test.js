@@ -9,7 +9,7 @@
  * берётся из реестра, куда его положил внешний.
  *
  * Выбранный язык записывается в профиль приложения
- * (%APPDATA%\Kallisto\settings.json), поэтому при первом запуске Kallisto
+ * (%APPDATA%\Mirvella\settings.json), поэтому при первом запуске Mirvella
  * открывается на нём. Настройки создаются, только если их ещё нет:
  * переустановка не должна затирать тему, масштаб и зеркала пользователя.
  */
@@ -56,7 +56,7 @@ test('installer.nsh: стандартное окно electron-builder отклю
 });
 
 test('installer.nsh: язык выбора разбирается по трём языкам', () => {
-    const start = installerSrc.indexOf('!macro kallisto_lang_code');
+    const start = installerSrc.indexOf('!macro mirvella_lang_code');
     assert.ok(start > 0, 'есть макрос разбора языка');
     const body = installerSrc.slice(start, installerSrc.indexOf('!macroend', start));
     // Плагин LangDLL возвращает числовой идентификатор языка (LCID), а не название.
@@ -69,10 +69,10 @@ test('installer.nsh: язык выбора разбирается по трём 
 });
 
 test('installer.nsh: язык сохраняется в профиль приложения', () => {
-    const start = installerSrc.indexOf('!macro kallisto_write_profile');
+    const start = installerSrc.indexOf('!macro mirvella_write_profile');
     assert.ok(start > 0, 'есть макрос записи профиля');
     const body = installerSrc.slice(start, installerSrc.indexOf('!macroend', start));
-    assert.ok(/\$APPDATA\\Kallisto\\settings\.json/.test(body),
+    assert.ok(/\$APPDATA\\Mirvella\\settings\.json/.test(body),
         'настройки пишутся в профиль приложения');
     assert.ok(/IfFileExists[^\n]*settings\.json/.test(body),
         'существующие настройки не перезаписываются');
@@ -85,7 +85,7 @@ test('installer.nsh: профиль пишется после успешной �
         'есть функция, вызываемая после успешной установки');
     const start = installerSrc.indexOf('Function .onInstSuccess');
     const body = installerSrc.slice(start, installerSrc.indexOf('FunctionEnd', start));
-    assert.ok(/kallisto_write_profile/.test(body),
+    assert.ok(/mirvella_write_profile/.test(body),
         'профиль пишется из .onInstSuccess');
     assert.ok(/\$\{IfNot\}\s+\$\{Silent\}/.test(body),
         'тихая установка профиль не меняет');
@@ -118,7 +118,7 @@ test('installer.nsh: тихая установка язык не меняет', 
 // подставляется ПОСЛЕ сгенерированного файла сообщений.
 
 test('installer.nsh: украинские надписи страницы режима установки заданы', () => {
-    const start = installerSrc.indexOf('!macro kallisto_uk_messages');
+    const start = installerSrc.indexOf('!macro mirvella_uk_messages');
     assert.ok(start > 0, 'есть макрос с украинскими надписями');
     const body = installerSrc.slice(start, installerSrc.indexOf('!macroend', start));
     for (const id of ['chooseInstallationOptions', 'whoShouldThisApplicationBeInstalledFor',
@@ -137,7 +137,7 @@ test('installer.nsh: украинские надписи страницы реж
 });
 
 test('installer.nsh: общие служебные строки установки переведены', () => {
-    const start = installerSrc.indexOf('!macro kallisto_uk_messages');
+    const start = installerSrc.indexOf('!macro mirvella_uk_messages');
     const body = installerSrc.slice(start, installerSrc.indexOf('!macroend', start));
     for (const id of ['installing', 'areYouSureToUninstall', 'appClosing']) {
         assert.ok(new RegExp('LangString\\s+' + id + '\\s+1058').test(body),
@@ -149,7 +149,7 @@ test('installer.nsh: перекрытие строк подключено в cus
     const start = installerSrc.indexOf('!macro customHeader');
     assert.ok(start > 0, 'есть макрос customHeader');
     const body = installerSrc.slice(start, installerSrc.indexOf('!macroend', start));
-    assert.ok(/!insertmacro\s+kallisto_uk_messages/.test(body),
+    assert.ok(/!insertmacro\s+mirvella_uk_messages/.test(body),
         'строки перекрываются в customHeader — он идёт после файла сообщений');
     // electron-builder собирает NSIS с -WX: warning о дубле строки — ошибка.
     assert.ok(/!pragma warning disable 6030/.test(body),

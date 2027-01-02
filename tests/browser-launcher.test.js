@@ -4,8 +4,8 @@
  * Electron-оболочка читает app.asar, а локальный PowerShell-сервер умеет
  * отдавать только обычные файлы с диска. Поэтому веб-рантайм распакован в
  * resources/app.asar.unpacked, start.bat копируется в папку установки как
- * Kallisto-Browser.bat, а установщик создаёт на него ярлыки с иконкой
- * Kallisto.exe на рабочем столе и в меню «Пуск».
+ * Mirvella-Browser.bat, а установщик создаёт на него ярлыки с иконкой
+ * Mirvella.exe на рабочем столе и в меню «Пуск».
  */
 'use strict';
 
@@ -53,9 +53,9 @@ test('electron-builder: веб-рантайм распакован рядом с
     }
 });
 
-test('electron-builder: start.bat копируется как Kallisto-Browser.bat', () => {
-    assert.ok(/extraFiles:[\s\S]*?from:\s*start\.bat[\s\S]*?to:\s*Kallisto-Browser\.bat/.test(builderSrc),
-        'extraFiles кладёт start.bat в папку установки как Kallisto-Browser.bat');
+test('electron-builder: start.bat копируется как Mirvella-Browser.bat', () => {
+    assert.ok(/extraFiles:[\s\S]*?from:\s*start\.bat[\s\S]*?to:\s*Mirvella-Browser\.bat/.test(builderSrc),
+        'extraFiles кладёт start.bat в папку установки как Mirvella-Browser.bat');
 });
 
 test('start.bat: в сборке находит распакованный рантайм и поднимает оба сервера', () => {
@@ -67,22 +67,22 @@ test('start.bat: в сборке находит распакованный ра�
 });
 
 test('installer.nsh: ярлык браузерного режима создаётся с иконкой приложения', () => {
-    assert.ok(/!define\s+KALLISTO_BROWSER_BAT\s+"Kallisto-Browser\.bat"/.test(installerSrc), 'имя батника задано');
-    assert.ok(/!define\s+KALLISTO_BROWSER_LNK\s+"Kallisto Browser\.lnk"/.test(installerSrc), 'имя ярлыка задано');
+    assert.ok(/!define\s+MIRVELLA_BROWSER_BAT\s+"Mirvella-Browser\.bat"/.test(installerSrc), 'имя батника задано');
+    assert.ok(/!define\s+MIRVELLA_BROWSER_LNK\s+"Mirvella Browser\.lnk"/.test(installerSrc), 'имя ярлыка задано');
     const body = macroBody('!macro customInstall');
-    assert.ok(/CreateShortCut\s+"\$SMPROGRAMS\\\$\{KALLISTO_BROWSER_LNK\}"/.test(body),
+    assert.ok(/CreateShortCut\s+"\$SMPROGRAMS\\\$\{MIRVELLA_BROWSER_LNK\}"/.test(body),
         'ярлык в меню «Пуск» создаётся');
-    assert.ok(/CreateShortCut\s+"\$DESKTOP\\\$\{KALLISTO_BROWSER_LNK\}"/.test(body),
+    assert.ok(/CreateShortCut\s+"\$DESKTOP\\\$\{MIRVELLA_BROWSER_LNK\}"/.test(body),
         'ярлык на рабочем столе создаётся');
-    assert.ok((body.match(/\$INSTDIR\\\$\{KALLISTO_BROWSER_BAT\}/g) || []).length === 2,
-        'оба ярлыка ведут на Kallisto-Browser.bat');
+    assert.ok((body.match(/\$INSTDIR\\\$\{MIRVELLA_BROWSER_BAT\}/g) || []).length === 2,
+        'оба ярлыка ведут на Mirvella-Browser.bat');
     assert.ok((body.match(/\$INSTDIR\\\$\{APP_EXECUTABLE_FILENAME\}\"\s+0/g) || []).length === 2,
-        'иконка обоих ярлыков — Kallisto.exe, индекс 0');
+        'иконка обоих ярлыков — Mirvella.exe, индекс 0');
 });
 
 test('installer.nsh: подпись ярлыка переведена на три языка', () => {
     for (const lcid of ['1033', '1049', '1058']) {
-        assert.ok(new RegExp('LangString\\s+kallistoBrowserDesc\\s+' + lcid + '\\s+"').test(installerSrc),
+        assert.ok(new RegExp('LangString\\s+mirvellaBrowserDesc\\s+' + lcid + '\\s+"').test(installerSrc),
             'есть подпись для LCID ' + lcid);
     }
 });
@@ -90,8 +90,8 @@ test('installer.nsh: подпись ярлыка переведена на тр�
 test('installer.nsh: ярлыки удаляются при деинсталляции, кроме --keep-shortcuts', () => {
     const body = macroBody('!macro customUnInstall');
     assert.ok(/\$\{ifNot\}\s+\$\{isKeepShortcuts\}/.test(body), 'учитывается --keep-shortcuts при обновлении');
-    assert.ok(/Delete\s+"\$DESKTOP\\\$\{KALLISTO_BROWSER_LNK\}"/.test(body), 'ярлык с рабочего стола удаляется');
-    assert.ok(/Delete\s+"\$SMPROGRAMS\\\$\{KALLISTO_BROWSER_LNK\}"/.test(body), 'ярлык из меню «Пуск» удаляется');
+    assert.ok(/Delete\s+"\$DESKTOP\\\$\{MIRVELLA_BROWSER_LNK\}"/.test(body), 'ярлык с рабочего стола удаляется');
+    assert.ok(/Delete\s+"\$SMPROGRAMS\\\$\{MIRVELLA_BROWSER_LNK\}"/.test(body), 'ярлык из меню «Пуск» удаляется');
 });
 
 console.log('\n' + passed + ' пройдено, ' + failed + ' не удалось');

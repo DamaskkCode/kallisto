@@ -1,5 +1,7 @@
 # Kallisto v1.2.1 — техническое задание и журнал выполнения
 
+> Исторический документ. 02.01.2027 проект переименован в **Mirvella** (версия 2.0.0). Упоминания Kallisto ниже сохранены как история; актуальное имя — Mirvella, см. `docs/REBRAND_EXECUTION_PLAN.md`.
+
 **Проект:** Kallisto (Electron, offline-first whiteboard)
 **Рабочая папка:** `F:\Whiteboard`
 **Текущая версия в репозитории:** `1.2.0` (`package.json`, `package-lock.json`)

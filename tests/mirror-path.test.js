@@ -23,7 +23,7 @@ function test(name, fn) {
 }
 
 function tempDir() {
-    return fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-mirror-'));
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-mirror-'));
 }
 
 test('корень проекта: зеркало живёт в подпапке Folders', () => {

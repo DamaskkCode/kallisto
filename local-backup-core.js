@@ -50,7 +50,7 @@
 
     // Режим работы: браузер (File System Access API) или Electron (IPC в main).
     // Единое ядро, разный транспорт к папке (Этап 3). Должно быть до status.
-    const DESKTOP = !!(window.KallistoHost && window.KallistoHost.isDesktop);
+    const DESKTOP = !!(window.MirvellaHost && window.MirvellaHost.isDesktop);
 
     const status = {
         supported: DESKTOP || typeof window.showDirectoryPicker === 'function',
@@ -127,9 +127,9 @@
             return String(base).replace(/[\\/]+$/, '') + '/' + name;
         }
         function ipc(payload) {
-            const host = window.KallistoHost;
+            const host = window.MirvellaHost;
             if (!host || typeof host.backupFS !== 'function') {
-                throw new Error('KallistoHost.backupFS недоступен');
+                throw new Error('MirvellaHost.backupFS недоступен');
             }
             return host.backupFS(payload);
         }
@@ -246,14 +246,14 @@
     // Запрос приходит из main по IPC, а preload пробрасывает его сюда: DOM-события
     // не пересекают границу контекстов, поэтому в desktop-режиме нужен мост хоста.
     window.addEventListener('host:flush-backup', () => { void flushForShutdown(); });
-    const flushHost = window.KallistoHost;
+    const flushHost = window.MirvellaHost;
     if (flushHost && typeof flushHost.onFlushBackup === 'function') {
         flushHost.onFlushBackup(() => { void flushForShutdown(); });
     }
 
     /** Сообщает хосту, что финальная выгрузка закончена (desktop). */
     function notifyFlushDone() {
-        const host = window.KallistoHost;
+        const host = window.MirvellaHost;
         if (!host || typeof host.flushBackupDone !== 'function') return;
         try { host.flushBackupDone(); } catch (error) { /* не критично */ }
     }
@@ -868,7 +868,7 @@
     // ==================== Медиа в зеркале (Этап 3.3; браузер с Этапа 7.1) ====================
     // Запись один раз по mediaId, сверка по имени и размеру, сборщик мусора для брошенных
     // старше 30 дней. С Этапа 7.1 медиа пишет и браузерная версия, чтобы видео переносилось
-    // с браузерной версии на Kallisto через папку Folders.
+    // с браузерной версии на Mirvella через папку Folders.
 
     const MIME_EXTENSIONS = {
         'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/gif': 'gif',
@@ -1245,7 +1245,7 @@
 
         // Настройки без путей: язык, тема, масштаб.
         let settings = {};
-        const host = window.KallistoHost;
+        const host = window.MirvellaHost;
         if (host && typeof host.getSetting === 'function') {
             try {
                 settings = {
@@ -1301,7 +1301,7 @@
      */
     async function importArchive(archive) {
         if (!archive || archive.format !== ARCHIVE_FORMAT) {
-            throw new Error('Этот архив не подходит под формат Kallisto');
+            throw new Error('Этот архив не подходит под формат Mirvella');
         }
         if (Number(archive.schema) !== ARCHIVE_SCHEMA) {
             throw new Error('Совместимость архива не поддерживается: схема ' + archive.schema + ', эта версия ожидает ' + ARCHIVE_SCHEMA);
@@ -1372,11 +1372,11 @@
         }
 
         // Настройки (язык, тема, масштаб) — только если есть хост.
-        if (settings && window.KallistoHost) {
+        if (settings && window.MirvellaHost) {
             try {
-                if (settings.theme !== undefined) await window.KallistoHost.setSetting('theme', settings.theme);
-                if (settings.language !== undefined) await window.KallistoHost.setSetting('language', settings.language);
-                if (settings.interfaceScale !== undefined) await window.KallistoHost.setSetting('interfaceScale', settings.interfaceScale);
+                if (settings.theme !== undefined) await window.MirvellaHost.setSetting('theme', settings.theme);
+                if (settings.language !== undefined) await window.MirvellaHost.setSetting('language', settings.language);
+                if (settings.interfaceScale !== undefined) await window.MirvellaHost.setSetting('interfaceScale', settings.interfaceScale);
             } catch (error) { console.warn('[LocalBackup] не применил настройки из архива', error); }
         }
 
@@ -1386,7 +1386,7 @@
     // Действия меню «Экспорт/Импорт архива» (Этап 4): диалог и ZIP — в main,
     // сбор и слияние данных — здесь, где доступен IndexedDB.
     async function handleExportArchive() {
-        const host = window.KallistoHost;
+        const host = window.MirvellaHost;
         if (!host || typeof host.exportArchive !== 'function') {
             setStatus('error', 'Экспорт архива доступен только в настольной версии');
             return { ok: false, reason: 'unsupported' };
@@ -1408,7 +1408,7 @@
     }
 
     async function handleImportArchive() {
-        const host = window.KallistoHost;
+        const host = window.MirvellaHost;
         if (!host || typeof host.importArchive !== 'function') {
             setStatus('error', 'Импорт архива доступен только в настольной версии');
             return { ok: false, reason: 'unsupported' };
@@ -1429,7 +1429,7 @@
                 }
             }
             if (!manifest) {
-                throw new Error('В архиве нет manifest.json — это не архив Kallisto');
+                throw new Error('В архиве нет manifest.json — это не архив Mirvella');
             }
             const report = await importArchive({
                 format: manifest.format,
@@ -1448,8 +1448,8 @@
     }
 
     // Приём действий меню (Этап 4: архивы).
-    if (window.KallistoHost && typeof window.KallistoHost.onHostMessage === 'function') {
-        window.KallistoHost.onHostMessage((message) => {
+    if (window.MirvellaHost && typeof window.MirvellaHost.onHostMessage === 'function') {
+        window.MirvellaHost.onHostMessage((message) => {
             const action = (message && message.action) || '';
             if (action === 'export-archive') void handleExportArchive();
             else if (action === 'import-archive') void handleImportArchive();
@@ -2060,7 +2060,7 @@
 
     // ==================== Подключение в Electron (Этап 3) ====================
     // Папку выбирает системный диалог (main), путь хранится в settings.json.
-    // Транспорт — IPC (KallistoHost.backupFS). IndexedDB для handle не используется.
+    // Транспорт — IPC (MirvellaHost.backupFS). IndexedDB для handle не используется.
 
     async function initDesktop() {
         bindUi();
@@ -2073,7 +2073,7 @@
         trackLocalDeletions();
 
         try {
-            const foldersPath = await window.KallistoHost.getSetting('foldersPath');
+            const foldersPath = await window.MirvellaHost.getSetting('foldersPath');
             if (foldersPath) {
                 rootPath = foldersPath;
                 status.rootName = basename(foldersPath);
@@ -2109,7 +2109,7 @@
         pickerPending = true;
         let picked = null;
         try {
-            picked = await window.KallistoHost.pickFolder();
+            picked = await window.MirvellaHost.pickFolder();
             pickerPending = false;
         } catch (error) {
             pickerPending = false;
@@ -2123,7 +2123,7 @@
             return;
         }
         try {
-            await window.KallistoHost.setSetting('foldersPath', picked);
+            await window.MirvellaHost.setSetting('foldersPath', picked);
         } catch (error) {
             console.warn('[LocalBackup] не удалось запомнить папку', error);
         }
@@ -2145,7 +2145,7 @@
         stopTimer();
         cancelScheduledExport();
         try {
-            await window.KallistoHost.setSetting('foldersPath', null);
+            await window.MirvellaHost.setSetting('foldersPath', null);
         } catch (error) {
             // не критично
         }

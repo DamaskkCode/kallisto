@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in Kallisto. The project is small and has no bundler:
+Thanks for your interest in Mirvella. The project is small and has no bundler:
 plain HTML, CSS and JavaScript, so changes go straight into the source files.
 
 ## Before you start
@@ -12,8 +12,8 @@ plain HTML, CSS and JavaScript, so changes go straight into the source files.
 ## Local development
 
 ```powershell
-git clone https://github.com/DamaskkCode/kallisto.git
-cd kallisto
+git clone https://github.com/DamaskkCode/mirvella.git
+cd mirvella
 npm install
 npm run dev      # desktop app
 npm test         # required before a pull request

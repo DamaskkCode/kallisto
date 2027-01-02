@@ -2,8 +2,12 @@
    Тема хранится в localStorage под "whiteboard-theme" и синхронизируется
    между manager.html и index.html через событие storage.
 
+   Если запись отсутствует, используется системная тема
+   (prefers-color-scheme) и слушается её изменение; явный выбор пользователя
+   сохраняется и перекрывает системный.
+
    Public API:
-     WBTheme.get() / set(theme) / toggle() / apply() / sync()
+     WBTheme.get() / set(theme) / toggle() / apply() / sync() / isExplicit()
    Разметка:
      [data-theme-choice="dark|light"] — сегментированный выбор темы;
      [data-theme-toggle]             — кнопка-переключатель (солнце/луна).
@@ -13,22 +17,38 @@
 
     const STORAGE_KEY = 'whiteboard-theme';
     const THEMES = ['dark', 'light'];
-    const META_COLORS = { dark: '#171a1c', light: '#e6e9ec' };
+    const META_COLORS = { dark: '#1F1D19', light: '#F6F1E7' };
+    const media = typeof global.matchMedia === 'function'
+        ? global.matchMedia('(prefers-color-scheme: dark)')
+        : null;
+
+    function readStored() {
+        try {
+            const value = localStorage.getItem(STORAGE_KEY);
+            return THEMES.includes(value) ? value : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function systemTheme() {
+        return media && media.matches ? 'dark' : 'light';
+    }
 
     function normalize(value) {
-        return THEMES.includes(value) ? value : 'dark';
+        return THEMES.includes(value) ? value : systemTheme();
     }
 
     function storedTheme() {
-        try {
-            return normalize(localStorage.getItem(STORAGE_KEY));
-        } catch (error) {
-            return 'dark';
-        }
+        return readStored() || systemTheme();
     }
 
     function get() {
         return storedTheme();
+    }
+
+    function isExplicit() {
+        return readStored() !== null;
     }
 
     function translate(key) {
@@ -94,9 +114,18 @@
         apply(event.newValue);
         global.dispatchEvent(new CustomEvent('wb:themechange', { detail: { theme: get() } }));
     });
+    if (media) {
+        const onSystemChange = () => {
+            if (readStored()) return;
+            apply();
+            global.dispatchEvent(new CustomEvent('wb:themechange', { detail: { theme: get() } }));
+        };
+        if (typeof media.addEventListener === 'function') media.addEventListener('change', onSystemChange);
+        else if (typeof media.addListener === 'function') media.addListener(onSystemChange);
+    }
     global.addEventListener('wb:languagechange', syncControls);
 
     apply();
 
-    global.WBTheme = { get, set, toggle, apply, sync: syncControls };
+    global.WBTheme = { get, set, toggle, apply, sync: syncControls, isExplicit };
 })(window);

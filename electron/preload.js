@@ -1,6 +1,6 @@
 'use strict';
 
-// Kallisto — preload (Этап 1: узкий хост-интерфейс для renderer).
+// Mirvella — preload (Этап 1: узкий хост-интерфейс для renderer).
 //
 // Renderer работает в sandbox с contextIsolation и без nodeIntegration, поэтому
 // наружу отдаётся только минимальный API. Всё, что требует Node/системы
@@ -18,11 +18,11 @@ const APP_ORIGIN = 'app://kallisto';
 // только API рендерера, и `app` в нём не определён (проверено на Electron
 // 45.4.1: app.getVersion() бросает TypeError). Поэтому сведения о хосте —
 // версия и папка профиля — берём синхронным IPC-запросом из main-процесса.
-// Раньше здесь стоял app.getVersion(), из-за чего объявление KallistoHost
+// Раньше здесь стоял app.getVersion(), из-за чего объявление MirvellaHost
 // падало до exposeInMainWorld и хост-API в рендерере вообще не появлялся.
 const HOST_INFO = ipcRenderer.sendSync('host:info') || {};
 
-contextBridge.exposeInMainWorld('KallistoHost', {
+contextBridge.exposeInMainWorld('MirvellaHost', {
     isDesktop: true,
     scheme: APP_SCHEME,
     origin: APP_ORIGIN,
@@ -59,14 +59,14 @@ contextBridge.exposeInMainWorld('KallistoHost', {
         onProgress: (cb) => {
             if (typeof cb !== 'function') return () => {};
             const listener = (event, payload) => {
-                try { cb(payload || {}); } catch (error) { console.error('[KallistoHost]', error); }
+                try { cb(payload || {}); } catch (error) { console.error('[MirvellaHost]', error); }
             };
             ipcRenderer.on('updates:progress', listener);
             return () => ipcRenderer.removeListener('updates:progress', listener);
         }
     },
 
-    // Папка профиля (%APPDATA%\Kallisto).
+    // Папка профиля (%APPDATA%\Mirvella).
     dataDir: () => HOST_INFO.userData || '',
 
     // Открыть внешнюю ссылку в браузере.
@@ -86,12 +86,12 @@ contextBridge.exposeInMainWorld('KallistoHost', {
     },
 
     // Кастомная рамка (Этап 9): системных кнопок нет — рамка шлет сюда действия.
-    minimizeWindow: () => { ipcRenderer.send('kallisto:minimize'); },
-    toggleMaximizeWindow: () => { ipcRenderer.send('kallisto:toggle-maximize'); },
-    closeWindow: () => { ipcRenderer.send('kallisto:close'); },
+    minimizeWindow: () => { ipcRenderer.send('mirvella:minimize'); },
+    toggleMaximizeWindow: () => { ipcRenderer.send('mirvella:toggle-maximize'); },
+    closeWindow: () => { ipcRenderer.send('mirvella:close'); },
 
     // Кастомное меню «⋮» в рамке: то же действие, что и нативное меню.
-    menu: (action) => { if (typeof action === 'string') ipcRenderer.send('kallisto:menu-action', action); },
+    menu: (action) => { if (typeof action === 'string') ipcRenderer.send('mirvella:menu-action', action); },
 
     // Сохранить настройку профиля (тема/язык/масштаб) в settings.json (Этап 2).
     setSetting: (key, value) => {
@@ -102,10 +102,10 @@ contextBridge.exposeInMainWorld('KallistoHost', {
     onHostMessage: (cb) => {
         if (typeof cb !== 'function') return () => {};
         const listener = (event, payload) => {
-            try { cb(payload || {}); } catch (error) { console.error('[KallistoHost]', error); }
+            try { cb(payload || {}); } catch (error) { console.error('[MirvellaHost]', error); }
         };
-        ipcRenderer.on('kallisto', listener);
-        return () => ipcRenderer.removeListener('kallisto', listener);
+        ipcRenderer.on('mirvella', listener);
+        return () => ipcRenderer.removeListener('mirvella', listener);
     },
 
     // Зеркало Folders (Этап 3): транспорт к папке через IPC. main делает fs.
@@ -122,7 +122,7 @@ contextBridge.exposeInMainWorld('KallistoHost', {
     onFlushBackup: (cb) => {
         if (typeof cb !== 'function') return () => {};
         const listener = () => {
-            try { cb(); } catch (error) { console.error('[KallistoHost]', error); }
+            try { cb(); } catch (error) { console.error('[MirvellaHost]', error); }
         };
         ipcRenderer.on('host:flush-backup', listener);
         return () => ipcRenderer.removeListener('host:flush-backup', listener);

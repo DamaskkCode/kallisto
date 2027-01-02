@@ -5,7 +5,7 @@
  *
  * Запуск:  node tools/upload-release-asset.js [версия]
  * Версия по умолчанию — из package.json. Загружаются все ассеты
- * dist/Kallisto-Setup-<версия>.* (exe, .blockmap, .sha256).
+ * dist/Mirvella-Setup-<версия>.* (exe, .blockmap, .sha256).
  */
 'use strict';
 
@@ -16,7 +16,7 @@ const { execSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const VERSION = process.argv[2] || require(path.join(ROOT, 'package.json')).version;
 const DIST = path.join(ROOT, 'dist');
-const PREFIX = 'Kallisto-Setup-' + VERSION;
+const PREFIX = 'Mirvella-Setup-' + VERSION;
 
 function gitToken() {
     const out = execSync('git credential fill', {
@@ -36,7 +36,7 @@ function gitToken() {
     if (!files.length) { console.error('в dist нет файлов ' + PREFIX + '*'); process.exit(1); }
     console.log('версия', VERSION, '| файлов к загрузке:', files.length);
 
-    const release = await fetch('https://api.github.com/repos/DamaskkCode/kallisto/releases/tags/v' + VERSION, {
+    const release = await fetch('https://api.github.com/repos/DamaskkCode/mirvella/releases/tags/v' + VERSION, {
         headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' }
     }).then(r => r.json());
     if (!release.id) { console.error('релиз не найден:', JSON.stringify(release).slice(0, 300)); process.exit(1); }

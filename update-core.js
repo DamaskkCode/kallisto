@@ -50,11 +50,11 @@
         return Number.isInteger(value) && value > 0 ? value : 0;
     }
 
-    /** Служебная метка в описании релиза: <!-- kallisto-build:2 -->. */
+    /** Служебная метка в описании релиза: <!-- mirvella-build:2 -->. */
     function releaseMarker(release, key) {
         if (!release || typeof release !== 'object') return '';
         const body = typeof release.body === 'string' ? release.body : '';
-        const pattern = new RegExp('<!--\\s*kallisto-' + key + '\\s*:\\s*([^\\s<>]+)\\s*-->', 'i');
+        const pattern = new RegExp('<!--\\s*mirvella-' + key + '\\s*:\\s*([^\\s<>]+)\\s*-->', 'i');
         const match = body.match(pattern);
         return match ? match[1].trim() : '';
     }
@@ -73,7 +73,7 @@
         return latest > 0 && latest > current;
     }
 
-    /** Версия релиза: метка kallisto-version, иначе tag_name, иначе name. */
+    /** Версия релиза: метка mirvella-version, иначе tag_name, иначе name. */
     function versionFromRelease(release) {
         if (!release || typeof release !== 'object') return null;
         const fromMarker = parseVersion(releaseMarker(release, 'version'));
@@ -86,16 +86,16 @@
         return null;
     }
 
-    /** Имя установщика из имени ассета: «Kallisto-Setup-1.1.8.exe» → «1.1.8». */
+    /** Имя установщика из имени ассета: «Mirvella-Setup-1.1.8.exe» → «1.1.8». */
     function assetVersion(assetName) {
-        const match = String(assetName || '').match(/^Kallisto-Setup-(\d+(?:\.\d+)*)\.exe$/i);
+        const match = String(assetName || '').match(/^Mirvella-Setup-(\d+(?:\.\d+)*)\.exe$/i);
         return match ? match[1] : null;
     }
 
-    /** Имя файла установщика для записи: только «Kallisto-Setup-<числа>.exe». */
+    /** Имя файла установщика для записи: только «Mirvella-Setup-<числа>.exe». */
     function safeInstallerName(assetName) {
         const name = String(assetName || '');
-        return /^Kallisto-Setup-\d+(?:\.\d+)*\.exe$/i.test(name) ? name : '';
+        return /^Mirvella-Setup-\d+(?:\.\d+)*\.exe$/i.test(name) ? name : '';
     }
 
     /** Выбор установщика среди ассетов релиза (та же логика, что в Electron). */
@@ -109,7 +109,7 @@
         if (!exes.length) return null;
 
         if (version) {
-            const wanted = ('Kallisto-Setup-' + String(version).replace(/^v/i, '') + '.exe').toLowerCase();
+            const wanted = ('Mirvella-Setup-' + String(version).replace(/^v/i, '') + '.exe').toLowerCase();
             const exact = exes.find((asset) => asset.name.toLowerCase() === wanted);
             if (exact) return exact;
         }

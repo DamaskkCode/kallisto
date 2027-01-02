@@ -1016,7 +1016,7 @@ async function runBundleSmoke() {
     assert.strictEqual(typeof sandbox.__self.onmessage, 'function', 'протокол підписав onmessage');
 
     // init → ready (шрифти «завантажені» стаб-фетчем)
-    const UI_STACK = '"e-Ukraine", "Inter", sans-serif';
+    const UI_STACK = '"e-Ukraine", "Golos Text", sans-serif';
     await sandbox.__self.onmessage({ data: {
         type: 'init', baseUrl: 'http://localhost:47846/', lang: 'uk',
         strings: { 'видео': 'відео', 'video.defaultName': 'Відео' },
@@ -1028,13 +1028,12 @@ async function runBundleSmoke() {
     assert.strictEqual(ready.propysyFallback, false, 'файл Propysy є — фолбек не потрібен');
     const propysyFace = sandbox.__faces.find(f => f.family === 'Propysy');
     assert.ok(propysyFace && propysyFace.buffer.byteLength === 16, 'Propysy завантажено з файлу');
-    // UI-шрифты из typography.css: e-Ukraine ×3, Inter ×2, Golos Text ×2, JetBrains Mono ×2
+    // UI-шрифты из typography.css: e-Ukraine ×3, Golos Text ×2, JetBrains Mono ×2 (Inter удалён)
     const uiFamilies = sandbox.__faces.map(f => f.family).filter(f => f !== 'Propysy' && f !== 'Marck Script');
     assert.strictEqual(uiFamilies.filter(f => f === 'e-Ukraine').length, 3, 'e-Ukraine 3 начертания');
-    assert.strictEqual(uiFamilies.filter(f => f === 'Inter').length, 2, 'Inter cyr+lat');
+    assert.strictEqual(uiFamilies.filter(f => f === 'Inter').length, 0, 'Inter не загружается');
     assert.strictEqual(uiFamilies.filter(f => f === 'Golos Text').length, 2, 'Golos Text cyr+lat');
     assert.strictEqual(uiFamilies.filter(f => f === 'JetBrains Mono').length, 2, 'JetBrains Mono cyr+lat');
-    assert.ok(sandbox.__faces.some(f => f.family === 'Inter' && f.descriptors.unicodeRange && f.descriptors.unicodeRange.includes('U+0400')), 'Inter з unicode-range кирилиці');
     assert.ok(sandbox.__faces.some(f => f.family === 'Golos Text' && f.descriptors.unicodeRange && f.descriptors.unicodeRange.includes('U+0400')), 'Golos Text з unicode-range кирилиці');
     assert.ok(sandbox.__faces.some(f => f.family === 'JetBrains Mono' && f.descriptors.weight === '100 800'), 'JetBrains Mono weight 100 800');
 
@@ -1110,8 +1109,8 @@ async function runBundleSmoke() {
     assert.ok(sandbox.__drawCalls.some(c => c.prop === 'set:font' && String(c.value).includes(UI_STACK)), 'canvas-підписи на UI-стеку з head');
 
     // i18n-повідомлення (зміна мови): наступна збірка малює вже англійською
-    // і новим UI-стеком (en → Inter).
-    const EN_STACK = '"Inter", "Segoe UI", sans-serif';
+    // і новим UI-стеком (en → e-Ukraine).
+    const EN_STACK = '"e-Ukraine", "Segoe UI", sans-serif';
     sandbox.__drawCalls.length = 0;
     await sandbox.__self.onmessage({ data: {
         type: 'i18n', lang: 'en',
@@ -1130,7 +1129,7 @@ async function runBundleSmoke() {
     const textsEn = sandbox.__drawCalls.filter(c => c.prop === 'fillText').map(c => c.args[0]);
     assert.ok(textsEn.includes('VIDEO'), 'бейдж відео англійською: ' + JSON.stringify(textsEn));
     assert.ok(textsEn.some(t => String(t).includes('Video')), 'підпис відео англійською: ' + JSON.stringify(textsEn));
-    assert.ok(sandbox.__drawCalls.some(c => c.prop === 'set:font' && String(c.value).includes('"Inter"')), 'i18n оновлює UI-стек воркера');
+    assert.ok(sandbox.__drawCalls.some(c => c.prop === 'set:font' && String(c.value).includes('"e-Ukraine"')), 'i18n оновлює UI-стек воркера');
 
     // error-шлях: build з items=[null] → drawObject(null) кидає → error message
     // (протокол ловить і повідомляє; воркер не вмирає)
@@ -1206,7 +1205,7 @@ testAsync('воркер-бандл: без Propysy-Regular.otf (реліз) — 
 test('offscreenFontSourceMismatch: head реально малює Propysy + фолбек воркера → true', () => {
     const widths = { stack: 10, marck: 20, propysy: 10 };
     const sb = {
-        window: { __KALLISTO_HANDWRITING_FONT__: null },
+        window: { __MIRVELLA_HANDWRITING_FONT__: null },
         offscreenWorkerPropysyFallback: true,
         offscreenHeadPropysyShadowFailed: false,
         HANDWRITING_FONT_STACK: 'Propysy, "Marck Script", cursive',
@@ -1238,9 +1237,9 @@ test('offscreenFontSourceMismatch: head реально малює Propysy + фо
         'воркер має файл, а head не зміг підняти тінь — джерело не уніфіковано → R1');
     sb.offscreenHeadPropysyShadowFailed = false;
     sb.offscreenWorkerPropysyFallback = true;
-    sb.window.__KALLISTO_HANDWRITING_FONT__ = 'marck';
+    sb.window.__MIRVELLA_HANDWRITING_FONT__ = 'marck';
     assert.strictEqual(sb.__api.offscreenFontSourceMismatch(), false, 'примусовий marck — обидва на Marck');
-    sb.window.__KALLISTO_HANDWRITING_FONT__ = 'propysy';
+    sb.window.__MIRVELLA_HANDWRITING_FONT__ = 'propysy';
     assert.strictEqual(sb.__api.offscreenFontSourceMismatch(), true, 'примусовий propysy у head + фолбек воркера');
     sb.handwritingFontsReady = () => false;
     assert.strictEqual(sb.__api.offscreenFontSourceMismatch(), false, 'шрифти ще вантажаться — перевірка пізніше');

@@ -2,7 +2,7 @@
  *
  * На машине с Propysy снимает доску как есть. Сценарий «ПК без Propysy»
  * включается тем же приёмом, что и профиль в app.js:
- * window.__KALLISTO_HANDWRITING_FONT__ = 'marck'; затем профиль и раскладка
+ * window.__MIRVELLA_HANDWRITING_FONT__ = 'marck'; затем профиль и раскладка
  * пересчитываются, поэтому на снимке видны настоящие глифы Marck Script с
  * калиброванным кеглем, а не уменьшенная копия.
  *
@@ -46,7 +46,7 @@ const PROBE_OBJECTS = [
     const app = await _electron.launch({
         cwd: ROOT,
         args: ['.'],
-        env: { ...process.env, KALLISTO_USER_DATA_DIR: profile }
+        env: { ...process.env, MIRVELLA_USER_DATA_DIR: profile }
     });
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
@@ -116,7 +116,7 @@ const PROBE_OBJECTS = [
     await shot('oblique-propysy');
 
     const marck = await page.evaluate(async () => {
-        window.__KALLISTO_HANDWRITING_FONT__ = 'marck';
+        window.__MIRVELLA_HANDWRITING_FONT__ = 'marck';
         resetHandwritingFontProfile();
         refreshTextLayoutAfterFontLoad();
         const p = handwritingFontProfile();
@@ -131,7 +131,7 @@ const PROBE_OBJECTS = [
     await setupBoard('line');
     await shot('line-marck');
 
-    await page.evaluate(() => { window.__KALLISTO_HANDWRITING_FONT__ = 'propysy'; resetHandwritingFontProfile(); });
+    await page.evaluate(() => { window.__MIRVELLA_HANDWRITING_FONT__ = 'propysy'; resetHandwritingFontProfile(); });
     await setupBoard('line');
     await shot('line-propysy');
 

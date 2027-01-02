@@ -447,9 +447,9 @@ test('светлая тема: меню линий, каталог, направ
     const lightStart = appCss.indexOf(':root[data-theme="light"]');
     assert.ok(lightStart >= 0, 'в app.css нет светлой темы');
     const lightCss = appCss.slice(lightStart);
-    assert.ok(/html\[data-theme="light"\] \.line-choice-key\s*\{[^}]*background:\s*rgba\(15,\s*23,\s*42,\s*0\.06\)[^}]*border-color:\s*var\(--line-strong\)[^}]*color:\s*var\(--muted\)/.test(lightCss),
+    assert.ok(/html\[data-theme="light"\] \.line-choice-key\s*\{[^}]*background:\s*rgba\(29,\s*27,\s*24,\s*0\.06\)[^}]*border-color:\s*var\(--line-strong\)[^}]*color:\s*var\(--muted\)/.test(lightCss),
         'бейдж клавиши в светлой теме должен быть контрастным');
-    assert.ok(/html\[data-theme="light"\] \.line-choice\.active\s*\{[^}]*background:\s*rgba\(67,\s*81,\s*199,\s*0\.16\)/.test(lightCss),
+    assert.ok(/html\[data-theme="light"\] \.line-choice\.active\s*\{[^}]*background:\s*rgba\(181,\s*90,\s*27,\s*0\.16\)/.test(lightCss),
         'активный пункт меню линий в светлой теме слишком бледный');
     assert.ok(/html\[data-theme="light"\] \.line-choice\.active \.line-choice-key\s*\{[^}]*background:\s*var\(--accent\)[^}]*color:\s*#FFFFFF/.test(lightCss),
         'бейдж активной клавиши в светлой теме должен быть белым на акценте');
@@ -457,9 +457,9 @@ test('светлая тема: меню линий, каталог, направ
         'заголовок меню в светлой теме слишком бледный');
     assert.ok(/html\[data-theme="light"\] \.shape-category-header,\s*html\[data-theme="light"\] \.emoji-category-header\s*\{[^}]*color:\s*var\(--muted\)[^}]*font-weight:\s*700/.test(lightCss),
         'заголовки разделов каталога в светлой теме слишком бледные');
-    assert.ok(/html\[data-theme="light"\] \.shape-catalog button,[\s\S]{0,220}background:\s*#FAFAF7 !important;[\s\S]{0,120}border-color:\s*#AEB9C7 !important;/.test(lightCss),
+    assert.ok(/html\[data-theme="light"\] \.shape-catalog button,[\s\S]{0,220}background:\s*#FFFDF8 !important;[\s\S]{0,120}border-color:\s*#C4B8A5 !important;/.test(lightCss),
         'карточки фигур в светлой теме сливаются с панелью');
-    assert.ok(/html\[data-theme="light"\] \.shape-catalog svg \.hidden-edge\s*\{[^}]*rgba\(15,\s*23,\s*42,\s*0\.58\)/.test(lightCss),
+    assert.ok(/html\[data-theme="light"\] \.shape-catalog svg \.hidden-edge\s*\{[^}]*rgba\(29,\s*27,\s*24,\s*0\.58\)/.test(lightCss),
         'скрытые рёбра 3D-превью в светлой теме слишком бледные');
     const guides = appSource.slice(appSource.indexOf('function drawAlignmentGuides('), appSource.indexOf('function moveObject('));
     assert.ok(guides.includes('boardThemeName()') && guides.includes('#E11D48') && guides.includes('#15803D'),

@@ -5,11 +5,11 @@
  * закрытие меню по клику вне / Esc.
  *
  * Здесь же живёт мост сообщений главного процесса: main отправляет действия
- * меню в renderer каналом «kallisto», а страницы слушают DOM-событие
- * «kallisto-menu». Без этого моста «О программе», «Новая доска» и выход из
+ * меню в renderer каналом «mirvella», а страницы слушают DOM-событие
+ * «mirvella-menu». Без этого моста «О программе», «Новая доска» и выход из
  * режима презентации до страниц не доходили.
  *
- * В браузерном режиме (без KallistoHost) кнопки остаются видимыми, но действия
+ * В браузерном режиме (без MirvellaHost) кнопки остаются видимыми, но действия
  * — no-op: рамку можно посмотреть и без Electron.
  */
 (function () {
@@ -129,7 +129,7 @@
 
     // ==================== Хост и локализация ====================
 
-    function host() { return window.KallistoHost; }
+    function host() { return window.MirvellaHost; }
 
     /** Метод хоста, если он опубликован и есть. */
     function hostMethod(name) {
@@ -141,7 +141,7 @@
     function callHost(name) {
         const fn = hostMethod(name);
         if (!fn) return false;
-        try { fn(); } catch (error) { console.error('[KallistoHost]', error); }
+        try { fn(); } catch (error) { console.error('[MirvellaHost]', error); }
         return true;
     }
 
@@ -243,18 +243,18 @@
         if (action === 'help') {
             ensureHelp()
                 .then(() => { if (window.WBHelp) window.WBHelp.open(); })
-                .catch((error) => console.error('[Kallisto]', error));
+                .catch((error) => console.error('[Mirvella]', error));
             return;
         }
         if (action === 'about') {
             ensureAbout()
                 .then(() => { if (window.WBAbout) window.WBAbout.open(); })
-                .catch((error) => console.error('[Kallisto]', error));
+                .catch((error) => console.error('[Mirvella]', error));
             return;
         }
         const send = hostMethod('menu');
         if (!send) return;
-        try { send(action); } catch (error) { console.error('[KallistoHost]', error); }
+        try { send(action); } catch (error) { console.error('[MirvellaHost]', error); }
     }
 
     // ==================== Кнопки рамки ====================
@@ -290,7 +290,7 @@
     // ==================== Мост главного процесса ====================
 
     /**
-     * Сообщения main → DOM-событие «kallisto-menu».
+     * Сообщения main → DOM-событие «mirvella-menu».
      *
      * Страницы (app.js, manager.js) слушают именно это событие, но события
      * никто не выбрасывал: действия меню до них не доходили. Здесь появляется
@@ -302,10 +302,10 @@
         subscribe((message) => {
             const payload = message || {};
             try {
-                window.dispatchEvent(new CustomEvent('kallisto-menu', { detail: payload }));
+                window.dispatchEvent(new CustomEvent('mirvella-menu', { detail: payload }));
             } catch (error) {
                 const event = document.createEvent('CustomEvent');
-                event.initCustomEvent('kallisto-menu', false, false, payload);
+                event.initCustomEvent('mirvella-menu', false, false, payload);
                 window.dispatchEvent(event);
             }
             handleHostAction(payload.action, payload);
@@ -345,14 +345,14 @@
                 // его скрипт грузится отложенно и диалог откроется после загрузки.
                 ensureAbout()
                     .then(() => { if (window.WBAbout) window.WBAbout.open(); })
-                    .catch((error) => console.error('[Kallisto]', error));
+                    .catch((error) => console.error('[Mirvella]', error));
                 break;
             case 'help':
                 // Руководство общее для доски и рабочего стола (help.js);
                 // его скрипты грузятся отложенно и диалог откроется после загрузки.
                 ensureHelp()
                     .then(() => { if (window.WBHelp) window.WBHelp.open(); })
-                    .catch((error) => console.error('[Kallisto]', error));
+                    .catch((error) => console.error('[Mirvella]', error));
                 break;
             case 'new-board':
                 // На холсте списка досок нет — уходим в менеджер сразу к диалогу.
@@ -368,12 +368,12 @@
 
     // ==================== Заголовок окна ====================
 
-    // В верхней рамке теперь стоит фирменный знак Kallisto, а не название
+    // В верхней рамке теперь стоит фирменный знак Mirvella, а не название
     // доски. Функция оставлена как безопасный fallback: если на какой-то
     // странице ещё есть старый .win-title, он получит имя приложения.
     function setWindowTitle() {
         const titleEl = document.querySelector('.win-title');
-        if (titleEl) titleEl.textContent = 'Kallisto';
+        if (titleEl) titleEl.textContent = 'Mirvella';
     }
 
     // ==================== Инициализация ====================
@@ -431,7 +431,7 @@
             e.preventDefault();
             ensureHelp()
                 .then(() => { if (window.WBHelp) window.WBHelp.open(); })
-                .catch((error) => console.error('[Kallisto]', error));
+                .catch((error) => console.error('[Mirvella]', error));
         }, true);
     }
 
@@ -467,7 +467,7 @@
                 ? window.requestIdleCallback.bind(window)
                 : (fn) => setTimeout(fn, 2500);
             idle(() => {
-                ensureHelp().catch((error) => console.error('[Kallisto]', error));
+                ensureHelp().catch((error) => console.error('[Mirvella]', error));
             }, { timeout: 5000 });
         }
     }

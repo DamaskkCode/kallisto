@@ -236,7 +236,7 @@ function loadCore({ fsapi, mediaRecords, projects }) {
     };
 
     const { splitEntry } = fsapi;
-    const KallistoHost = {
+    const MirvellaHost = {
         isDesktop: true,
         settings: {},
         async getSetting(name) { return this.settings[name] || null; },
@@ -283,7 +283,7 @@ function loadCore({ fsapi, mediaRecords, projects }) {
         addEventListener: () => {},
         t: (s) => s,
         ProjectManager: makeProjectManager(projects),
-        KallistoHost
+        MirvellaHost
     };
     ctx.window = ctx;
 

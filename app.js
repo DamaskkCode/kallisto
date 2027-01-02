@@ -12,6 +12,26 @@ let ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
 const $ = (selector) => document.querySelector(selector); // Утилиты для быстрого поиска элементов в DOM
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
+// Inline-іконки інтерфейсу (без емодзі та юнікод-гліфів). Той самий штриховий
+// набір 24×24, що й у chrome.css (.ui-icon), але рядками — для innerHTML.
+function uiIcon(body) {
+    return '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + body + '</svg>';
+}
+const UI_ICONS = {
+    close: uiIcon('<path d="M6 6l12 12M18 6 6 18"/>'),
+    plus: uiIcon('<path d="M12 5v14M5 12h14"/>'),
+    external: uiIcon('<path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>'),
+    check: uiIcon('<path d="m5 12.5 4.5 4.5L19 7"/>'),
+    pencil: uiIcon('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
+    star: uiIcon('<path d="M12 3.6l2.55 5.17 5.7.83-4.13 4.03.98 5.68L12 16.63 6.9 19.31l.98-5.68L3.75 9.6l5.7-.83Z" style="fill:currentColor;stroke:none"/>'),
+    eye: uiIcon('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>'),
+    eyeOff: uiIcon('<path d="M3 3l18 18"/><path d="M10.6 6.1A10.9 10.9 0 0 1 12 6c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3.4 4"/><path d="M6.3 7.6A16.7 16.7 0 0 0 2.5 12S6 18.5 12 18.5a10 10 0 0 0 4.4-1"/>'),
+    play: uiIcon('<path d="M8 5.5v13l10-6.5Z" style="fill:currentColor;stroke:none"/>'),
+    stop: uiIcon('<rect x="6.5" y="6.5" width="11" height="11" rx="1.5" style="fill:currentColor;stroke:none"/>'),
+    page: uiIcon('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>'),
+    infinite: uiIcon('<path d="M7 9c-2 0-3.5 1.5-3.5 3s1.5 3 3.5 3c4 0 6-6 10-6 2 0 3.5 1.5 3.5 3s-1.5 3-3.5 3c-4 0-6-6-10-6Z"/>')
+};
+
 // R2: URL цього файлу. document.currentScript валідний лише під час синхронного
 // виконання скрипту, тому фіксуємо сразу при завантаженні. Потрібен для генерації
 // воркер-бандлу: fetch власного джерела app.js і витяг з нього рендер-замкнення.
@@ -2881,7 +2901,7 @@ function offscreenFontSourceMismatch() {
     // Воркер має файл Propysy; якщо head не зумів підняти тінь із того самого
     // файлу (помилка fetch/немає FontFace), джерело не уніфіковано — R1.
     if (!offscreenWorkerPropysyFallback) return offscreenHeadPropysyShadowFailed === true;
-    if (window.__KALLISTO_HANDWRITING_FONT__ === 'marck') return false;
+    if (window.__MIRVELLA_HANDWRITING_FONT__ === 'marck') return false;
     if (typeof handwritingFontsReady === 'function' && !handwritingFontsReady()) return false;
     try {
         const probe = document.createElement('canvas');
@@ -2892,7 +2912,7 @@ function offscreenFontSourceMismatch() {
             probeCtx.font = '100px ' + family;
             return probeCtx.measureText('Прописи').width;
         };
-        const forced = window.__KALLISTO_HANDWRITING_FONT__;
+        const forced = window.__MIRVELLA_HANDWRITING_FONT__;
         const headFamily = forced === 'propysy' ? 'Propysy' : HANDWRITING_FONT_STACK;
         // head рисует Marck Script (стек без Propysy упал на запасной) — з воркером
         // збігається; якщо ж head реально має Propysy (системний/файл) — R1-фолбек.
@@ -3007,7 +3027,7 @@ function offscreenEnsureWorker() {
             strings: offscreenI18nStrings(),
             uiFontStack,
             monoFontStack,
-            handwritingFont: window.__KALLISTO_HANDWRITING_FONT__ || null,
+            handwritingFont: window.__MIRVELLA_HANDWRITING_FONT__ || null,
             renderScale
         });
     }).catch(error => {
@@ -4150,8 +4170,6 @@ function offscreenWorkerProtocol() {
                 ['e-Ukraine', 'fonts/e-Ukraine-Regular.woff2', { weight: '300 400' }],
                 ['e-Ukraine', 'fonts/e-Ukraine-Medium.woff2', { weight: '500 600' }],
                 ['e-Ukraine', 'fonts/e-Ukraine-Bold.woff2', { weight: '700 900' }],
-                ['Inter', 'fonts/inter-cyrillic-wght-normal.woff2', { weight: '100 900', unicodeRange: 'U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116' }],
-                ['Inter', 'fonts/inter-latin-wght-normal.woff2', { weight: '100 900', unicodeRange: 'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD' }],
                 ['Golos Text', 'fonts/golos-text-cyrillic-wght-normal.woff2', { weight: '400 900', unicodeRange: 'U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116' }],
                 ['Golos Text', 'fonts/golos-text-latin-wght-normal.woff2', { weight: '400 900', unicodeRange: 'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD' }],
                 ['JetBrains Mono', 'fonts/jetbrains-mono-cyrillic-wght-normal.woff2', { weight: '100 800', unicodeRange: 'U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116' }],
@@ -4247,7 +4265,7 @@ function offscreenWorkerProtocol() {
                 if (data.strings) window.WB_I18N_STRINGS = data.strings;
                 if (data.uiFontStack) uiFontStack = data.uiFontStack;
                 if (data.monoFontStack) monoFontStack = data.monoFontStack;
-                if (data.handwritingFont) window.__KALLISTO_HANDWRITING_FONT__ = data.handwritingFont;
+                if (data.handwritingFont) window.__MIRVELLA_HANDWRITING_FONT__ = data.handwritingFont;
                 workerLoadFonts(data.baseUrl);
                 await workerFontsPromise;
                 self.postMessage({ type: 'ready', propysyFallback: workerFontFallback });
@@ -5215,7 +5233,7 @@ const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "
 /**
  * UI-шрифты для подписей на canvas (бейджи видео, подсказки углов).
  * Берём их из CSS-переменных, чтобы canvas совпадал с интерфейсом
- * и переключался вместе с языком (uk → e-Ukraine, en → Inter, ru → Golos Text).
+ * и переключался вместе с языком (uk/en → e-Ukraine, ru → Golos Text).
  */
 let uiFontStack = '"Segoe UI", sans-serif';
 let monoFontStack = 'Consolas, monospace';
@@ -8108,12 +8126,12 @@ let connectorAnimationStart = 0;
 let connectorAnimationLastPaint = 0;
 let suppressConnectorAnimation = false;
 const CONNECTOR_CAP_ICONS = {
-    none: '—',
-    arrow: '➤',
-    circle: '●',
-    ring: '○',
-    square: '■',
-    diamond: '◆'
+    none: uiIcon('<path d="M5 12h14"/>'),
+    arrow: uiIcon('<path d="M4 12h14"/><path d="m13 7 5 5-5 5"/>'),
+    circle: uiIcon('<circle cx="12" cy="12" r="5.5" style="fill:currentColor;stroke:none"/>'),
+    ring: uiIcon('<circle cx="12" cy="12" r="5.5"/>'),
+    square: uiIcon('<rect x="6.5" y="6.5" width="11" height="11" style="fill:currentColor;stroke:none"/>'),
+    diamond: uiIcon('<path d="M12 5.5 18.5 12 12 18.5 5.5 12Z" style="fill:currentColor;stroke:none"/>')
 };
 
 // Подписи наконечников — ключи словаря: в подсказке кнопки показываем
@@ -9861,7 +9879,7 @@ function traceConnectorStraightPath(points) {
     traceConnectorSegments(points, connectorStraightSegments(points));
 }
 
-const CONNECTOR_LABEL_FONT = 'Inter, "Segoe UI", Arial, sans-serif';
+const CONNECTOR_LABEL_FONT = '"e-Ukraine", "Golos Text", "Segoe UI", Arial, sans-serif';
 
 /** Точка й кут на маршруті за часткою довжини [0, 1]. */
 function connectorPathPosition(connector, progress = 0.5, samplesOverride = null) {
@@ -15043,7 +15061,7 @@ function createGraphFunctionRow(fn, idx) {
     closeBtn.type = 'button';
     closeBtn.className = 'close-btn';
     closeBtn.dataset.removeIndex = String(idx);
-    closeBtn.textContent = '×';
+    closeBtn.innerHTML = UI_ICONS.close;
     row.appendChild(closeBtn);
 
     return row;
@@ -15770,7 +15788,7 @@ function updatePageUI() {
     else if ($('#page-menu') && !$('#page-menu').hidden) renderPageMenu();
 
     const modeIcon = $('#board-mode-icon');
-    if (modeIcon) modeIcon.textContent = documentMode ? '▤' : '∞';
+    if (modeIcon) modeIcon.innerHTML = documentMode ? UI_ICONS.page : UI_ICONS.infinite;
     if ($('#board-mode-label')) {
         $('#board-mode-label').textContent = documentMode
             ? t('Документ {format}', { format: state.page.size })
@@ -16166,7 +16184,7 @@ function renderPageMenu(force = false) {
         remove.type = 'button';
         remove.className = 'page-menu-delete';
         remove.dataset.deletePage = String(index);
-        remove.textContent = '×';
+        remove.innerHTML = UI_ICONS.close;
         remove.disabled = state.page.count <= PAGE_MIN_COUNT;
         const removeLabel = t('Видалити сторінку {n}', { n: index + 1 });
         remove.title = removeLabel;
@@ -16182,7 +16200,7 @@ function renderPageMenu(force = false) {
     if (addButton) {
         addButton.disabled = state.page.count >= PAGE_MAX_COUNT;
         addButton.title = t('Додати сторінку');
-        addButton.textContent = `＋ ${t('Додати сторінку')}`;
+        addButton.innerHTML = UI_ICONS.plus + `<span>${t('Додати сторінку')}</span>`;
     }
     requestAnimationFrame(() => {
         const active = list.querySelector('.page-menu-row.active');
@@ -17324,7 +17342,7 @@ const VIDEO_SERVER_PORT = 47831;
 // В настольной версии (Electron) видео-обёртку отдаёт тот же внутренний протокол
 // app:// — внешний server.ps1 не нужен. В браузерной версии (app-server.ps1 /
 // server.ps1) остается localhost:47831. Признак десктопа — флаг из preload.
-const isDesktopHost = typeof window !== 'undefined' && !!window.KallistoHost && window.KallistoHost.isDesktop === true;
+const isDesktopHost = typeof window !== 'undefined' && !!window.MirvellaHost && window.MirvellaHost.isDesktop === true;
 const VIDEO_SERVER_ORIGIN = isDesktopHost ? 'app://kallisto' : `http://127.0.0.1:${VIDEO_SERVER_PORT}`;
 let videoServerProbe = { at: 0, available: false, promise: null };
 
@@ -17471,7 +17489,7 @@ function startInlineVideo(object) {
     close.className = 'inline-video-close';
     close.title = 'Закрыть видео';
     close.setAttribute('aria-label', 'Закрыть видео');
-    close.textContent = '×';
+    close.innerHTML = UI_ICONS.close;
     close.addEventListener('click', event => {
         event.preventDefault();
         event.stopPropagation();
@@ -17490,7 +17508,7 @@ function startInlineVideo(object) {
             external.rel = 'noopener noreferrer';
             external.title = object.provider === 'youtube' ? 'Открыть на YouTube' : 'Открыть ссылку в новой вкладке';
             external.setAttribute('aria-label', external.title);
-            external.textContent = '↗';
+            external.innerHTML = UI_ICONS.external;
             frame.append(external);
         }
     }
@@ -17973,7 +17991,7 @@ function renderGraphFunctionRows(graph) {
         const color = document.createElement('input');
         color.type = 'color'; color.value = fn.color || '#6366F1'; color.dataset.functionColorIndex = String(index); color.setAttribute('aria-label', t('Цвет функции {index}', { index: index + 1 }));
         const remove = document.createElement('button');
-        remove.type = 'button'; remove.textContent = '×'; remove.title = t('Удалить функцию'); remove.dataset.removeFunction = String(index);
+        remove.type = 'button'; remove.innerHTML = UI_ICONS.close; remove.title = t('Удалить функцию'); remove.dataset.removeFunction = String(index);
         row.append(expression, preview, color, remove);
         container.append(row);
     });
@@ -19092,7 +19110,7 @@ function handwritingFontsReady() {
 /**
  * Профіль активного рукописного шрифта: коефіцієнт кегля та частка baseline.
  * Для діагностики/скриншотів можна примусово вибрати сімейство через
- * window.__KALLISTO_HANDWRITING_FONT__ = 'propysy' | 'marck' (у продакшені
+ * window.__MIRVELLA_HANDWRITING_FONT__ = 'propysy' | 'marck' (у продакшені
  * ніхто цього не виставляє, тому поводження не змінюється).
  */
 function handwritingFontProfile() {
@@ -19116,7 +19134,7 @@ function handwritingFontProfile() {
             const metrics = probeCtx.measureText('ш');
             return Number(metrics.actualBoundingBoxAscent) / 100;
         };
-        const forced = typeof window !== 'undefined' ? window.__KALLISTO_HANDWRITING_FONT__ : null;
+        const forced = typeof window !== 'undefined' ? window.__MIRVELLA_HANDWRITING_FONT__ : null;
         const activeFamily = forced === 'marck'
             ? '"Marck Script"'
             : forced === 'propysy'
@@ -19151,11 +19169,11 @@ function textRenderSize(object, size) {
 
 /** Ефективний шрифт текстового об'єкта: рукописний (Propysy) або друкований.
  *  Якщо Propysy немає (чистий клон репозиторію), беремо Marck Script — OFL-замінник.
- *  Діагностичний override (window.__KALLISTO_HANDWRITING_FONT__) дозволяє
+ *  Діагностичний override (window.__MIRVELLA_HANDWRITING_FONT__) дозволяє
  *  зняти екран «ПК без Propysy» на машині, де Propysy встановлений. */
 function textFontFamily(object) {
     if (!object.handwriting) return object.font || 'Times New Roman';
-    const forced = typeof window !== 'undefined' ? window.__KALLISTO_HANDWRITING_FONT__ : null;
+    const forced = typeof window !== 'undefined' ? window.__MIRVELLA_HANDWRITING_FONT__ : null;
     if (forced === 'marck') return '"Marck Script"';
     if (forced === 'propysy') return 'Propysy';
     return HANDWRITING_FONT_STACK;
@@ -25855,7 +25873,7 @@ function hidePresentationToast() {
 }
 
 /**
- * Полноэкранный режим средствами Kallisto.
+ * Полноэкранный режим средствами Mirvella.
  *
  * В desktop-версии HTML-полный экран (requestFullscreen) растягивает страницу
  * только внутри окна: системная панель задач и полоса меню остаются, и доска не
@@ -25864,7 +25882,7 @@ function hidePresentationToast() {
  * Возвращает true, если запрос ушёл хосту.
  */
 function requestHostPresentation(on) {
-    const host = window.KallistoHost;
+    const host = window.MirvellaHost;
     if (!host || typeof host.setPresentation !== 'function') return false;
     try {
         host.setPresentation(on);
@@ -25920,7 +25938,7 @@ document.addEventListener('fullscreenchange', () => {
 
 // Desktop-версия: полноэкранный режим ставит главный процесс, поэтому DOM-событие
 // fullscreenchange не приходит. О выходе (Esc, F11) сообщает хост.
-window.addEventListener('kallisto-menu', (event) => {
+window.addEventListener('mirvella-menu', (event) => {
     const msg = event.detail || {};
     if (msg.action === 'presentation-exit' && isPresentationMode()) setPresentationMode(false);
 });
@@ -27218,7 +27236,7 @@ function syncSelectionCommonControl(control, param, objects, allLocked) {
         if (!mixed && value) renderEmojiVisual(control, value);
         else control.textContent = '—';
     } else if (param === 'connector.startCap' || param === 'connector.endCap') {
-        control.textContent = mixed ? '—' : connectorCapIcon(value);
+        control.innerHTML = mixed ? '—' : connectorCapIcon(value);
     } else if (param === 'graph.unit') {
         control.textContent = mixed ? '—' : `${Math.round(Number(value) || 0)} px`;
     }
@@ -27452,11 +27470,11 @@ function updatePanels() {
     const startCap = selectedConnector?.startCap || state.connectorStartCap || 'none';
     const endCap = selectedConnector?.endCap || state.connectorEndCap || 'arrow';
     if ($('#connector-start-cap')) {
-        $('#connector-start-cap').textContent = connectorCapIcon(startCap);
+        $('#connector-start-cap').innerHTML = connectorCapIcon(startCap);
         $('#connector-start-cap').title = t('Початок: {cap}', { cap: connectorCapName(startCap) });
     }
     if ($('#connector-end-cap')) {
-        $('#connector-end-cap').textContent = connectorCapIcon(endCap);
+        $('#connector-end-cap').innerHTML = connectorCapIcon(endCap);
         $('#connector-end-cap').title = t('Кінець: {cap}', { cap: connectorCapName(endCap) });
     }
     if ($('#connector-label-toggle')) {
@@ -27551,7 +27569,7 @@ function updatePanels() {
             eye.className = 'layer-eye';
             eye.type = 'button';
             eye.title = layer.visible ? 'Скрыть слой' : 'Показать слой';
-            eye.textContent = layer.visible ? '◉' : '○';
+            eye.innerHTML = layer.visible ? UI_ICONS.eye : UI_ICONS.eyeOff;
             eye.addEventListener('click', event => {
                 event.stopPropagation();
                 remember();
@@ -27592,7 +27610,7 @@ function updatePanels() {
     if (videoPlayButton) {
         videoPlayButton.hidden = !(selected?.type === 'video' && hasSingleSelection && viewMode === 'Свойства');
         if (selected?.type === 'video') {
-            videoPlayButton.textContent = isInlineVideoActive(selected.id) ? '■ Остановить видео' : '▶ Воспроизвести видео';
+            videoPlayButton.innerHTML = isInlineVideoActive(selected.id) ? (UI_ICONS.stop + '<span>Остановить видео</span>') : (UI_ICONS.play + '<span>Воспроизвести видео</span>');
         }
     }
     // Стан графіка синхронізуємо незалежно від панелі інспектора:
@@ -28168,7 +28186,7 @@ function renderShortcutBindings() {
                     clear.className = 'shortcut-bind-clear';
                     clear.dataset.shortcutClear = 'true';
                     clear.title = t('Очистить');
-                    clear.textContent = '×';
+                    clear.innerHTML = UI_ICONS.close;
                     button.append(clear);
                 } else {
                     // Пустой слот — прочерк: «Не назначено» не влезает в узкую
@@ -30769,7 +30787,7 @@ function printPaperSize(size) {
  * он показывает окно с документом и системный диалог печати.
  */
 async function sendDocumentToPrinter(html, pageSize, title) {
-    const host = window.KallistoHost;
+    const host = window.MirvellaHost;
     if (!host || typeof host.printHtml !== 'function') {
         // Без хоста (браузерный режим) печатаем через отдельное окно.
         printDocumentInPopup(html);
@@ -31302,7 +31320,7 @@ function renderPaletteContent() {
     const editBtn = document.createElement('button');
     editBtn.className = `palette-action-btn ${favoritesEditMode ? 'edit-save-btn' : ''}`;
     editBtn.title = favoritesEditMode ? 'Завершить редактирование' : 'Редактировать избранное';
-    editBtn.innerHTML = favoritesEditMode ? '✓' : '✏️';
+    editBtn.innerHTML = favoritesEditMode ? UI_ICONS.check : UI_ICONS.pencil;
     editBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         favoritesEditMode = !favoritesEditMode;
@@ -31331,14 +31349,14 @@ function renderPaletteContent() {
                 if (isSameColor(color, activeColor)) {
                     const check = document.createElement('span');
                     check.className = 'swatch-check';
-                    check.textContent = '✓';
+                    check.innerHTML = UI_ICONS.check;
                     swatch.append(check);
                 }
 
                 if (favoritesEditMode) {
                     const badge = document.createElement('div');
                     badge.className = 'fav-delete-badge';
-                    badge.textContent = '✕';
+                    badge.innerHTML = UI_ICONS.close;
                     swatch.append(badge);
 
                     swatch.addEventListener('click', (e) => {
@@ -31389,14 +31407,14 @@ function renderPaletteContent() {
                 if (isFav && favoritesEditMode) {
                     const star = document.createElement('span');
                     star.className = 'swatch-star';
-                    star.textContent = '★';
+                    star.innerHTML = UI_ICONS.star;
                     swatch.append(star);
                 }
 
                 if (isSameColor(color, activeColor)) {
                     const check = document.createElement('span');
                     check.className = 'swatch-check';
-                    check.textContent = '✓';
+                    check.innerHTML = UI_ICONS.check;
                     swatch.append(check);
                 }
 
@@ -31427,7 +31445,7 @@ function renderPaletteContent() {
                 if (isSameColor('transparent', activeColor)) {
                     const check = document.createElement('span');
                     check.className = 'swatch-check';
-                    check.textContent = '✓';
+                    check.innerHTML = UI_ICONS.check;
                     noColor.append(check);
                 }
 

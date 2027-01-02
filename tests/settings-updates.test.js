@@ -30,7 +30,7 @@ function assert(condition, message) {
 // settings.js — CommonJS-модуль, требуем напрямую.
 const settings = require('../electron/settings.js');
 
-let workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-settings-'));
+let workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-settings-'));
 
 test('по умолчанию downloadsUrl равен null', () => {
     const s = settings.getSettings(workDir);
@@ -39,7 +39,7 @@ test('по умолчанию downloadsUrl равен null', () => {
 });
 
 test('запись downloadsUrl атомарно и чтение назад даёт тот же путь', () => {
-    const url = 'C:\\Users\\Demo\\Documents\\Kallisto Releases';
+    const url = 'C:\\Users\\Demo\\Documents\\Mirvella Releases';
     const merged = settings.setSettings(workDir, { downloadsUrl: url });
     assert(merged.downloadsUrl === url, 'setSettings вернул установленное значение');
 
@@ -72,7 +72,7 @@ test('пустое значение (null) очищает ранее задан�
 });
 
 test('битый settings.json не блочит запуск — возвращаются значения по умолчанию', () => {
-    const badDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-bad-'));
+    const badDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-bad-'));
     fs.writeFileSync(path.join(badDir, 'settings.json'), '{ не json', 'utf8');
     const s = settings.getSettings(badDir);
     assert(s.downloadsUrl === null, 'битый файл → дефолты, а не исключение');
@@ -85,7 +85,7 @@ test('регресс: последовательные частичные зап
     // Настройки пишутся частями: тема, язык, геометрия окна, путь зеркала.
     // Раньше setSettings сливал только со значениями по умолчанию, поэтому
     // запись геометрии при закрытии окна стирала выбранную папку зеркала.
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-partial-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-partial-'));
     settings.setSettings(dir, { foldersPath: 'D:\\Docs\\Whiteboard' });
     settings.setSettings(dir, { language: 'ru' });
     settings.setSettings(dir, { window: { width: 1600, height: 900 } });
@@ -100,7 +100,7 @@ test('регресс: последовательные частичные зап
 });
 
 test('регресс: явный null очищает значение, а не игнорируется', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-clear-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-clear-'));
     settings.setSettings(dir, { foldersPath: 'D:\\Docs\\Whiteboard', downloadsUrl: 'D:\\Rel' });
     const cleared = settings.setSettings(dir, { foldersPath: null });
     assert(cleared.foldersPath === null, 'foldersPath очищен: ' + cleared.foldersPath);
@@ -110,7 +110,7 @@ test('регресс: явный null очищает значение, а не �
 });
 
 test('autoUpdate: по умолчанию выключен, сохраняется строго boolean', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-autoupdate-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-autoupdate-'));
     assert(settings.getSettings(dir).autoUpdate === false, 'дефолт false');
 
     settings.setSettings(dir, { autoUpdate: true });

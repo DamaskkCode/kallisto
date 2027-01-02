@@ -88,7 +88,7 @@ test('main: путь профиля переопределяется для те
     // APPDATA на Windows системный путь игнорирует, поэтому автотесты должны
     // уметь увести профиль в отдельную папку — иначе они пишут в профиль
     // пользователя (так менялся режим страниц у доски при проверке печати).
-    assert.ok(/process\.env\.KALLISTO_USER_DATA_DIR/.test(mainSrc),
+    assert.ok(/process\.env\.MIRVELLA_USER_DATA_DIR/.test(mainSrc),
         'путь профиля переопределяется переменной окружения');
     assert.ok(/app\.setPath\('userData', USER_DATA_DIR\)/.test(mainSrc),
         'и переопределение применяется к userData');

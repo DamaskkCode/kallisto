@@ -79,8 +79,8 @@ test('available: расчёт updates:check — latest 1.1.9 против уст
     const release = {
         tag_name: 'v1.1.9',
         assets: [
-            { name: 'Kallisto-Setup-1.1.9.exe.blockmap', size: 100 },
-            { name: 'Kallisto-Setup-1.1.9.exe', size: 129157832 }
+            { name: 'Mirvella-Setup-1.1.9.exe.blockmap', size: 100 },
+            { name: 'Mirvella-Setup-1.1.9.exe', size: 129157832 }
         ]
     };
     const currentVersion = '1.1.8';
@@ -91,26 +91,26 @@ test('available: расчёт updates:check — latest 1.1.9 против уст
         ? updates.compareVersions(latestVersionText, currentVersion) > 0
         : false;
     assert.strictEqual(latestVersionText, '1.1.9');
-    assert(asset && asset.name === 'Kallisto-Setup-1.1.9.exe',
+    assert(asset && asset.name === 'Mirvella-Setup-1.1.9.exe',
         'установщик выбран по точному имени строки версии');
     assert.strictEqual(available, true, '1.1.9 новее 1.1.8 → обновляется');
 });
 
 test('versionFromRelease: tag_name приоритетнее name', () => {
     assert.deepStrictEqual(
-        updates.versionFromRelease({ tag_name: 'v1.2.0', name: 'Kallisto 9.9.9' }),
+        updates.versionFromRelease({ tag_name: 'v1.2.0', name: 'Mirvella 9.9.9' }),
         [1, 2, 0]);
     assert.deepStrictEqual(
-        updates.versionFromRelease({ tag_name: 'not-a-version', name: 'Kallisto 1.2.0' }),
+        updates.versionFromRelease({ tag_name: 'not-a-version', name: 'Mirvella 1.2.0' }),
         [1, 2, 0]);
     assert.strictEqual(updates.versionFromRelease(null), null);
 });
 
 test('releaseBuild/isUpdateAvailable: перевыпуск той же версии с новой сборкой', () => {
     // Версия 1.2.1 остаётся той же, но исправленная сборка помечается в
-    // описании релиза: <!-- kallisto-build:2 -->. Установленная сборка 1
+    // описании релиза: <!-- mirvella-build:2 -->. Установленная сборка 1
     // должна увидеть обновление, а сборка 2 — считать себя актуальной.
-    assert.strictEqual(updates.releaseBuild({ body: 'Описание\n<!-- kallisto-build:2 -->\n' }), 2);
+    assert.strictEqual(updates.releaseBuild({ body: 'Описание\n<!-- mirvella-build:2 -->\n' }), 2);
     assert.strictEqual(updates.releaseBuild({ body: 'без метки' }), 0);
     assert.strictEqual(updates.releaseBuild(null), 0);
     assert.strictEqual(updates.parseBuild('2'), 2);
@@ -126,13 +126,13 @@ test('releaseBuild/isUpdateAvailable: перевыпуск той же верс�
     assert.strictEqual(updates.isUpdateAvailable('1.2.1', '1.2.2', 9, 1), false);
 });
 
-test('versionFromRelease: метка kallisto-version важнее tag_name', () => {
+test('versionFromRelease: метка mirvella-version важнее tag_name', () => {
     // Нужна для переходного релиза-мостика: тег может быть v1.2.2, чтобы
     // старые 1.2.1 увидели обновление, а продукт остаётся 1.2.1.
     assert.deepStrictEqual(
         updates.versionFromRelease({
             tag_name: 'v1.2.2',
-            body: '<!-- kallisto-version:1.2.1 -->\n<!-- kallisto-build:2 -->'
+            body: '<!-- mirvella-version:1.2.1 -->\n<!-- mirvella-build:2 -->'
         }),
         [1, 2, 1]);
 });
@@ -141,26 +141,26 @@ test('versionFromRelease: метка kallisto-version важнее tag_name', ()
 
 const RELEASE = {
     tag_name: 'v1.1.8',
-    name: 'Kallisto 1.1.8',
+    name: 'Mirvella 1.1.8',
     assets: [
-        { name: 'Kallisto-Setup-1.1.8.exe.blockmap', size: 100 },
-        { name: 'Kallisto-Setup-1.1.8.exe.sha256', size: 91 },
-        { name: 'Kallisto-Setup-1.1.8.exe', size: 129143275 }
+        { name: 'Mirvella-Setup-1.1.8.exe.blockmap', size: 100 },
+        { name: 'Mirvella-Setup-1.1.8.exe.sha256', size: 91 },
+        { name: 'Mirvella-Setup-1.1.8.exe', size: 129143275 }
     ]
 };
 
 test('pickInstallerAsset: точное совпадение по версии релиза', () => {
     const asset = updates.pickInstallerAsset(RELEASE, '1.1.8');
     assert(asset, 'установщик найден');
-    assert.strictEqual(asset.name, 'Kallisto-Setup-1.1.8.exe');
+    assert.strictEqual(asset.name, 'Mirvella-Setup-1.1.8.exe');
 });
 
 test('pickInstallerAsset: .blockmap и .sha256 не считаются установщиками', () => {
     const release = {
         tag_name: 'v1.1.8',
         assets: [
-            { name: 'Kallisto-Setup-1.1.8.exe.blockmap', size: 100 },
-            { name: 'Kallisto-Setup-1.1.8.exe.sha256', size: 91 }
+            { name: 'Mirvella-Setup-1.1.8.exe.blockmap', size: 100 },
+            { name: 'Mirvella-Setup-1.1.8.exe.sha256', size: 91 }
         ]
     };
     assert.strictEqual(updates.pickInstallerAsset(release, '1.1.8'), null);
@@ -170,25 +170,25 @@ test('pickInstallerAsset: без точного совпадения — сам�
     const release = {
         tag_name: 'v1.1.8',
         assets: [
-            { name: 'Kallisto-Setup-1.1.7.exe', size: 100 },
-            { name: 'Kallisto-Setup-1.1.8.exe', size: 200 },
+            { name: 'Mirvella-Setup-1.1.7.exe', size: 100 },
+            { name: 'Mirvella-Setup-1.1.8.exe', size: 200 },
             { name: 'other-tool.exe', size: 50 }
         ]
     };
     const asset = updates.pickInstallerAsset(release, '1.1.8');
-    assert.strictEqual(asset.name, 'Kallisto-Setup-1.1.8.exe');
+    assert.strictEqual(asset.name, 'Mirvella-Setup-1.1.8.exe');
 });
 
 test('pickInstallerAsset: pending-ассеты игнорируются', () => {
     const release = {
         tag_name: 'v1.1.8',
         assets: [
-            { name: 'Kallisto-Setup-1.1.8.exe', size: 100, state: 'pending' },
-            { name: 'Kallisto-Setup-1.1.7.exe', size: 90 }
+            { name: 'Mirvella-Setup-1.1.8.exe', size: 100, state: 'pending' },
+            { name: 'Mirvella-Setup-1.1.7.exe', size: 90 }
         ]
     };
     const asset = updates.pickInstallerAsset(release, '1.1.8');
-    assert.strictEqual(asset.name, 'Kallisto-Setup-1.1.7.exe');
+    assert.strictEqual(asset.name, 'Mirvella-Setup-1.1.7.exe');
 });
 
 test('pickInstallerAsset: пустой релиз → null', () => {
@@ -196,22 +196,22 @@ test('pickInstallerAsset: пустой релиз → null', () => {
     assert.strictEqual(updates.pickInstallerAsset(null, '1.1.8'), null);
 });
 
-test('assetVersion и safeInstallerName: только Kallisto-Setup-<числа>.exe', () => {
-    assert.strictEqual(updates.assetVersion('Kallisto-Setup-1.1.8.exe'), '1.1.8');
-    assert.strictEqual(updates.assetVersion('Kallisto-Setup-1.1.8.exe.sha256'), null);
-    assert.strictEqual(updates.safeInstallerName('Kallisto-Setup-1.1.8.exe'), 'Kallisto-Setup-1.1.8.exe');
+test('assetVersion и safeInstallerName: только Mirvella-Setup-<числа>.exe', () => {
+    assert.strictEqual(updates.assetVersion('Mirvella-Setup-1.1.8.exe'), '1.1.8');
+    assert.strictEqual(updates.assetVersion('Mirvella-Setup-1.1.8.exe.sha256'), null);
+    assert.strictEqual(updates.safeInstallerName('Mirvella-Setup-1.1.8.exe'), 'Mirvella-Setup-1.1.8.exe');
     assert.strictEqual(updates.safeInstallerName('../../evil.exe'), '');
-    assert.strictEqual(updates.safeInstallerName('Kallisto-Setup-1.1.8.exe.exe'), '');
+    assert.strictEqual(updates.safeInstallerName('Mirvella-Setup-1.1.8.exe.exe'), '');
 });
 
 // ==================== Контрольная сумма ====================
 
 test('verifyChecksum: совпадение → hex, несовпадение → code checksum', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-updates-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-updates-'));
     try {
         const file = path.join(dir, 'file.exe');
-        fs.writeFileSync(file, 'kallisto-test-bytes', 'utf8');
-        const hex = createHash('sha256').update('kallisto-test-bytes').digest('hex');
+        fs.writeFileSync(file, 'mirvella-test-bytes', 'utf8');
+        const hex = createHash('sha256').update('mirvella-test-bytes').digest('hex');
 
         const ok = await updates.verifyChecksum(file, hex + '  file.exe\n');
         assert.strictEqual(ok, hex, 'совпадение вернуло hex');
@@ -236,8 +236,8 @@ test('verifyChecksum: совпадение → hex, несовпадение →
 // ==================== Папка загрузок ====================
 
 test('isInstallerInDir: внутри папки — да, снаружи и «..» — нет', () => {
-    const dir = path.join(os.tmpdir(), 'kallisto-updates-dir');
-    assert(updates.isInstallerInDir(path.join(dir, 'Kallisto-Setup-1.1.8.exe'), dir), 'внутри — да');
+    const dir = path.join(os.tmpdir(), 'mirvella-updates-dir');
+    assert(updates.isInstallerInDir(path.join(dir, 'Mirvella-Setup-1.1.8.exe'), dir), 'внутри — да');
     assert(!updates.isInstallerInDir(path.join(dir, '..', 'x.exe'), dir), '«..» — нет');
     assert(updates.isInstallerInDir(path.join(dir, 'sub', 'x.exe'), dir), 'подпапка внутри dir — да');
     assert(!updates.isInstallerInDir('C:\\Windows\\system32\\x.exe', dir), 'абсолютный чужой путь — нет');
@@ -280,8 +280,8 @@ test('downloadFile: редирект GitHub → objects, файл и прогр�
     // сам отклонял первый 3xx («Слишком много редиректов») — загрузка
     // установщика не начиналась вовсе (прогресс замирал на 0 %).
     // Теперь 3xx возвращается в downloadFile и цепочку ведёт он.
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-dl-'));
-    const dest = path.join(dir, 'Kallisto-Setup-1.1.10.exe');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-dl-'));
+    const dest = path.join(dir, 'Mirvella-Setup-1.1.10.exe');
     const progress = [];
     const get = fakeGetSequence([
         () => redirectResponse('https://objects.githubusercontent.com/signed?token=abc'),
@@ -289,7 +289,7 @@ test('downloadFile: редирект GitHub → objects, файл и прогр�
     ]);
     try {
         const result = await updates.downloadFile(
-            'https://github.com/DamaskkCode/kallisto/releases/download/v1.1.10/Kallisto-Setup-1.1.10.exe',
+            'https://github.com/DamaskkCode/mirvella/releases/download/v1.1.10/Mirvella-Setup-1.1.10.exe',
             dest,
             { token: 'ghp-secret', get, onProgress: (p) => progress.push(p) }
         );
@@ -310,8 +310,8 @@ test('downloadFile: редирект GitHub → objects, файл и прогр�
 });
 
 test('downloadFile: цепочка редиректов ограничена, .part не остаётся', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-dl-'));
-    const dest = path.join(dir, 'Kallisto-Setup-1.1.10.exe');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-dl-'));
+    const dest = path.join(dir, 'Mirvella-Setup-1.1.10.exe');
     const get = fakeGetSequence([() => redirectResponse('https://github.com/loop')]);
     try {
         await assert.rejects(
@@ -345,8 +345,8 @@ test('launchInstaller: путь, аргументы и режим запуска
         return child;
     };
     try {
-        const installer = path.join(os.tmpdir(), 'kallisto-fake', 'Kallisto-Setup-1.1.10.exe');
-        const args = ['--updated', '/S', '--force-run', '/D=C:\\Program Files\\Kallisto'];
+        const installer = path.join(os.tmpdir(), 'mirvella-fake', 'Mirvella-Setup-1.1.10.exe');
+        const args = ['--updated', '/S', '--force-run', '/D=C:\\Program Files\\Mirvella'];
         const child = await updates.launchInstaller(installer, args);
         assert.strictEqual(captured.file, installer, 'путь установщика');
         assert.deepStrictEqual(captured.args, args, 'аргументы без изменений и в том же порядке');

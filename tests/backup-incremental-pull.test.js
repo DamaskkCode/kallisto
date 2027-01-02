@@ -9,7 +9,7 @@
  *  5) если содержимого доски нет в IndexedDB, файл читается для дозаполнения.
  *
  * Логика прогоняется через реальный local-backup-core.js в vm: fake-транспорт
- * KallistoHost.backupFS (как desktop), fake-localStorage и ProjectManager.
+ * MirvellaHost.backupFS (как desktop), fake-localStorage и ProjectManager.
  */
 'use strict';
 
@@ -182,7 +182,7 @@ function loadCore({ fsapi, projects, boardExists = true, boardData = new Map() }
                 return { added: 0, updated: entries.length, skipped: 0, folders: 0 };
             }
         },
-        KallistoHost: {
+        MirvellaHost: {
             isDesktop: true,
             async getSetting() { return null; },
             async setSetting() {},

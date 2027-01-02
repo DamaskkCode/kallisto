@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#171a1c">
+    <meta name="theme-color" content="#1F1D19">
     <meta name="color-scheme" content="dark light">
-    <title>Чертёжная | Интерактивная доска</title>
+    <title>Mirvella | Интерактивная доска</title>
     <link rel="stylesheet" href="typography.css">
     <link rel="stylesheet" href="app.css?v=20261229-brushtype2">
     <link rel="stylesheet" href="i18n.css">
@@ -17,9 +17,14 @@
     <script>
         (function () {
             try {
-                var theme = localStorage.getItem('whiteboard-theme');
-                document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
-                document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
+                var stored = localStorage.getItem('whiteboard-theme');
+                var theme = (stored === 'light' || stored === 'dark')
+                    ? stored
+                    : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                document.documentElement.dataset.theme = theme;
+                document.documentElement.style.colorScheme = theme;
+                var meta = document.querySelector('meta[name="theme-color"]');
+                if (meta) meta.setAttribute('content', theme === 'light' ? '#F6F1E7' : '#1F1D19');
                 var scale = localStorage.getItem('whiteboard-interface-scale');
                 var zoom = { '1': '0.75', '2': '0.875', '3': '1', '4': '1.125' }[scale] || '1';
                 document.documentElement.style.setProperty('--wb-interface-zoom', zoom);
@@ -47,25 +52,11 @@
             <svg class="win-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
         </button>
         <div class="win-drag" role="presentation">
-            <span class="kallisto-lockup kallisto-lockup--chrome" role="img" aria-label="Kallisto">
-                <svg class="kallisto-mark" viewBox="0 0 44 44" aria-hidden="true" focusable="false">
-                    <defs>
-                        <linearGradient id="kallisto-mark-gradient-chrome" x1="0" y1="0" x2="44" y2="44" gradientUnits="userSpaceOnUse">
-                            <stop offset="0" stop-color="#a5b4fc"></stop>
-                            <stop offset="0.48" stop-color="#38bdf8"></stop>
-                            <stop offset="1" stop-color="#c084fc"></stop>
-                        </linearGradient>
-                    </defs>
-                    <rect x="1.6" y="1.6" width="40.8" height="40.8" rx="12.5" fill="none"
-                          stroke="url(#kallisto-mark-gradient-chrome)" stroke-width="1.4" opacity="0.55"></rect>
-                    <path d="M14.5 12.5v19M30 12.5 18.4 22 30 31.5" fill="none"
-                          stroke="url(#kallisto-mark-gradient-chrome)" stroke-width="3"
-                          stroke-linecap="round" stroke-linejoin="round"></path>
+            <span class="mirvella-lockup mirvella-lockup--chrome" role="img" aria-label="Mirvella">
+                <svg class="mirvella-mark" viewBox="0 0 500 314" aria-hidden="true" focusable="false">
+                    <path fill="currentColor" d="M83 0 L0 314 H18 L65 284 L122 66 L249 232 L378 66 L441 314 H500 L417 0 H353 L278 103 V140 L251 171 L222 140 V103 L147 0 Z"></path>
                 </svg>
-                <span class="kallisto-wordmark">
-                    <span class="kallisto-wordmark__name">Kallisto</span>
-                    <span class="kallisto-wordmark__caption">ИНТЕРАКТИВНАЯ ДОСКА</span>
-                </span>
+                <span class="mirvella-wordmark">Mirvella</span>
             </span>
         </div>
         <div class="win-controls">
@@ -83,7 +74,7 @@
     </div>
 
     <header class="topbar">
-        <a href="manager.html" class="back-to-manager" title="Вернуться к списку досок">← Назад к доскам</a>
+        <a href="manager.html" class="back-to-manager" title="Вернуться к списку досок"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 12H5"/><path d="m11 18-6-6 6-6"/></svg><span>Назад к доскам</span></a>
 
         <div class="document-name">
             <div class="board-title-container">
@@ -248,7 +239,7 @@
         <div class="emoji-popover" id="emoji-text-popover" hidden>
             <div class="emoji-popover-head">
                 <span class="flyout-title">ЭМОДЗИ</span>
-                <button type="button" class="emoji-popover-close" id="emoji-text-close" title="Закрыть" aria-label="Закрыть">×</button>
+                <button type="button" class="emoji-popover-close" id="emoji-text-close" title="Закрыть" aria-label="Закрыть"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
             </div>
             <div class="emoji-catalog" id="emoji-text-catalog"></div>
         </div>
@@ -379,10 +370,10 @@
                         <span class="tb-label">Наконечники</span>
                         <div class="connector-caps-row">
                             <button type="button" class="tb-button connector-cap-trigger" id="selection-connector-start-cap"
-                                    data-param="connector.startCap" title="Наконечник на початку">—</button>
-                            <button type="button" class="tb-button" id="selection-connector-swap" title="Поміняти напрям стрілки">⇄</button>
+                                    data-param="connector.startCap" title="Наконечник на початку"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></button>
+                            <button type="button" class="tb-button" id="selection-connector-swap" title="Поміняти напрям стрілки"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h14"/><path d="m15 5 3 3-3 3"/><path d="M20 16H6"/><path d="m9 13-3 3 3 3"/></svg></button>
                             <button type="button" class="tb-button connector-cap-trigger" id="selection-connector-end-cap"
-                                    data-param="connector.endCap" title="Наконечник у кінці">➤</button>
+                                    data-param="connector.endCap" title="Наконечник у кінці"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h14"/><path d="m13 7 5 5-5 5"/></svg></button>
                         </div>
                     </div>
                     <div class="tb-item" data-chunk="connectorBlock">
@@ -395,9 +386,9 @@
                     <div class="tb-item" data-chunk="connectorBlock">
                         <span class="tb-label">Маршрут</span>
                         <div class="connector-route-toggle">
-                            <button type="button" class="tb-button connector-route-btn" data-connector-route="smooth" title="Плавна крива">∿</button>
-                            <button type="button" class="tb-button connector-route-btn" data-connector-route="straight" title="Прямі відрізки">╱</button>
-                            <button type="button" class="tb-button connector-route-btn" data-connector-route="elbow" title="Ортогональний маршрут">⌐</button>
+                            <button type="button" class="tb-button connector-route-btn" data-connector-route="smooth" title="Плавна крива"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15c3-8 7-8 9 0s6 8 9 0"/></svg></button>
+                            <button type="button" class="tb-button connector-route-btn" data-connector-route="straight" title="Прямі відрізки"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 19 19 5"/></svg></button>
+                            <button type="button" class="tb-button connector-route-btn" data-connector-route="elbow" title="Ортогональний маршрут"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 18h8V6h8"/></svg></button>
                         </div>
                     </div>
                     <div class="tb-item" data-chunk="connectorBlock">
@@ -594,9 +585,9 @@
                     <div class="tb-item">
                         <span class="tb-label">Наконечники</span>
                         <div class="connector-caps-row">
-                            <button type="button" class="tb-button connector-cap-trigger" id="connector-start-cap" title="Наконечник на початку">—</button>
-                            <button type="button" class="tb-button" id="connector-swap-button" title="Поміняти напрям стрілки">⇄</button>
-                            <button type="button" class="tb-button connector-cap-trigger" id="connector-end-cap" title="Наконечник у кінці">➤</button>
+                            <button type="button" class="tb-button connector-cap-trigger" id="connector-start-cap" title="Наконечник на початку"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></button>
+                            <button type="button" class="tb-button" id="connector-swap-button" title="Поміняти напрям стрілки"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h14"/><path d="m15 5 3 3-3 3"/><path d="M20 16H6"/><path d="m9 13-3 3 3 3"/></svg></button>
+                            <button type="button" class="tb-button connector-cap-trigger" id="connector-end-cap" title="Наконечник у кінці"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h14"/><path d="m13 7 5 5-5 5"/></svg></button>
                         </div>
                     </div>
                     <div class="tb-item">
@@ -610,9 +601,9 @@
                     <div class="tb-item">
                         <span class="tb-label">Маршрут</span>
                         <div class="connector-route-toggle">
-                            <button type="button" class="tb-button connector-route-btn" data-connector-route="smooth" title="Плавна крива">∿</button>
-                            <button type="button" class="tb-button connector-route-btn" data-connector-route="straight" title="Прямі відрізки">╱</button>
-                            <button type="button" class="tb-button connector-route-btn" data-connector-route="elbow" title="Ортогональний маршрут">⌐</button>
+                            <button type="button" class="tb-button connector-route-btn" data-connector-route="smooth" title="Плавна крива"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 15c3-8 7-8 9 0s6 8 9 0"/></svg></button>
+                            <button type="button" class="tb-button connector-route-btn" data-connector-route="straight" title="Прямі відрізки"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 19 19 5"/></svg></button>
+                            <button type="button" class="tb-button connector-route-btn" data-connector-route="elbow" title="Ортогональний маршрут"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 18h8V6h8"/></svg></button>
                         </div>
                     </div>
                     <span class="toolbar-divider"></span>
@@ -970,12 +961,12 @@
 
             <!-- Меню наконечников соединителя -->
             <div class="connector-cap-popover" id="connector-cap-popover" hidden>
-                <button class="connector-cap-option active" data-cap="none" type="button"><span class="connector-cap-icon">—</span><span>Немає</span></button>
-                <button class="connector-cap-option" data-cap="arrow" type="button"><span class="connector-cap-icon">➤</span><span>Стрілка</span></button>
-                <button class="connector-cap-option" data-cap="circle" type="button"><span class="connector-cap-icon">●</span><span>Коло</span></button>
-                <button class="connector-cap-option" data-cap="ring" type="button"><span class="connector-cap-icon">○</span><span>Кільце</span></button>
-                <button class="connector-cap-option" data-cap="square" type="button"><span class="connector-cap-icon">■</span><span>Квадрат</span></button>
-                <button class="connector-cap-option" data-cap="diamond" type="button"><span class="connector-cap-icon">◆</span><span>Ромб</span></button>
+                <button class="connector-cap-option active" data-cap="none" type="button"><span class="connector-cap-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></span><span>Немає</span></button>
+                <button class="connector-cap-option" data-cap="arrow" type="button"><span class="connector-cap-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h14"/><path d="m13 7 5 5-5 5"/></svg></span><span>Стрілка</span></button>
+                <button class="connector-cap-option" data-cap="circle" type="button"><span class="connector-cap-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="5.5" style="fill:currentColor;stroke:none"/></svg></span><span>Коло</span></button>
+                <button class="connector-cap-option" data-cap="ring" type="button"><span class="connector-cap-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="5.5"/></svg></span><span>Кільце</span></button>
+                <button class="connector-cap-option" data-cap="square" type="button"><span class="connector-cap-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6.5" y="6.5" width="11" height="11" style="fill:currentColor;stroke:none"/></svg></span><span>Квадрат</span></button>
+                <button class="connector-cap-option" data-cap="diamond" type="button"><span class="connector-cap-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5.5 18.5 12 12 18.5 5.5 12Z" style="fill:currentColor;stroke:none"/></svg></span><span>Ромб</span></button>
             </div>
 
             <!-- Меню выбора толщины -->
@@ -1003,31 +994,31 @@
             </div>
 
             <div class="object-context-menu" id="object-context-menu" role="menu" aria-label="Дії з об'єктом" popover="auto">
-                <button type="button" data-action="duplicate" role="menuitem"><span class="context-menu-icon">▤</span><span>Дублювати</span></button>
-                <button type="button" data-action="lock" id="ctx-lock-text" role="menuitem"><span class="context-menu-icon">♙</span><span class="context-menu-label">Закріпити до фону</span></button>
+                <button type="button" data-action="duplicate" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="11" height="11" rx="2"/><rect x="9" y="9" width="11" height="11" rx="2"/></svg></span><span>Дублювати</span></button>
+                <button type="button" data-action="lock" id="ctx-lock-text" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><span class="context-menu-label">Закріпити до фону</span></button>
                 <hr>
-                <button type="button" data-action="cut" role="menuitem"><span class="context-menu-icon">✂</span><span>Вирізати</span></button>
-                <button type="button" data-action="copy" role="menuitem"><span class="context-menu-icon">▣</span><span>Копіювати</span></button>
-                <button type="button" data-action="paste" role="menuitem"><span class="context-menu-icon">▢</span><span>Вставити</span></button>
+                <button type="button" data-action="cut" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><path d="M8.5 8.2 19 18"/><path d="M8.5 15.8 19 6"/></svg></span><span>Вирізати</span></button>
+                <button type="button" data-action="copy" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></span><span>Копіювати</span></button>
+                <button type="button" data-action="paste" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4h6v3H9z"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/></svg></span><span>Вставити</span></button>
                 <hr>
-                <button type="button" data-action="group" id="ctx-group-btn" role="menuitem"><span class="context-menu-icon">⛶</span><span>Згрупувати</span></button>
-                <button type="button" data-action="ungroup" id="ctx-ungroup-btn" role="menuitem"><span class="context-menu-icon">⛶</span><span>Розгрупувати</span></button>
+                <button type="button" data-action="group" id="ctx-group-btn" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/><path d="M10 7h5a2 2 0 0 1 2 2v5"/></svg></span><span>Згрупувати</span></button>
+                <button type="button" data-action="ungroup" id="ctx-ungroup-btn" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><path d="m11 11 3 3"/></svg></span><span>Розгрупувати</span></button>
                 <hr>
-                <button type="button" data-action="flip-horizontal" role="menuitem"><span class="context-menu-icon">⇆</span><span>Відзеркалити горизонтально</span></button>
-                <button type="button" data-action="flip-vertical" role="menuitem"><span class="context-menu-icon">⇅</span><span>Відзеркалити вертикально</span></button>
+                <button type="button" data-action="flip-horizontal" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18"/><path d="M9 7 4 17h5Z"/><path d="M15 7l5 10h-5Z"/></svg></span><span>Відзеркалити горизонтально</span></button>
+                <button type="button" data-action="flip-vertical" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12h18"/><path d="M7 9 17 4v5Z"/><path d="M7 15l10 5v-5Z"/></svg></span><span>Відзеркалити вертикально</span></button>
                 <hr>
                 <button type="button" data-action="move-to-layer" id="ctx-move-layer-btn" role="menuitem" aria-haspopup="true" aria-expanded="false"><span class="context-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5Z"/><path d="M3 13l9 5 9-5"/></svg></span><span>Змінити шар</span><span class="context-menu-chevron" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span></button>
                 <div class="context-submenu" id="ctx-layer-submenu" role="menu" aria-label="Змінити шар" hidden></div>
                 <hr>
-                <button type="button" data-action="export-selected" role="menuitem"><span class="context-menu-icon">⇱</span><span>Експортувати вибране</span></button>
+                <button type="button" data-action="export-selected" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V4"/><path d="m8 8 4-4 4 4"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></span><span>Експортувати вибране</span></button>
                 <hr>
-                <button type="button" class="danger" data-action="delete" role="menuitem"><span class="context-menu-icon">×</span><span>Видалити</span></button>
+                <button type="button" class="danger" data-action="delete" role="menuitem"><span class="context-menu-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></span><span>Видалити</span></button>
             </div>
 
             <dialog class="modal-dialog export-dialog" id="export-dialog" aria-labelledby="export-dialog-title">
                 <div class="export-dialog-header">
                     <h2 id="export-dialog-title">Експорт</h2>
-                    <button class="shortcut-dialog-close" id="export-close" type="button" title="Закрити" aria-label="Закрити" commandfor="export-dialog" command="close">×</button>
+                    <button class="shortcut-dialog-close" id="export-close" type="button" title="Закрити" aria-label="Закрити" commandfor="export-dialog" command="close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
                 </div>
                 <div class="export-dialog-content">
                     <section class="export-section">
@@ -1092,9 +1083,9 @@
                     </section>
                 </div>
                 <div class="export-dialog-actions">
-                    <button class="primary-button" id="export-download" type="button">↓ Завантажити</button>
-                    <button class="quiet-button" id="export-print" type="button">▣ Друк</button>
-                    <button class="quiet-button" id="export-cancel" type="button" commandfor="export-dialog" command="close">× Скасувати</button>
+                    <button class="primary-button" id="export-download" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg><span>Завантажити</span></button>
+                    <button class="quiet-button" id="export-print" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 15h10v5H7z"/></svg><span>Друк</span></button>
+                    <button class="quiet-button" id="export-cancel" type="button" commandfor="export-dialog" command="close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg><span>Скасувати</span></button>
                 </div>
             </dialog>
 
@@ -1105,7 +1096,7 @@
                         <h2 id="shortcut-dialog-title">Клавіші та комбінації</h2>
                         <p class="shortcut-dialog-hint" id="shortcut-dialog-hint" aria-live="polite">Натисніть слот і введіть комбінацію; системні дії змінити не можна.</p>
                     </div>
-                    <button class="shortcut-dialog-close" id="shortcut-dialog-close" type="button" title="Закрыть" aria-label="Закрыть">×</button>
+                    <button class="shortcut-dialog-close" id="shortcut-dialog-close" type="button" title="Закрыть" aria-label="Закрыть"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
                 </div>
                 <div class="shortcut-tabs" role="tablist" aria-label="Розділи клавіш">
                     <button class="shortcut-tab active" type="button" role="tab" id="shortcut-tab-tools" aria-label="Інструменти" aria-selected="true" aria-controls="shortcut-bindings-list" data-shortcut-tab="tools"><span class="shortcut-tab-long">Інструменти</span><span class="shortcut-tab-short">Інстр.</span></button>
@@ -1126,7 +1117,7 @@
                         <span class="modal-kicker">ДОШКА</span>
                         <h2 id="board-settings-title">Налаштування дошки</h2>
                     </div>
-                    <button class="shortcut-dialog-close" id="board-settings-close" type="button" title="Закрити" aria-label="Закрити">×</button>
+                    <button class="shortcut-dialog-close" id="board-settings-close" type="button" title="Закрити" aria-label="Закрити"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
                 </div>
 
                 <div class="board-settings-content">
@@ -1202,7 +1193,7 @@
                         <div class="settings-inline-row">
                             <span class="settings-inline-label"><strong>Кількість сторінок</strong><small>Для багатосторінкових конспектів</small></span>
                             <div class="page-count-control">
-                                <button id="page-count-minus" type="button" title="Менше сторінок" aria-label="Менше сторінок">−</button>
+                                <button id="page-count-minus" type="button" title="Менше сторінок" aria-label="Менше сторінок"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></button>
                                 <output id="page-count-value">1</output>
                                 <button id="page-count-plus" type="button" title="Більше сторінок" aria-label="Більше сторінок">+</button>
                             </div>
@@ -1289,7 +1280,7 @@
                         <span class="modal-kicker">МЕДИА</span>
                         <h2 id="video-dialog-title">Добавить видео</h2>
                     </div>
-                    <button class="shortcut-dialog-close" id="video-dialog-close" type="button" title="Закрыть" aria-label="Закрыть">×</button>
+                    <button class="shortcut-dialog-close" id="video-dialog-close" type="button" title="Закрыть" aria-label="Закрыть"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
                 </div>
 
                 <div class="video-tabs" role="tablist" aria-label="Источник видео">
@@ -1312,7 +1303,7 @@
 
                 <section class="video-pane" data-video-pane="file" hidden>
                     <button class="video-drop" id="video-file-pick" type="button">
-                        <span class="video-drop-icon" aria-hidden="true">▶</span>
+                        <span class="video-drop-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5.5v13l10-6.5Z" style="fill:currentColor;stroke:none"/></svg></span>
                         <strong>Выбрать видеофайл</strong>
                         <small>MP4 — обязательно · MOV, MKV, AVI — если браузер поддерживает кодек</small>
                     </button>
@@ -1373,8 +1364,8 @@
                         <span class="export-region-handle w" data-handle="w"></span>
                     </div>
                     <div class="export-region-actions" id="export-region-actions" hidden>
-                        <button class="primary-button" id="export-region-confirm" type="button">✓ Підтвердити</button>
-                        <button class="quiet-button" id="export-region-cancel" type="button">× Скасувати</button>
+                        <button class="primary-button" id="export-region-confirm" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7"/></svg><span>Підтвердити</span></button>
+                        <button class="quiet-button" id="export-region-cancel" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg><span>Скасувати</span></button>
                     </div>
                 </div>
                 <div class="page-region-overlay" id="page-region-overlay" hidden>
@@ -1399,21 +1390,21 @@
                 <div class="canvas-hint" id="canvas-hint">Колесо: масштаб · Середня кнопка: переміщення</div>
                 <div class="canvas-controls">
                     <div class="page-nav" id="page-nav" hidden>
-                        <button id="page-prev" type="button" title="Попередня сторінка" aria-label="Попередня сторінка">‹</button>
+                        <button id="page-prev" type="button" title="Попередня сторінка" aria-label="Попередня сторінка"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 6-6 6 6 6"/></svg></button>
                         <button class="page-nav-indicator" id="page-indicator" type="button" title="Поточна сторінка" aria-label="Поточна сторінка" aria-haspopup="true" aria-expanded="false">1 / 1</button>
-                        <button id="page-next" type="button" title="Наступна сторінка" aria-label="Наступна сторінка">›</button>
+                        <button id="page-next" type="button" title="Наступна сторінка" aria-label="Наступна сторінка"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m10 6 6 6-6 6"/></svg></button>
                         <span class="page-nav-divider" aria-hidden="true"></span>
-                        <button id="page-add" type="button" title="Додати сторінку" aria-label="Додати сторінку">＋</button>
+                        <button id="page-add" type="button" title="Додати сторінку" aria-label="Додати сторінку"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></button>
                         <div class="page-menu" id="page-menu" hidden>
                             <div class="page-menu-head">
                                 <strong id="page-menu-title">Сторінки</strong>
                                 <span class="page-menu-count" id="page-menu-count">1</span>
                             </div>
                             <div class="page-menu-list" id="page-menu-list"></div>
-                            <button class="page-menu-add" id="page-menu-add" type="button" title="Додати сторінку">＋ Додати сторінку</button>
+                            <button class="page-menu-add" id="page-menu-add" type="button" title="Додати сторінку"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>Додати сторінку</span></button>
                         </div>
                     </div>
-                    <div class="zoom-controls"><button id="zoom-out" title="Зменшити">−</button><output id="zoom-value">100%</output><button id="zoom-in" title="Збільшити">+</button><button id="zoom-fit" title="Показать страницу или всё">⌂</button></div>
+                    <div class="zoom-controls"><button id="zoom-out" title="Зменшити" aria-label="Зменшити"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></button><output id="zoom-value">100%</output><button id="zoom-in" title="Збільшити" aria-label="Збільшити"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></button><button id="zoom-fit" title="Показать страницу или всё" aria-label="Показать страницу или всё"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V5h4"/><path d="M20 9V5h-4"/><path d="M4 15v4h4"/><path d="M20 15v4h-4"/></svg></button></div>
                 </div>
                 <div class="coordinate-readout" id="coordinate-readout">x 0 · y 0</div>
             </div>
@@ -1466,7 +1457,7 @@
             <div class="layers-list" id="layers-list" role="listbox" aria-label="Список шарів"></div>
             <div class="layers-empty" id="layers-empty" hidden>Список шарів порожній</div>
             <div class="layers-footer">
-                <button class="layers-add-full" id="layers-add-full" type="button"><span class="layers-add-plus" aria-hidden="true">＋</span><span class="layers-add-label">Додати шар</span></button>
+                <button class="layers-add-full" id="layers-add-full" type="button"><span class="layers-add-plus" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></span><span class="layers-add-label">Додати шар</span></button>
             </div>
         </div>
 
@@ -1475,7 +1466,7 @@
                 <div>
                     <h2 id="layer-confirm-title">Видалення шару</h2>
                 </div>
-                <button class="shortcut-dialog-close" id="layer-confirm-close" type="button" title="Закрити" aria-label="Закрити">×</button>
+                <button class="shortcut-dialog-close" id="layer-confirm-close" type="button" title="Закрити" aria-label="Закрити"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
             </div>
             <div class="layer-confirm-content">
                 <p id="layer-confirm-message"></p>
@@ -1488,7 +1479,7 @@
     </main>
     <footer class="statusbar">
                 <button class="board-mode-chip" id="board-mode-chip" type="button" title="Налаштування дошки">
-                    <span class="board-mode-icon" id="board-mode-icon" aria-hidden="true">∞</span>
+                    <span class="board-mode-icon" id="board-mode-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 9c-2 0-3.5 1.5-3.5 3s1.5 3 3.5 3c4 0 6-6 10-6 2 0 3.5 1.5 3.5 3s-1.5 3-3.5 3c-4 0-6-6-10-6Z"/></svg></span>
                     <span id="board-mode-label">Нескінченна</span>
                     <span class="board-mode-pages" id="board-mode-pages" hidden>1 / 1</span>
                 </button>
@@ -1530,11 +1521,11 @@
       });
     </script>
     <script>
-      // Kallisto host (Этап 1–2): связывает нативное меню main-процесса с интерфейсом
+      // Mirvella host (Этап 1–2): связывает нативное меню main-процесса с интерфейсом
       // и синхронизирует профиль (тема/язык/масштаб) в settings.json.
-      // В браузерной версии window.KallistoHost отсутствует — тихо.
+      // В браузерной версии window.MirvellaHost отсутствует — тихо.
       (function () {
-        var host = window.KallistoHost;
+        var host = window.MirvellaHost;
         if (!host || typeof host.onHostMessage !== 'function') return;
 
         // Профиль из settings.json — источник истины на старте. Применяем один раз,
@@ -1546,13 +1537,13 @@
         function applyProfile(p) {
           if (!p) return;
           if (p.theme && window.WBTheme && typeof window.WBTheme.set === 'function') {
-            try { window.WBTheme.set(p.theme); } catch (e) { console.error('[Kallisto] theme', e); }
+            try { window.WBTheme.set(p.theme); } catch (e) { console.error('[Mirvella] theme', e); }
           }
           if (p.language && window.WBI18N && typeof window.WBI18N.setLang === 'function') {
-            try { window.WBI18N.setLang(p.language); } catch (e) { console.error('[Kallisto] lang', e); }
+            try { window.WBI18N.setLang(p.language); } catch (e) { console.error('[Mirvella] lang', e); }
           }
           if (p.interfaceScale && window.WBUIScale && typeof window.WBUIScale.apply === 'function') {
-            try { window.WBUIScale.apply(p.interfaceScale, false); } catch (e) { console.error('[Kallisto] scale', e); }
+            try { window.WBUIScale.apply(p.interfaceScale, false); } catch (e) { console.error('[Mirvella] scale', e); }
           }
         }
 
@@ -1569,11 +1560,11 @@
             return;
           }
           if (msg.action === 'theme-toggle' && window.WBTheme && typeof window.WBTheme.toggle === 'function') {
-            try { var next = window.WBTheme.toggle(); } catch (e) { console.error('[Kallisto] theme', e); return; }
+            try { var next = window.WBTheme.toggle(); } catch (e) { console.error('[Mirvella] theme', e); return; }
             persist('theme', next);
             return;
           }
-          window.dispatchEvent(new CustomEvent('kallisto-menu', { detail: msg }));
+          window.dispatchEvent(new CustomEvent('mirvella-menu', { detail: msg }));
         });
       })();
     </script>

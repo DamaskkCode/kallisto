@@ -82,8 +82,8 @@ test('app.css: обе темы задают свои цвета полосы', (
     const lightMatch = /:root\[data-theme="light"\] \{\s*--scrollbar-track/.exec(appCss);
     assert.ok(lightMatch, 'найден блок светлой темы');
     const light = appCss.slice(lightMatch.index, lightMatch.index + 500);
-    assert.ok(/--scrollbar-thumb-from:\s*#B3BDCA/i.test(light), 'светлая тема перекрашивает ползунок');
-    assert.ok(/--scrollbar-thumb-active:\s*#4351C7/i.test(light), 'акцент светлой темы — тот же индиго');
+    assert.ok(/--scrollbar-thumb-from:\s*#C4B8A5/i.test(light), 'светлая тема перекрашивает ползунок в бумажный тон');
+    assert.ok(/--scrollbar-thumb-active:\s*#B55A1B/i.test(light), 'акцент светлой темы — жжёная охра');
 });
 
 test('app.css: стандартные свойства скроллбара не перебивают кастомный стиль', () => {

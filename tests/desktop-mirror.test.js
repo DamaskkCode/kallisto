@@ -98,7 +98,7 @@ function loadCore({ rootPath, projects }) {
 
     const fsapi = makeDesktopFS(rootPath);
     const hostSettings = {};
-    const KallistoHost = {
+    const MirvellaHost = {
         isDesktop: true,
         version: '1.0.1',
         async getSetting(name) { return hostSettings[name] == null ? null : hostSettings[name]; },
@@ -149,7 +149,7 @@ function loadCore({ rootPath, projects }) {
             saveToStorage() {},
             async mergeImported() { return { added: 0, updated: 0, skipped: 0, folders: 0 }; }
         },
-        KallistoHost
+        MirvellaHost
     };
     ctx.window = ctx;
 
@@ -178,7 +178,7 @@ function makeProjects() {
 // ---------- Проверки ----------
 
 test('регресс: на чистой папке зеркало стартует, а не уходит в «приостановлена»', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-desktop-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-desktop-'));
     const ctx = loadCore({ rootPath: root, projects: makeProjects() });
 
     assert.ok(!fs.existsSync(path.join(root, 'Folders')), 'до подключения папки Folders нет');
@@ -192,7 +192,7 @@ test('регресс: на чистой папке зеркало стартуе
 });
 
 test('зеркало на чистой папке: доска выгружена, состояние записано', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-desktop-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-desktop-'));
     const ctx = loadCore({ rootPath: root, projects: makeProjects() });
 
     await ctx.LocalBackup.connect();
@@ -208,7 +208,7 @@ test('зеркало на чистой папке: доска выгружена
 });
 
 test('повторное подключение к той же папке не ломает зеркало', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kallisto-desktop-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mirvella-desktop-'));
     const ctx = loadCore({ rootPath: root, projects: makeProjects() });
 
     await ctx.LocalBackup.connect();

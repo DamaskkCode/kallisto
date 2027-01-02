@@ -1,6 +1,6 @@
 appId: app.kallisto.board
-productName: Kallisto
-artifactName: Kallisto-Setup-${version}.${ext}
+productName: Mirvella
+artifactName: Mirvella-Setup-${version}.${ext}
 
 directories:
   output: dist
@@ -13,7 +13,7 @@ files:
   - '*.html'
   - '*.js'
   - '*.css'
-  # Локальные серверы браузерного режима (start.bat / Kallisto-Browser.bat).
+  # Локальные серверы браузерного режима (start.bat / Mirvella-Browser.bat).
   - '*.ps1'
   - fonts/**/*
   # Propysy не распространяется вместе с программой: автор шрифта просит
@@ -32,7 +32,7 @@ files:
 
 asar: true
 
-# Браузерный режим (Kallisto-Browser.bat) отдаёт те же файлы через локальный
+# Браузерный режим (Mirvella-Browser.bat) отдаёт те же файлы через локальный
 # PowerShell-сервер, а он читает их с диска, а не из app.asar. Поэтому весь
 # веб-рантайм распаковывается рядом с архивом, в resources/app.asar.unpacked;
 # в app.asar остаётся только оболочка electron/. Дублирования файлов нет.
@@ -49,15 +49,15 @@ asarUnpack:
   - surfaces/*.jpg
   - help/**/*
 
-# Готовый батник рядом с Kallisto.exe: поднимает оба локальных сервера и
+# Готовый батник рядом с Mirvella.exe: поднимает оба локальных сервера и
 # открывает менеджер в браузере по умолчанию. Ярлык с иконкой создаёт
 # build/installer.nsh.
 extraFiles:
   - from: start.bat
-    to: Kallisto-Browser.bat
+    to: Mirvella-Browser.bat
 
 win:
-  icon: build/icon.png
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
@@ -71,11 +71,15 @@ nsis:
   allowElevation: true
   include: build/installer.nsh
   installerIcon: build/icon.ico
-  uninstallDisplayName: Kallisto ${version}
+  uninstallerIcon: build/icon.ico
+  installerSidebar: build/installerSidebar.bmp
+  uninstallerSidebar: build/installerSidebar.bmp
+  installerHeader: build/installerHeader.bmp
+  uninstallDisplayName: Mirvella ${version}
   createDesktopShortcut: always
   createStartMenuShortcut: true
-  shortcutName: Kallisto
-  # Данные пользователя (%APPDATA%\Kallisto) при удалении программы не трогаем.
+  shortcutName: Mirvella
+  # Данные пользователя (%APPDATA%\Mirvella) при удалении программы не трогаем.
   deleteAppDataOnUninstall: false
   # Выбор языка в начале установки: English, Русский, Українська.
   # NSIS показывает список языков в обратном порядке объявления, поэтому

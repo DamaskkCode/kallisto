@@ -2,7 +2,7 @@
  * Окно новой версии при входе + автообновление при входе (браузер и Electron).
  *
  * Проверяем связку по исходникам и моделям:
- *   - about.js: обе модели обновлений (KallistoHost.updates и браузерный
+ *   - about.js: обе модели обновлений (MirvellaHost.updates и браузерный
  *     /api/*), окно #update-dialog с заметками релиза и полосой прогресса,
  *     переключатель «Автообновление при входе» (по умолчанию выкл.),
  *     checkOnEntry (один раз за запуск, один раз на версию, автостарт при
@@ -13,7 +13,7 @@
  *     проверкой same-origin, имени и URL установщика;
  *   - update-helper.ps1: скачивание с прогрессом, отмена, SHA-256,
  *     остановка старых серверов, тихая установка --updated /S /D=,
- *     перезапуск Kallisto-Browser.bat, подъём серверов при ошибке;
+ *     перезапуск Mirvella-Browser.bat, подъём серверов при ошибке;
  *   - electron: full+json для описания релиза, autoUpdate в settings/main;
  *   - словарь: все msg('...') из about.js переведены на uk/en/ru.
  */
@@ -48,7 +48,7 @@ const settingsJs = read('electron/settings.js');
 test('about.js: экспортирует checkOnEntry и обе модели обновлений', () => {
     assert(/window\.WBAbout\s*=\s*\{\s*open,\s*close,\s*checkOnEntry\s*\}/.test(about),
         'window.WBAbout = { open, close, checkOnEntry }');
-    assert(/KallistoHost\.updates/is.test(about) || /api\.updates/.test(about), 'desktop: KallistoHost.updates');
+    assert(/MirvellaHost\.updates/is.test(about) || /api\.updates/.test(about), 'desktop: MirvellaHost.updates');
     assert(/api\.updates\.check|desktopUpdateApi\(\)/.test(about), 'desktop check');
     assert(/'\/api\/version'/.test(about), 'browser: /api/version');
     assert(/'\/api\/update\/start'/.test(about), 'browser: /api/update/start');
@@ -58,7 +58,7 @@ test('about.js: экспортирует checkOnEntry и обе модели о�
 
 test('about.js: браузерная проверка просит у GitHub полное описание релиза', () => {
     assert(/Accept:\s*'application\/vnd\.github\.full\+json'/.test(about), 'Accept full+json');
-    assert(/api\.github\.com\/repos\/DamaskkCode\/kallisto\/releases\/latest/.test(about), 'URL релиза');
+    assert(/api\.github\.com\/repos\/DamaskkCode\/mirvella\/releases\/latest/.test(about), 'URL релиза');
     assert(/releaseBodyHtml/.test(about) && /releaseBody\b/.test(about), 'поля описания релиза');
 });
 
@@ -145,12 +145,12 @@ test('app-server.ps1: версия, статус, старт и отмена о�
     assert(/\/api\/update\/start/.test(appServer), '/api/update/start');
     assert(/\/api\/update\/cancel/.test(appServer), '/api/update/cancel');
     assert(/Get-AppVersionInfo/.test(appServer), 'версия из package.json');
-    assert(/kallistoBuild/.test(appServer), 'номер сборки');
-    assert(/installed = /.test(appServer) && /Kallisto-Browser\.bat/.test(appServer), 'признак установленной сборки');
+    assert(/mirvellaBuild/.test(appServer), 'номер сборки');
+    assert(/installed = /.test(appServer) && /Mirvella-Browser\.bat/.test(appServer), 'признак установленной сборки');
     assert(/origin -eq "http:\/\/127\.0\.0\.1:\$Port"/.test(appServer), 'same-origin для POST');
-    assert(/\^Kallisto-Setup-\\d\+/.test(appServer), 'валидация имени установщика');
-    assert(/https:\/\/github\.com\/DamaskkCode\/kallisto\/releases\/download\//.test(appServer), 'валидация URL');
-    assert(/update-helper\.ps1/.test(appServer) && /kallisto-update-helper\.ps1/.test(appServer),
+    assert(/\^Mirvella-Setup-\\d\+/.test(appServer), 'валидация имени установщика');
+    assert(/https:\/\/github\.com\/DamaskkCode\/mirvella\/releases\/download\//.test(appServer), 'валидация URL');
+    assert(/update-helper\.ps1/.test(appServer) && /mirvella-update-helper\.ps1/.test(appServer),
         'копия помощника во временную папку');
     assert(/-WindowStyle Hidden/.test(appServer), 'помощник запускается скрыто');
     assert(/cancel\.flag/.test(appServer), 'флаг отмены');
@@ -180,7 +180,7 @@ test('update-helper.ps1: SHA-256, остановка старых серверо
     assert(/Stop-Process/.test(helper), 'останавливает серверы');
     assert(/'--updated \/S \/D=' \+ \$installDir/.test(helper), 'тихая установка --updated /S /D=');
     assert(/Start-OldServers/.test(helper), 'поднимает серверы при ошибке');
-    assert(/Kallisto-Browser\.bat/.test(helper), 'запускает браузерную версию после установки');
+    assert(/Mirvella-Browser\.bat/.test(helper), 'запускает браузерную версию после установки');
     assert(/Write-Status 'error'/.test(helper), 'пишет ошибку');
     assert(/Start-Sleep -Milliseconds 400/.test(helper), 'даёт серверам освободить порты');
 });

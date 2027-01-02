@@ -54,7 +54,7 @@ test('пустой архив: без файлов — разбирается в
 });
 
 test('большой повторяющийся блок сжимается и читается без потерь', () => {
-    const base = Buffer.from('Kallisto доска '.repeat(2000));
+    const base = Buffer.from('Mirvella доска '.repeat(2000));
     const data = Buffer.concat([base, base]);
     const archive = zip.createZip([{ name: 'big.json', data }]);
     const unpacked = zip.extractZip(archive);

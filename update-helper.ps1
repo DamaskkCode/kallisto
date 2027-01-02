@@ -3,17 +3,17 @@ param(
     [string]$ConfigPath
 )
 
-# Помощник обновления браузерной версии Kallisto.
+# Помощник обновления браузерной версии Mirvella.
 #
 # Его запускает app-server.ps1 по POST /api/update/start (отдельным скрытым
 # процессом, чтобы сервер мог отвечать на /api/update/status во время
 # загрузки). Помощник:
-#   1) скачивает Kallisto-Setup-*.exe с GitHub потоково, пишет прогресс в
+#   1) скачивает Mirvella-Setup-*.exe с GitHub потоково, пишет прогресс в
 #      status.json и слушает cancel.flag;
 #   2) сверяет SHA-256 с .sha256-сайдкаром релиза;
-#   3) останавливает старые PowerShell-серверы этой копии Kallisto;
+#   3) останавливает старые PowerShell-серверы этой копии Mirvella;
 #   4) запускает установщик тихо: --updated /S /D=<папка установки>;
-#   5) после успешной установки запускает Kallisto-Browser.bat — новый сервер
+#   5) после успешной установки запускает Mirvella-Browser.bat — новый сервер
 #      поднимается сам и открывает менеджер в браузере.
 #
 # Скрипт копируется сервером во временную папку: установщик перезаписывает
@@ -98,7 +98,7 @@ function Write-Status {
 
 function Get-RemoteText([string]$url) {
     $req = [System.Net.HttpWebRequest]::Create($url)
-    $req.UserAgent = 'Kallisto-Updater'
+    $req.UserAgent = 'Mirvella-Updater'
     $req.Timeout = 20000
     $req.ReadWriteTimeout = 20000
     $req.Accept = 'text/plain, */*'
@@ -150,7 +150,7 @@ function Start-OldServers {
 }
 
 $destPath = Join-Path $updatesDir $assetName
-if ($assetName -notmatch '^Kallisto-Setup-\d+(?:\.\d+)*\.exe$') {
+if ($assetName -notmatch '^Mirvella-Setup-\d+(?:\.\d+)*\.exe$') {
     Write-Status 'error' 0 $size 'invalid' 0
     exit 1
 }
@@ -184,7 +184,7 @@ if (-not $cached) {
     try {
         Write-Status 'downloading' 0 $total
         $req = [System.Net.HttpWebRequest]::Create($assetUrl)
-        $req.UserAgent = 'Kallisto-Updater'
+        $req.UserAgent = 'Mirvella-Updater'
         $req.Timeout = 30000
         $req.ReadWriteTimeout = 60000
         $req.Accept = 'application/octet-stream'
@@ -329,7 +329,7 @@ if ($exitCode -ne 0) {
 
 # ---------- Перезапуск браузерной версии ----------
 Write-Status 'restarting' $received $total
-$batPath = Join-Path $installDir 'Kallisto-Browser.bat'
+$batPath = Join-Path $installDir 'Mirvella-Browser.bat'
 if (-not (Test-Path -LiteralPath $batPath -PathType Leaf)) {
     Write-Status 'error' $received $total 'install' 0
     Start-OldServers

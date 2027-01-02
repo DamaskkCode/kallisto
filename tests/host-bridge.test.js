@@ -3,7 +3,7 @@
  * `electron` отдаёт только API рендерера, и `app` не определён (проверено на
  * Electron 45.4.1: app.getVersion() бросает TypeError). Если preload брал
  * версию и папку профиля прямо из `app`, исключение возникало при построении
- * объекта — до exposeInMainWorld, — и `window.KallistoHost` не появлялся вовсе:
+ * объекта — до exposeInMainWorld, — и `window.MirvellaHost` не появлялся вовсе:
  * desktop-режим молча выключался (без зеркала, архивов, меню и настроек).
  *
  * Тест-страж проверяет исходник preload и main: главный процесс недоступен из
@@ -53,8 +53,8 @@ test('preload отдаёт версию из сведений о хосте', ()
     assert.ok(/dataDir:\s*\(\)\s*=>\s*HOST_INFO\.userData/.test(preloadCode), 'папка профиля — из HOST_INFO');
 });
 
-test('preload публикует KallistoHost', () => {
-    assert.ok(/exposeInMainWorld\(\s*['"]KallistoHost['"]/.test(preloadCode), 'KallistoHost публикуется');
+test('preload публикует MirvellaHost', () => {
+    assert.ok(/exposeInMainWorld\(\s*['"]MirvellaHost['"]/.test(preloadCode), 'MirvellaHost публикуется');
     assert.ok(/isDesktop:\s*true/.test(preloadCode), 'isDesktop помечен');
 });
 

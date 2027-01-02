@@ -30,7 +30,7 @@ const MARCK_STYLE = [
     const app = await _electron.launch({
         cwd: ROOT,
         args: ['.'],
-        env: { ...process.env, KALLISTO_USER_DATA_DIR: profile }
+        env: { ...process.env, MIRVELLA_USER_DATA_DIR: profile }
     });
     const page = await app.firstWindow();
     await page.waitForLoadState('domcontentloaded');
@@ -60,7 +60,7 @@ const MARCK_STYLE = [
             ctx.font = '72px ' + family;
             return ctx.measureText(text).width;
         };
-        const texts = ['Kallisto', 'Kallisto Kk 0123'];
+        const texts = ['Mirvella', 'Mirvella Kk 0123'];
         return {
             rows: texts.map((text) => ({
                 text,
@@ -170,8 +170,8 @@ const MARCK_STYLE = [
             return ctx.measureText(text).width;
         };
         return {
-            propysy: width('Propysy', 'Kallisto Kk 0123'),
-            marck: width('"Marck Script"', 'Kallisto Kk 0123')
+            propysy: width('Propysy', 'Mirvella Kk 0123'),
+            marck: width('"Marck Script"', 'Mirvella Kk 0123')
         };
     });
     console.log('OVERRIDE-TEST ' + JSON.stringify(override));

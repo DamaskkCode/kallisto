@@ -159,10 +159,16 @@ const sandbox = {
 };
 sandbox.globalThis = sandbox;
 
+const uiIconsSource = appSource.slice(
+    appSource.indexOf('function uiIcon('),
+    appSource.indexOf('\n};', appSource.indexOf('const UI_ICONS')) + 3
+);
+
 const context = vm.createContext(sandbox);
 vm.runInContext([
     'let graphCardOverlayGraph = null;',
     'let graphCardOverlayOwnerId = null;',
+    uiIconsSource,
     extractFunction('animationUiDue'),
     extractFunction('rebuildObjectIndex'),
     extractFunction('findObjectById'),

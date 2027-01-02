@@ -4,15 +4,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#171a1c">
+  <meta name="theme-color" content="#1F1D19">
   <meta name="color-scheme" content="dark light">
-  <title>Рабочий стол — Управление досками</title>
+  <title>Mirvella — Управление досками</title>
   <script>
     (function () {
       try {
-        var theme = localStorage.getItem('whiteboard-theme');
-        document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
-        document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
+        var stored = localStorage.getItem('whiteboard-theme');
+        var theme = (stored === 'light' || stored === 'dark')
+          ? stored
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#F6F1E7' : '#1F1D19');
         var scale = localStorage.getItem('whiteboard-interface-scale');
         var fontSize = { '1': '12px', '2': '14px', '3': '16px', '4': '18px' }[scale] || '16px';
         document.documentElement.style.fontSize = fontSize;
@@ -39,25 +44,11 @@
       <svg class="win-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
     </button>
     <div class="win-drag" role="presentation">
-      <span class="kallisto-lockup kallisto-lockup--chrome" role="img" aria-label="Kallisto">
-        <svg class="kallisto-mark" viewBox="0 0 44 44" aria-hidden="true" focusable="false">
-          <defs>
-            <linearGradient id="kallisto-mark-gradient-chrome" x1="0" y1="0" x2="44" y2="44" gradientUnits="userSpaceOnUse">
-              <stop offset="0" stop-color="#a5b4fc"></stop>
-              <stop offset="0.48" stop-color="#38bdf8"></stop>
-              <stop offset="1" stop-color="#c084fc"></stop>
-            </linearGradient>
-          </defs>
-          <rect x="1.6" y="1.6" width="40.8" height="40.8" rx="12.5" fill="none"
-                stroke="url(#kallisto-mark-gradient-chrome)" stroke-width="1.4" opacity="0.55"></rect>
-          <path d="M14.5 12.5v19M30 12.5 18.4 22 30 31.5" fill="none"
-                stroke="url(#kallisto-mark-gradient-chrome)" stroke-width="3"
-                stroke-linecap="round" stroke-linejoin="round"></path>
+      <span class="mirvella-lockup mirvella-lockup--chrome" role="img" aria-label="Mirvella">
+        <svg class="mirvella-mark" viewBox="0 0 500 314" aria-hidden="true" focusable="false">
+          <path fill="currentColor" d="M83 0 L0 314 H18 L65 284 L122 66 L249 232 L378 66 L441 314 H500 L417 0 H353 L278 103 V140 L251 171 L222 140 V103 L147 0 Z"></path>
         </svg>
-        <span class="kallisto-wordmark">
-          <span class="kallisto-wordmark__name">Kallisto</span>
-          <span class="kallisto-wordmark__caption">УПРАВЛЕНИЕ ДОСКАМИ</span>
-        </span>
+        <span class="mirvella-wordmark">Mirvella</span>
       </span>
     </div>
     <div class="win-controls">
@@ -141,7 +132,7 @@
     <!-- Левая панель: навигация по папкам -->
     <aside class="folder-nav">
       <div class="nav-header">
-        <span class="nav-heading"><span class="nav-icon">📁</span> <span>Папки</span></span>
+        <span class="nav-heading"><span class="nav-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span> <span>Папки</span></span>
         <div class="nav-actions">
           <button class="nav-add" id="folder-sort-btn" type="button" title="Сортировка папок" aria-label="Сортировка папок" aria-haspopup="menu" aria-expanded="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -223,7 +214,7 @@
             <input id="board-search-input" type="search" placeholder="Поиск по папкам и доскам"
                    autocomplete="off" aria-label="Поиск по папкам и доскам">
             <button id="board-search-clear" class="board-search-clear" type="button"
-                    aria-label="Очистить поиск" hidden>×</button>
+                    aria-label="Очистить поиск" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
           </div>
           <button id="board-sort-btn" class="sort-trigger" type="button" title="Сортировка досок" aria-label="Сортировка досок" aria-haspopup="menu" aria-expanded="false" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -274,7 +265,7 @@
         <span class="new-board-kicker">Дошка</span>
         <h3 id="new-board-title-heading">Створити дошку</h3>
       </div>
-      <button class="new-board-close" id="new-board-close" type="button" title="Закрити" aria-label="Закрити">×</button>
+      <button class="new-board-close" id="new-board-close" type="button" title="Закрити" aria-label="Закрити"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
 
     <div class="new-board-body">
@@ -364,11 +355,11 @@
        по требованию — при открытии руководства/«О программе» или в простое
        (ensureHelp/ensureAbout в chrome.js). -->
   <script>
-    // Kallisto host (Этап 1–2): связывает нативное меню main-процесса с интерфейсом
+    // Mirvella host (Этап 1–2): связывает нативное меню main-процесса с интерфейсом
     // и синхронизирует профиль (тема/язык/масштаб) в settings.json.
-    // В браузерной версии window.KallistoHost отсутствует — тихо.
+    // В браузерной версии window.MirvellaHost отсутствует — тихо.
     (function () {
-      var host = window.KallistoHost;
+      var host = window.MirvellaHost;
       if (!host || typeof host.onHostMessage !== 'function') return;
 
       // Профиль из settings.json — источник истины на старте. Применяем один раз,
@@ -380,13 +371,13 @@
       function applyProfile(p) {
         if (!p) return;
         if (p.theme && window.WBTheme && typeof window.WBTheme.set === 'function') {
-          try { window.WBTheme.set(p.theme); } catch (e) { console.error('[Kallisto] theme', e); }
+          try { window.WBTheme.set(p.theme); } catch (e) { console.error('[Mirvella] theme', e); }
         }
         if (p.language && window.WBI18N && typeof window.WBI18N.setLang === 'function') {
-          try { window.WBI18N.setLang(p.language); } catch (e) { console.error('[Kallisto] lang', e); }
+          try { window.WBI18N.setLang(p.language); } catch (e) { console.error('[Mirvella] lang', e); }
         }
         if (p.interfaceScale && window.WBUIScale && typeof window.WBUIScale.apply === 'function') {
-          try { window.WBUIScale.apply(p.interfaceScale, false); } catch (e) { console.error('[Kallisto] scale', e); }
+          try { window.WBUIScale.apply(p.interfaceScale, false); } catch (e) { console.error('[Mirvella] scale', e); }
         }
       }
 
@@ -403,11 +394,11 @@
           return;
         }
         if (msg.action === 'theme-toggle' && window.WBTheme && typeof window.WBTheme.toggle === 'function') {
-          try { var next = window.WBTheme.toggle(); } catch (e) { console.error('[Kallisto] theme', e); return; }
+          try { var next = window.WBTheme.toggle(); } catch (e) { console.error('[Mirvella] theme', e); return; }
           persist('theme', next);
           return;
         }
-        window.dispatchEvent(new CustomEvent('kallisto-menu', { detail: msg }));
+        window.dispatchEvent(new CustomEvent('mirvella-menu', { detail: msg }));
       });
     })();
   </script>

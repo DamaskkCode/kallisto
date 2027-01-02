@@ -77,6 +77,7 @@
 
     // Страница релизов на всякий случай: если хост не отдал releasesUrl.
     const FALLBACK_RELEASES_URL = 'https://github.com/DamaskkCode/mirvella/releases';
+    const REPO_URL = 'https://github.com/DamaskkCode/mirvella';
     const LATEST_RELEASE_API = 'https://api.github.com/repos/DamaskkCode/mirvella/releases/latest';
 
     // Ключи браузерного режима (Electron хранит настройку в settings.json).
@@ -147,6 +148,23 @@
         cancel: 'update-progress-cancel'
     };
 
+    // Узлы единого описания состояния обновлений: кнопка, подпись, статус,
+    // сообщение и полоса прогресса. Один набор на оба окна («О программе»
+    // и окно при входе) — рендерит paintUpdateDescription() через describeUpdate().
+    const ABOUT_UPDATE_IDS = Object.assign({
+        button: 'about-updates-button',
+        label: 'about-updates-button-label',
+        status: 'about-updates-status',
+        message: 'about-updates-message'
+    }, ABOUT_PROGRESS_IDS);
+
+    const ENTRY_UPDATE_IDS = Object.assign({
+        button: 'update-install',
+        label: 'update-install-label',
+        status: 'update-status',
+        message: 'update-message'
+    }, ENTRY_PROGRESS_IDS);
+
     let checkSeq = 0;               // защита от устаревших ответов проверки
     let progressUnsubscribe = null; // отписка от updates:progress
     let pollTimer = null;           // опрос /api/update/status
@@ -158,11 +176,6 @@
     function msg(key, vars) {
         if (window.WBI18N && typeof window.WBI18N.t === 'function') return window.WBI18N.t(key, vars);
         return key;
-    }
-
-    function errorMessage(code, status) {
-        const key = ERROR_KEYS[code] || ERROR_KEYS.unknown;
-        return msg(key, { status: String(status || 0) });
     }
 
     // ==================== Бэкенды: Electron и браузер ====================
@@ -682,6 +695,10 @@
         openExternalUrl(releasesPageUrl());
     }
 
+    function openRepoPage() {
+        openExternalUrl(REPO_URL);
+    }
+
     // ==================== Прогресс и разметка состояний ====================
 
     function progressInfo(s) {
@@ -736,139 +753,176 @@
         paintProgressBlock(document.getElementById('update-dialog'), ENTRY_PROGRESS_IDS);
     }
 
+    // ==================== Единое описание состояния обновлений ====================
+
+    // Чистая функция: читает updateState и возвращает, что должны показывать
+    // оба окна обновлений — ключи (строковые литералы/константы ERROR_KEYS,
+    // их видит i18n-тест), переменные для подстановки и флаги. DOM не трогает:
+    // результат применяет paintUpdateDescription(). Эталон фаз — правила
+    // блока «Обновления» в «О программе»; окно при входе обязано совпадать.
+    function describeUpdate(s) {
+        const description = {
+            labelKey: 'Проверить обновления',
+            statusKey: '',
+            statusVars: null,
+            messageKey: '',
+            messageVars: null,
+            messageDanger: false,
+            buttonDisabled: false,
+            buttonHidden: false,
+            progressVisible: false,
+            statusTitle: ''
+        };
+        const phase = s.phase;
+
+        if (phase === 'unavailable') {
+            // Нет ни Electron-хоста, ни локального сервера (например, file://).
+            description.buttonDisabled = true;
+            description.messageKey = 'Обновления доступны в настольной версии Mirvella.';
+            return description;
+        }
+
+        if (phase === 'checking') {
+            description.buttonDisabled = true;
+            description.statusKey = 'Проверка обновлений…';
+            return description;
+        }
+
+        if (phase === 'up-to-date') {
+            description.labelKey = 'Проверить снова';
+            description.statusKey = 'У вас установлена последняя версия {version}.';
+            description.statusVars = { version: s.currentVersion || appVersion() || '0.0.0' };
+            return description;
+        }
+
+        if (phase === 'available') {
+            description.labelKey = 'Скачать и установить';
+            description.statusKey = 'Доступна новая версия {version}.';
+            description.statusVars = { version: s.latestVersion };
+            if (!s.asset) {
+                description.buttonDisabled = true;
+                description.messageKey = 'Установщика для этой версии нет. Откройте страницу релизов.';
+            } else if (!s.installed) {
+                description.buttonDisabled = true;
+                description.messageKey = 'Автоматическая установка доступна в установленной версии Mirvella. Скачайте установщик со страницы релизов.';
+            } else if (s.errorCode) {
+                description.messageKey = ERROR_KEYS[s.errorCode] || ERROR_KEYS.unknown;
+                description.messageVars = { status: String(s.errorStatus || 0) };
+                description.messageDanger = true;
+            }
+            return description;
+        }
+
+        if (phase === 'downloading') {
+            description.buttonDisabled = true;
+            description.buttonHidden = true;
+            description.progressVisible = true;
+            return description;
+        }
+
+        if (phase === 'verifying') {
+            description.buttonDisabled = true;
+            description.buttonHidden = true;
+            description.labelKey = 'Проверка контрольной суммы…';
+            description.statusKey = description.labelKey;
+            description.progressVisible = true;
+            return description;
+        }
+
+        if (phase === 'downloaded') {
+            description.labelKey = 'Установить и перезапустить';
+            description.statusKey = 'Установщик загружен. Нажмите «Установить и перезапустить» — программа перезапустится сама.';
+            description.statusTitle = s.installedPath || '';
+            if (s.errorCode) {
+                description.messageKey = ERROR_KEYS[s.errorCode] || ERROR_KEYS.unknown;
+                description.messageVars = { status: String(s.errorStatus || 0) };
+                description.messageDanger = true;
+            }
+            return description;
+        }
+
+        if (phase === 'installing') {
+            description.buttonDisabled = true;
+            description.buttonHidden = true;
+            description.labelKey = 'Запускаю установщик…';
+            description.statusKey = description.labelKey;
+            description.progressVisible = true;
+            return description;
+        }
+
+        if (phase === 'restarting' || phase === 'done') {
+            description.buttonDisabled = true;
+            description.buttonHidden = true;
+            if (phase === 'restarting') {
+                description.labelKey = 'Перезапуск Mirvella…';
+            } else {
+                description.labelKey = 'Обновление установлено. Открываю новую версию…';
+            }
+            description.statusKey = description.labelKey;
+            description.progressVisible = true;
+            return description;
+        }
+
+        if (phase === 'error') {
+            description.labelKey = 'Проверить снова';
+            description.messageKey = ERROR_KEYS[s.errorCode] || ERROR_KEYS.unknown;
+            description.messageVars = { status: String(s.errorStatus || 0) };
+            description.messageDanger = true;
+            return description;
+        }
+
+        // phase === 'idle': описание по умолчанию уже заполнено.
+        return description;
+    }
+
+    // Применяет describeUpdate() к конкретному диалогу: блок «Обновления»
+    // в «О программе» и окно при входе получают одинаковые подписи, кнопку,
+    // прогресс и ошибку во всех фазах. Необязательный options.hideStatusPhases —
+    // список фаз, в которых строка статуса скрывается (в окне при входе статус
+    // фазы «available» дублирует заголовок).
+    function paintUpdateDescription(dialog, s, ids, options) {
+        const d = describeUpdate(s);
+        const button = dialog.querySelector('#' + ids.button);
+        const label = dialog.querySelector('#' + ids.label);
+        const status = dialog.querySelector('#' + ids.status);
+        const message = dialog.querySelector('#' + ids.message);
+        const progress = dialog.querySelector('#' + ids.container);
+
+        if (label) label.textContent = msg(d.labelKey);
+        if (button) {
+            button.disabled = d.buttonDisabled;
+            // Во время загрузки/установки кнопка не висит рядом с прогрессом.
+            button.hidden = !!d.buttonHidden;
+        }
+        if (status) {
+            const hidePhases = options && Array.isArray(options.hideStatusPhases)
+                ? options.hideStatusPhases
+                : [];
+            status.hidden = hidePhases.indexOf(s.phase) !== -1 || !d.statusKey;
+            status.textContent = d.statusKey ? msg(d.statusKey, d.statusVars) : '';
+            status.title = d.statusTitle || '';
+        }
+        if (message) {
+            message.hidden = !d.messageKey;
+            message.textContent = d.messageKey ? msg(d.messageKey, d.messageVars) : '';
+            message.classList.toggle('is-danger', !!d.messageDanger);
+        }
+        if (progress) {
+            progress.hidden = !d.progressVisible;
+            if (d.progressVisible) paintProgressBlock(dialog, ids);
+        }
+    }
+
     function renderAboutUpdates() {
         const dialog = document.getElementById('about-dialog');
         if (!dialog) return;
-        const s = updateState;
-        const button = dialog.querySelector('#about-updates-button');
-        const label = dialog.querySelector('#about-updates-button-label');
-        const status = dialog.querySelector('#about-updates-status');
-        const message = dialog.querySelector('#about-updates-message');
-        const progress = dialog.querySelector('#' + ABOUT_PROGRESS_IDS.container);
 
+        // Версия остаётся в «О программе»; состояние обновлений описывает
+        // единый describeUpdate(), общий с окном при входе.
         const version = dialog.querySelector('#about-version');
         if (version) version.textContent = appVersion() || '0.0.0';
 
-        // Сброс: все служебные строки скрыты, кнопка активна.
-        if (status) { status.hidden = true; status.textContent = ''; status.title = ''; }
-        if (message) { message.hidden = true; message.textContent = ''; }
-        if (progress) progress.hidden = true;
-        if (button) button.disabled = false;
-        if (label) label.textContent = msg('Проверить обновления');
-
-        if (s.phase === 'unavailable') {
-            // Нет ни Electron-хоста, ни локального сервера (например, file://).
-            if (button) button.disabled = true;
-            if (message) {
-                message.hidden = false;
-                message.textContent = msg('Обновления доступны в настольной версии Mirvella.');
-            }
-            return;
-        }
-
-        if (s.phase === 'checking') {
-            if (button) button.disabled = true;
-            if (status) { status.hidden = false; status.textContent = msg('Проверка обновлений…'); }
-            return;
-        }
-
-        if (s.phase === 'up-to-date') {
-            if (label) label.textContent = msg('Проверить снова');
-            if (status) {
-                status.hidden = false;
-                status.textContent = msg('У вас установлена последняя версия {version}.', {
-                    version: s.currentVersion || appVersion() || '0.0.0'
-                });
-            }
-            return;
-        }
-
-        if (s.phase === 'available') {
-            if (label) label.textContent = msg('Скачать и установить');
-            if (status) {
-                status.hidden = false;
-                status.textContent = msg('Доступна новая версия {version}.', { version: s.latestVersion });
-            }
-            if (!s.asset) {
-                if (button) button.disabled = true;
-                if (message) {
-                    message.hidden = false;
-                    message.textContent = msg('Установщика для этой версии нет. Откройте страницу релизов.');
-                }
-            } else if (!s.installed) {
-                if (button) button.disabled = true;
-                if (message) {
-                    message.hidden = false;
-                    message.textContent = msg('Автоматическая установка доступна в установленной версии Mirvella. Скачайте установщик со страницы релизов.');
-                }
-            } else if (s.errorCode) {
-                if (message) {
-                    message.hidden = false;
-                    message.textContent = errorMessage(s.errorCode, s.errorStatus);
-                }
-            }
-            return;
-        }
-
-        if (s.phase === 'downloading') {
-            if (button) button.disabled = true;
-            if (progress) { progress.hidden = false; paintProgressBlock(dialog, ABOUT_PROGRESS_IDS); }
-            return;
-        }
-
-        if (s.phase === 'verifying') {
-            if (button) button.disabled = true;
-            if (label) label.textContent = msg('Проверка контрольной суммы…');
-            if (status) { status.hidden = false; status.textContent = msg('Проверка контрольной суммы…'); }
-            if (progress) { progress.hidden = false; paintProgressBlock(dialog, ABOUT_PROGRESS_IDS); }
-            return;
-        }
-
-        if (s.phase === 'downloaded') {
-            if (label) label.textContent = msg('Установить и перезапустить');
-            if (status) {
-                status.hidden = false;
-                status.textContent = msg('Установщик загружен. Нажмите «Установить и перезапустить» — программа перезапустится сама.');
-                if (s.installedPath) status.title = s.installedPath;
-            }
-            if (s.errorCode) {
-                if (message) {
-                    message.hidden = false;
-                    message.textContent = errorMessage(s.errorCode, s.errorStatus);
-                }
-            }
-            return;
-        }
-
-        if (s.phase === 'installing') {
-            if (button) button.disabled = true;
-            if (label) label.textContent = msg('Запускаю установщик…');
-            if (status) { status.hidden = false; status.textContent = msg('Запускаю установщик…'); }
-            if (progress) { progress.hidden = false; paintProgressBlock(dialog, ABOUT_PROGRESS_IDS); }
-            return;
-        }
-
-        if (s.phase === 'restarting' || s.phase === 'done') {
-            if (button) button.disabled = true;
-            const line = s.phase === 'restarting'
-                ? msg('Перезапуск Mirvella…')
-                : msg('Обновление установлено. Открываю новую версию…');
-            if (label) label.textContent = line;
-            if (status) { status.hidden = false; status.textContent = line; }
-            if (progress) { progress.hidden = false; paintProgressBlock(dialog, ABOUT_PROGRESS_IDS); }
-            return;
-        }
-
-        if (s.phase === 'error') {
-            if (label) label.textContent = msg('Проверить снова');
-            if (message) {
-                message.hidden = false;
-                message.textContent = errorMessage(s.errorCode, s.errorStatus);
-            }
-            return;
-        }
-
-        // phase === 'idle': кнопка «Проверить обновления» уже настроена выше.
+        paintUpdateDescription(dialog, updateState, ABOUT_UPDATE_IDS);
     }
 
     // ==================== Заметки релиза ====================
@@ -1011,6 +1065,7 @@
                             '<h1 class="update-title" id="update-title"></h1>' +
                             '<p class="update-current" id="update-current"></p>' +
                             '<p class="update-release-name" id="update-release-name" hidden></p>' +
+                            '<p class="about-updates-status" id="update-status" hidden></p>' +
                         '</div>' +
                         '<button type="button" class="about-close-button update-close" data-update-close aria-label="Закрыть">Закрыть</button>' +
                     '</header>' +
@@ -1061,56 +1116,18 @@
         const releaseName = dialog.querySelector('#update-release-name');
         if (releaseName) {
             releaseName.textContent = s.releaseName || '';
-            releaseName.hidden = !s.releaseName;
+            // Если имя релиза — просто «Mirvella <версия>», оно дублирует
+            // заголовок; иначе («Mirvella 2.1 «Тёплый холст»») показываем.
+            const name = String(s.releaseName || '').trim().toLowerCase();
+            const plain = ('mirvella ' + (s.latestVersion || '')).trim().toLowerCase();
+            releaseName.hidden = !s.releaseName || name === plain;
         }
         renderEntryNotes(dialog);
 
-        const install = dialog.querySelector('#update-install');
-        const installLabel = dialog.querySelector('#update-install-label');
-        const message = dialog.querySelector('#update-message');
-        const progress = dialog.querySelector('#' + ENTRY_PROGRESS_IDS.container);
-
-        if (message) { message.hidden = true; message.textContent = ''; }
-        if (progress) progress.hidden = true;
-
-        const active = s.phase === 'downloading' || s.phase === 'verifying'
-            || s.phase === 'installing' || s.phase === 'restarting' || s.phase === 'done';
-        let disabled = active;
-        let labelKey = 'Скачать и установить';
-        if (s.phase === 'downloaded') labelKey = 'Установить и перезапустить';
-        if (s.phase !== 'available' && s.phase !== 'downloaded') disabled = true;
-
-        if (message) {
-            let text = '';
-            if (s.phase === 'available') {
-                if (!s.asset) {
-                    text = msg('Установщика для этой версии нет. Откройте страницу релизов.');
-                    disabled = true;
-                } else if (!s.installed) {
-                    text = msg('Автоматическая установка доступна в установленной версии Mirvella. Скачайте установщик со страницы релизов.');
-                    disabled = true;
-                } else if (s.errorCode) {
-                    text = errorMessage(s.errorCode, s.errorStatus);
-                }
-            } else if (s.phase === 'downloaded') {
-                if (s.errorCode) text = errorMessage(s.errorCode, s.errorStatus);
-                else text = msg('Установщик загружен. Нажмите «Установить и перезапустить» — программа перезапустится сама.');
-            }
-            if (text) {
-                message.hidden = false;
-                message.textContent = text;
-            }
-        }
-        if (install) install.disabled = disabled;
-        if (installLabel) installLabel.textContent = msg(labelKey);
-
-        if (progress) {
-            const info = progressInfo(s);
-            if (info.visible) {
-                progress.hidden = false;
-                paintProgressBlock(dialog, ENTRY_PROGRESS_IDS);
-            }
-        }
+        // Подписи, кнопка, статус, прогресс и ошибка — из того же
+        // describeUpdate(), что и блок «Обновления» в «О программе».
+        // Статус фазы «available» скрыт: версия уже есть в заголовке.
+        paintUpdateDescription(dialog, s, ENTRY_UPDATE_IDS, { hideStatusPhases: ['available'] });
     }
 
     function buildEntryDialog() {
@@ -1240,11 +1257,14 @@
 
     // ==================== Разметка «О программе» и диалог ====================
 
-    function featureMarkup(feature) {
+    function featureMarkup(feature, index) {
         return (
             '<li class="about-fact">' +
-                '<strong>' + feature.title + '</strong>' +
-                '<span>' + feature.text + '</span>' +
+                '<span class="about-fact-index" aria-hidden="true">' + String(index + 1).padStart(2, '0') + '</span>' +
+                '<div class="about-fact-copy">' +
+                    '<strong>' + feature.title + '</strong>' +
+                    '<span>' + feature.text + '</span>' +
+                '</div>' +
             '</li>'
         );
     }
@@ -1256,22 +1276,31 @@
                     '<svg class="about-mark" viewBox="0 0 500 314" aria-hidden="true" focusable="false">' +
                         '<path fill="currentColor" d="M83 0 L0 314 H18 L65 284 L122 66 L249 232 L378 66 L441 314 H500 L417 0 H353 L278 103 V140 L251 171 L222 140 V103 L147 0 Z"></path>' +
                     '</svg>' +
-                    '<h1 class="about-title" id="about-title">Mirvella</h1>' +
-                    '<p class="about-tagline">Тетрадь, холст и доска в одном окне. Всё хранится на вашем компьютере.</p>' +
-                    '<p class="about-meta">' +
+                    '<div class="about-identity">' +
+                        '<h1 class="about-title" id="about-title">Mirvella</h1>' +
+                        '<p class="about-tagline">Тетрадь, холст и доска в одном окне. Всё хранится на вашем компьютере.</p>' +
+                    '</div>' +
+                    '<div class="about-version-block">' +
                         '<span class="about-version-label">Версия</span>' +
                         '<code class="about-version" id="about-version">0.0.0</code>' +
-                        '<span class="about-sep" aria-hidden="true">·</span>' +
-                        '<span>Бесплатно, без подписок и водяных знаков</span>' +
-                    '</p>' +
+                    '</div>' +
+                '</header>' +
+
+                '<div class="about-intro">' +
+                    '<p class="about-lead">Локальная доска для уроков, лекций и заметок. Письмо, формулы, графики, медиа и печать в одном окне.</p>' +
                     '<button type="button" class="about-guide-button" data-about-help>' +
                         icon('guide', 'about-button-icon') +
                         '<span>Открыть руководство</span><kbd>F1</kbd>' +
                     '</button>' +
-                '</header>' +
+                '</div>' +
 
-                '<ul class="about-facts">' + FEATURES.map(featureMarkup).join('') + '</ul>' +
+                '<div class="about-body">' +
+                '<section class="about-why" aria-labelledby="about-why-title">' +
+                    '<h2 id="about-why-title">Что внутри</h2>' +
+                    '<ul class="about-facts">' + FEATURES.map(featureMarkup).join('') + '</ul>' +
+                '</section>' +
 
+                '<aside class="about-aside">' +
                 '<section class="about-updates" aria-labelledby="about-updates-title">' +
                     '<h2 id="about-updates-title">Обновления</h2>' +
                     '<p class="about-updates-copy">Mirvella сама проверит GitHub, скачает новый установщик и обновится поверх старой версии. Доски и настройки сохранятся.</p>' +
@@ -1307,8 +1336,19 @@
                     '</details>' +
                 '</section>' +
 
+                '<section class="about-project" aria-labelledby="about-project-title">' +
+                    '<h2 id="about-project-title">Проект</h2>' +
+                    '<button type="button" class="about-project-link" id="about-repo-page">' +
+                        icon('arrow', 'about-button-icon') +
+                        '<span>Исходный код на GitHub</span>' +
+                    '</button>' +
+                    '<p class="about-colophon">Apache 2.0 · Windows 10/11<br>Українська · English · Русский</p>' +
+                '</section>' +
+                '</aside>' +
+                '</div>' +
+
                 '<footer class="about-footer">' +
-                    '<span class="about-made">Apache 2.0 · Сделано для учителей</span>' +
+                    '<span class="about-made">Apache 2.0 · <span>Сделано для учителей</span></span>' +
                     '<button type="button" class="about-close-button" data-about-close>Закрыть</button>' +
                 '</footer>' +
             '</div>'
@@ -1336,6 +1376,9 @@
 
         const pageButton = dialog.querySelector('#about-updates-page');
         if (pageButton) pageButton.addEventListener('click', openReleasePage);
+
+        const repoButton = dialog.querySelector('#about-repo-page');
+        if (repoButton) repoButton.addEventListener('click', openRepoPage);
 
         const cancelButton = dialog.querySelector('#about-progress-cancel');
         if (cancelButton) cancelButton.addEventListener('click', cancelDownload);

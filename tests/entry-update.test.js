@@ -215,6 +215,10 @@ test('словарь: все msg(...) из about.js переведены на uk
     const re = /\bmsg\(\s*'((?:[^'\\]|\\.)+)'/g;
     let m;
     while ((m = re.exec(about))) keys.add(m[1].replace(/\\(['"\\])/g, '$1'));
+    // После унификации фаз describeUpdate(s) хранит ключи строковыми
+    // константами (labelKey/statusKey/messageKey) — i18n-тест обязан их видеть.
+    const keyRe = /(?:labelKey|statusKey|messageKey)\s*[:=]\s*'((?:[^'\\]|\\.)+)'/g;
+    while ((m = keyRe.exec(about))) keys.add(m[1].replace(/\\(['"\\])/g, '$1'));
     assert(keys.size > 10, 'msg-ключей достаточно: ' + keys.size);
     const missing = [];
     for (const key of keys) {

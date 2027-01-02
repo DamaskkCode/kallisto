@@ -184,6 +184,22 @@ Status of each item before the first public push.
       `bf7458107b346bab5741ba8871a5d12c517ee3a6e4cca12df83df8b02c868625`;
       tag `v2.0.0` → `a050683`.
 
+- [x] Release `v2.0.1` published (03.01.2027): bug-fix release for 2.0.0 —
+      graph expression legend placement on rotated/zoomed graphs, tight
+      visible-ink text selection/rotation bounds, inline editor caret/font
+      metrics for Propysy and Marck Script, brush assistants preserving the
+      selected brush type/stroke style, live graph formula preview while
+      typing, and select-mode toolbar button fit.
+      `Mirvella-Setup-2.0.1.exe` is 129 029 060 bytes, SHA-256
+      `434eed12e6bcaf2a5b8fccd066f76f292c3e2e16b3ac3adbd2279aab12025814`
+      (`dist/latest.yml` matches, `.sha256` sidecar uploaded); `package.json`
+      reports version `2.0.1`, build `1`. `npm test` passed, `win-unpacked`
+      smoke reports `MirvellaHost.info().version = 2.0.1`. Release id 507448343
+      «Mirvella 2.0.1», markers `mirvella-version:2.0.1` /
+      `mirvella-build:1`, 3 assets; tag `v2.0.1` → `0694e3f`. `releases/latest`
+      checked via the public API: updater treats 2.0.0 build 2 as updateable
+      and 2.0.1 build 1 as current, installer asset SHA-256 matches.
+
 ## Needs the author's decision
 
 - [ ] **Texture provenance** — confirm that `surfaces/src/*` and `surfaces/*.jpg`

@@ -3312,17 +3312,21 @@
             }
         },
 
-        openNewBoardDialog(folder) {
+        openNewBoardDialog(folder, preset) {
             const dialog = document.querySelector('#new-board-dialog');
             const target = folder && this.getFolder(folder.id) ? folder : this.getAddBoardFolder();
             if (!dialog || !target) return;
 
             this.newBoardFolderId = target.id;
-            this.newBoardFormat = 'infinite';
-            this.newBoardPageSize = 'A4';
+            this.newBoardFormat = preset && preset.format === 'document' ? 'document' : 'infinite';
+            this.newBoardPageSize = preset && preset.pageSize ? preset.pageSize : 'A4';
 
             const input = document.querySelector('#new-board-title');
-            if (input) input.value = this.getUniqueBoardName(target);
+            if (input) {
+                input.value = preset && preset.title
+                    ? this.getUniqueBoardTitle(target, t(preset.title))
+                    : this.getUniqueBoardName(target);
+            }
             this.updateNewBoardDialogUI();
 
             if (typeof dialog.showModal === 'function') {
@@ -4653,12 +4657,10 @@
             if (countEl) countEl.textContent = boardCountLabel(entries.length);
 
             if (!entries.length) {
-                const hint = document.createElement('p');
-                hint.className = 'board-empty-hint';
-                hint.textContent = t('Пока нет ни одной доски. Нажмите «+», чтобы создать первую.');
-                listEl.appendChild(hint);
+                const addFolder = this.getAddBoardFolder();
+                listEl.appendChild(this.createWelcomePanel(addFolder));
                 const grid = this.createBoardGrid();
-                grid.appendChild(this.createAddBoardCard(this.getAddBoardFolder()));
+                grid.appendChild(this.createAddBoardCard(addFolder));
                 listEl.appendChild(grid);
                 this.updateSelectAllState();
                 return;
@@ -4704,6 +4706,45 @@
             grid.className = 'board-grid';
             grid.setAttribute('role', 'list');
             return grid;
+        },
+
+        createWelcomePanel(folder) {
+            const panel = document.createElement('section');
+            panel.className = 'manager-welcome';
+            panel.setAttribute('aria-labelledby', 'manager-welcome-title');
+            const copy = document.createElement('div');
+            copy.className = 'manager-welcome-copy';
+            const heading = document.createElement('h2');
+            heading.id = 'manager-welcome-title';
+            heading.textContent = t('С чего начать');
+            const hint = document.createElement('p');
+            hint.textContent = t('Выберите готовый сценарий или создайте пустую доску.');
+            copy.append(heading, hint);
+            const actions = document.createElement('div');
+            actions.className = 'manager-welcome-actions';
+            const scenarios = [
+                { kind: 'lesson', title: t('Урок'), note: t('Документ A4'), preset: { title: 'Урок', format: 'document', pageSize: 'A4' } },
+                { kind: 'lecture', title: t('Лекция'), note: t('Бесконечное полотно'), preset: { title: 'Лекция', format: 'infinite' } },
+                { kind: 'sketch', title: t('Скетч'), note: t('Чистый холст'), preset: { title: 'Скетч', format: 'infinite' } }
+            ];
+            scenarios.forEach((scenario) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'manager-welcome-action';
+                button.dataset.scenario = scenario.kind;
+                const name = document.createElement('strong');
+                name.textContent = scenario.title;
+                const note = document.createElement('span');
+                note.textContent = scenario.note;
+                button.append(name, note);
+                button.addEventListener('click', () => {
+                    const target = folder && this.getFolder(folder.id) ? folder : this.getAddBoardFolder();
+                    if (target) this.openNewBoardDialog(target, scenario.preset);
+                });
+                actions.appendChild(button);
+            });
+            panel.append(copy, actions);
+            return panel;
         },
 
         createAddBoardCard(folder) {

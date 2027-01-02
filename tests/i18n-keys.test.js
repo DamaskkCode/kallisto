@@ -108,6 +108,50 @@ test('ключи этапов 5–6 переводятся (диалоги «С�
     }
 });
 
+test('ключи welcome-панели менеджера переводятся', () => {
+    // Ключи заголовка/подсказки и карточек сценариев в createWelcomePanel().
+    const keys = [
+        'С чего начать', 'Выберите готовый сценарий или создайте пустую доску.',
+        'Урок', 'Документ A4', 'Лекция', 'Бесконечное полотно', 'Скетч', 'Чистый холст'
+    ];
+    // Ожидаемый английский: en обязан отличаться от ключа на всех восьми.
+    const expectedEn = {
+        'С чего начать': 'Where to start',
+        'Выберите готовый сценарий или создайте пустую доску.': 'Pick a ready scenario or create an empty board.',
+        'Урок': 'Lesson',
+        'Документ A4': 'A4 document',
+        'Лекция': 'Lecture',
+        'Бесконечное полотно': 'Endless canvas',
+        'Скетч': 'Sketch',
+        'Чистый холст': 'Blank canvas'
+    };
+    const missing = keys.filter((key) => !Object.prototype.hasOwnProperty.call(DICT, key));
+    assert.strictEqual(missing.length, 0, 'нет в DICT: ' + missing.join(' | '));
+    for (const key of keys) {
+        const entry = DICT[key];
+        // uk/ru могут совпадать с ключом (например, «Урок», «Скетч»,
+        // «Документ A4») — проверяем только непустоту.
+        assert(entry.uk, 'есть украинский перевод: ' + key);
+        assert(entry.ru, 'есть русский перевод: ' + key);
+        assert(entry.en && entry.en !== key, 'есть английский перевод, отличающийся от ключа: ' + key);
+        assert.strictEqual(entry.en, expectedEn[key], 'английский перевод совпадает со словарём: ' + key);
+    }
+});
+
+test('index.html: кнопка возврата и её подсказка переводятся', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const match = html.match(/class="back-to-manager"[^>]*title="([^"]+)"[^>]*>[\s\S]*?<span>([^<]+)<\/span>/);
+    assert(match, 'в index.html найдена кнопка .back-to-manager с title и span');
+    const [, titleKey, labelKey] = match;
+    for (const key of [labelKey, titleKey]) {
+        const entry = DICT[key];
+        assert(entry, 'ключ кнопки возврата есть в словаре: ' + key);
+        assert(entry.uk && entry.en && entry.ru, 'есть uk/en/ru: ' + key);
+        assert(entry.en !== key, 'английский перевод отличается от ключа: ' + key);
+        assert(!/^←/.test(entry.en), 'стрелка не дублируется в переводе (она в SVG): ' + key);
+    }
+});
+
 test('chrome.js: подписи меню «⋮» переводятся на все языки', () => {
     // Подписи меню заданы русскими исходниками — по ним ищется перевод.
     const chromeSrc = fs.readFileSync(path.join(ROOT, 'chrome.js'), 'utf8');

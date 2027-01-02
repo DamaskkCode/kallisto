@@ -1,4 +1,4 @@
-/* manager.css - Premium Dark Theme for Project Manager */
+/* manager.css — менеджер досок Mirvella: палитра «бумага и графит» */
 
 /* См. app.css: системный Propysy → локальный файл → Marck Script (OFL 1.1). */
 @font-face {
@@ -37,11 +37,11 @@
   --radius-md: 8px;
   --radius-lg: 8px;
   --transition: background-color var(--dur-state, 160ms) var(--ease-in-out, ease), border-color var(--dur-state, 160ms) var(--ease-in-out, ease), color var(--dur-state, 160ms) var(--ease-in-out, ease), box-shadow var(--dur-state, 160ms) var(--ease-in-out, ease), transform var(--dur-state, 160ms) var(--ease-out, ease);
-  --preview-grid: rgba(74, 144, 217, 0.16);
+  --preview-grid: rgba(0, 0, 0, 0.14);
   /* Фон прев'ю задає тема полотна дошки, а не тема інтерфейсу. */
   --preview-canvas: #FFFFFF;
   --preview-document-backdrop: #EFE8DA;
-  --preview-document-border: #DCD3C4;
+  --preview-document-border: #858581;
 }
 
 * {
@@ -149,8 +149,6 @@ html {
   gap: 0.5rem;
   font-size: 0.75rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--text-muted);
   padding: 0 0.5rem;
 }
@@ -316,7 +314,7 @@ html {
 
 .folder-count {
   flex-shrink: 0;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--text-muted);
 }
@@ -534,7 +532,7 @@ html {
   border-radius: 4px;
   color: var(--accent);
   background: var(--accent-ring);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -808,6 +806,86 @@ html {
   font-size: 0.8125rem;
   line-height: 1.6;
   margin-bottom: 0.125rem;
+}
+
+/* Первый запуск: три сценария вместо пустого экрана. */
+.manager-welcome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  margin: 0.25rem 0 1.25rem;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+}
+
+.manager-welcome-copy h2 {
+  margin: 0 0 0.25rem;
+  color: var(--text-primary);
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.manager-welcome-copy p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.manager-welcome-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  flex: 1 1 26rem;
+  max-width: 34rem;
+}
+
+.manager-welcome-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  min-height: 4rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-state, 160ms) var(--ease-in-out, ease), border-color var(--dur-state, 160ms) var(--ease-in-out, ease);
+}
+
+.manager-welcome-action:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+
+.manager-welcome-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.manager-welcome-action strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.manager-welcome-action span {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 720px) {
+  .manager-welcome-actions {
+    grid-template-columns: minmax(0, 1fr);
+    flex-basis: 100%;
+  }
 }
 
 /* ==================== BOARD CARDS ==================== */
@@ -1345,7 +1423,7 @@ dialog p {
   right: 0;
   width: 22.5rem;
   max-width: calc(100vw - 1.5rem);
-  padding: 1rem;
+  padding: 1.25rem 1.25rem 1.125rem;
   border: 0.0625rem solid var(--border-color);
   border-radius: 8px;
   color: var(--text-primary);
@@ -1353,11 +1431,11 @@ dialog p {
   box-shadow: 0 1.125rem 2.75rem rgba(0, 0, 0, .35);
 }
 .ui-scale-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
-.ui-scale-panel-heading strong { font-size: 0.8125rem; }
-.ui-scale-panel-copy { margin: 0.3125rem 0 0.8125rem; color: var(--text-secondary); font-size: 0.6875rem; line-height: 1.4; }
-.ui-scale-panel .ui-scale-label { display: block; color: var(--text-secondary); font-size: 0.6875rem; font-weight: 600; }
+.ui-scale-panel-heading strong { font-size: 0.9375rem; }
+.ui-scale-panel-copy { margin: 0.3125rem 0 1.25rem; color: var(--text-secondary); font-size: 0.75rem; line-height: 1.5; }
+.ui-scale-panel .ui-scale-label { display: block; color: var(--text-secondary); font-size: 0.75rem; font-weight: 600; }
 .ui-scale-panel .ui-scale-value { color: var(--text-primary); background: var(--bg-tertiary); border-color: var(--border-color); }
-.ui-scale-panel .ui-scale-range { margin: 0.5rem 0 0.1875rem; }
+.ui-scale-panel .ui-scale-range { margin: 0.75rem 0 0.375rem; }
 .ui-scale-range {
   appearance: none;
   display: block;
@@ -1399,22 +1477,29 @@ dialog p {
 }
 .ui-scale-range:hover::-webkit-slider-thumb { transform: scale(1.12); }
 .ui-scale-range:hover::-moz-range-thumb { transform: scale(1.12); }
-.ui-scale-stops { position: relative; height: 1.8125rem; margin: 0 0.5rem; }
+.ui-scale-stops { position: relative; height: 2.375rem; margin: 0 0.5rem; }
 .ui-scale-stops span {
   position: absolute;
   top: 0;
   left: var(--step-position, 0%);
   display: grid;
   justify-items: center;
-  gap: 0.1875rem;
+  gap: 0.3125rem;
   color: var(--text-secondary);
   text-align: center;
   white-space: nowrap;
   transform: translateX(-50%);
 }
 .ui-scale-panel .ui-scale-stops strong { color: var(--text-primary); }
-.ui-scale-panel .ui-scale-stops small { font-size: 0.5625rem; }
-.ui-scale-panel .ui-scale-hint { margin: 0.5625rem 0 0; color: var(--accent); font-size: 0.625rem; }
+.ui-scale-panel .ui-scale-stops small { font-size: 0.75rem; }
+.ui-scale-panel .ui-scale-hint {
+  margin: 0.875rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-color);
+  color: var(--accent);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
 
 .backup-widget {
   display: flex;
@@ -1658,10 +1743,8 @@ dialog p {
   display: block;
   margin-bottom: 0.3125rem;
   color: var(--accent);
-  font-size: 0.625rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 0.75rem;
+  font-weight: 600;
 }
 
 .new-board-header h3 {
@@ -1748,7 +1831,7 @@ dialog p {
 
 .new-board-section-copy small {
   color: var(--text-muted);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 
@@ -1853,7 +1936,7 @@ dialog p {
 
 .format-choice-copy small {
   color: var(--text-muted);
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   line-height: 1.35;
 }
 
@@ -1907,7 +1990,7 @@ dialog p {
 
 .new-board-size.active .new-board-sheet { border-color: var(--accent); }
 .new-board-size strong { font-size: 0.75rem; line-height: 1.2; }
-.new-board-size small { color: var(--text-muted); font-size: 0.5625rem; }
+.new-board-size small { color: var(--text-muted); font-size: 0.75rem; }
 
 .new-board-folder-note {
   margin: 1rem 0 0 !important;
@@ -1916,7 +1999,7 @@ dialog p {
   border-radius: 8px;
   color: var(--text-muted) !important;
   background: var(--bg-tertiary);
-  font-size: 0.6875rem !important;
+  font-size: 0.75rem !important;
   line-height: 1.45;
 }
 
@@ -1954,8 +2037,8 @@ dialog p {
   --bg-secondary: #FFFDF8;
   --bg-tertiary: #F1EADF;
   --bg-hover: #EAE2D4;
-  --accent: #B55A1B;
-  --accent-hover: #954612;
+  --accent: #954612;
+  --accent-hover: #7A3A0E;
   --accent-ring: color-mix(in srgb, var(--accent) 26%, transparent);
   --accent-soft: #F4E3D2;
   --on-accent: #FFFDF8;
@@ -1965,10 +2048,10 @@ dialog p {
   --text-secondary: #4A443B;
   --text-muted: #6B6458;
   --border-color: #DCD3C4;
-  --preview-grid: rgba(74, 144, 217, 0.16);
+  --preview-grid: rgba(0, 0, 0, 0.14);
   --preview-canvas: #FFFFFF;
   --preview-document-backdrop: #EFE8DA;
-  --preview-document-border: #DCD3C4;
+  --preview-document-border: #858581;
 }
 
 :root[data-theme="light"] .board-card:hover,
@@ -2273,7 +2356,7 @@ dialog p {
   --scrollbar-thumb-to: #B5A895;
   --scrollbar-thumb-hover-from: #A0937E;
   --scrollbar-thumb-hover-to: #8A7E6B;
-  --scrollbar-thumb-active: #B55A1B;
+  --scrollbar-thumb-active: #954612;
   --scrollbar-thumb-glow: transparent;
 }
 
@@ -2293,11 +2376,11 @@ dialog p {
   min-height: 40px;
   border: var(--scrollbar-inset) solid transparent;
   border-radius: 999px;
-  background: linear-gradient(180deg, var(--scrollbar-thumb-from), var(--scrollbar-thumb-to)) padding-box;
+  background: var(--scrollbar-thumb-to) padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, var(--scrollbar-thumb-hover-from), var(--scrollbar-thumb-hover-to)) padding-box;
+  background: var(--scrollbar-thumb-hover-to) padding-box;
 }
 
 ::-webkit-scrollbar-thumb:active {

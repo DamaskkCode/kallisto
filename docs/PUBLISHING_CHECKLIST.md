@@ -165,7 +165,7 @@ Status of each item before the first public push.
       token for end users.
 - [x] README shows a plain version/license line instead of shields.io badges
       (design audit, 02.01.2027).
-- [ ] Release `v2.0.0` build 2 (Mirvella rebrand): `Mirvella-Setup-2.0.0.exe`
+- [x] Release `v2.0.0` build 2 (Mirvella rebrand): `Mirvella-Setup-2.0.0.exe`
       is 129 026 275 bytes, SHA-256
       `bf7458107b346bab5741ba8871a5d12c517ee3a6e4cca12df83df8b02c868625`
       (`dist/latest.yml` matches, packed `package.json` reports build 2);
@@ -176,7 +176,13 @@ Status of each item before the first public push.
       `MirvellaHost.info().version = 2.0.0`, local browser server
       `/api/version` → `{version:"2.0.0", build:2, installed:false}`.
       GitHub repository renamed to `DamaskkCode/mirvella`; tag `v2.0.0`,
-      release assets and update API checked after publishing.
+      release assets and update API checked after publishing. Published
+      02.01.2027: `releases/latest` → `v2.0.0` («Mirvella 2.0.0 (build 2)»),
+      markers `mirvella-version:2.0.0` / `mirvella-build:2`, both update paths
+      (`update-core.js` and `electron/updates.js`) treat `2.0.0` build 1 as
+      updateable and build 2 as current; downloaded installer SHA-256 matches
+      `bf7458107b346bab5741ba8871a5d12c517ee3a6e4cca12df83df8b02c868625`;
+      tag `v2.0.0` → `a050683`.
 
 ## Needs the author's decision
 

@@ -1164,7 +1164,9 @@
         return '<div class="help-shell">' +
             '<aside class="help-side">' +
                 '<div class="help-brand">' +
-                    '<span class="help-brand-mark" aria-hidden="true">K</span>' +
+                    '<svg class="help-brand-mark" viewBox="0 0 500 314" aria-hidden="true" focusable="false">' +
+                        '<path fill="currentColor" d="M83 0 L0 314 H18 L65 284 L122 66 L249 232 L378 66 L441 314 H500 L417 0 H353 L278 103 V140 L251 171 L222 140 V103 L147 0 Z"></path>' +
+                    '</svg>' +
                     '<span><strong>Mirvella</strong><span class="help-brand-sub">' + tr(data.meta.title) + '</span></span>' +
                 '</div>' +
                 progressMarkup() +

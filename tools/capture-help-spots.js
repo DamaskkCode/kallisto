@@ -76,7 +76,7 @@ const MANAGER_PANELS = [
 const BOARD_PANELS = [
   {
     // Випадаюче меню групи ліній (1.2.1): одна кнопка — три інструменти.
-    key: 'line', trigger: '#line-menu-toggle', target: '#line-menu',
+    key: 'line', trigger: '#line-menu-caret', target: '#line-menu',
     targets: {
       line: '.line-choice[data-tool="line"]',
       polyline: '.line-choice[data-tool="polyline"]',
